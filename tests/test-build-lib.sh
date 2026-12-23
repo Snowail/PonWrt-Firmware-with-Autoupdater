@@ -59,3 +59,32 @@ cmp "$SRC_DIR/bin/targets/airoha/$SOC/example.itb" "$DIAG_DIR/unverified-images/
 [[ -f "$DIAG_DIR/unverified-images/README.txt" ]]
 [[ ! -f "$DIAG_DIR/unverified-images/other.txt" ]]
 echo 'PASS: failed collection preserves completed images as unverified diagnostics'
+
+cd "$TMP_TEST"
+recipe=feeds/packages/lang/rust/Makefile
+mkdir -p "$(dirname "$recipe")"
+echo '--set=llvm.download-ci-llvm=true' > "$recipe"
+make() {
+  echo "$*" >> calls-world
+  if [[ "$*" == *rust/host/clean ]]; then return 0; fi
+  if [[ "$scenario" == available ]]; then return 0; fi
+  if [[ "$scenario" == unrelated ]]; then echo 'other error'; return 12; fi
+  if grep -Fq -- 'download-ci-llvm=true' "$recipe"; then
+    echo 'ERROR: failed to download llvm from ci'
+    return 2
+  fi
+  return 0
+}
+scenario=available
+build_world
+[[ $(wc -l < calls-world) == 1 ]]
+scenario=unrelated
+if build_world; then exit 1; else [[ $? == 12 ]]; fi
+[[ $(wc -l < calls-world) == 3 ]]
+grep -Fq -- 'download-ci-llvm=true' "$recipe"
+scenario=missing
+build_world
+grep -Fq -- 'download-ci-llvm=false' "$recipe"
+[[ $(grep -c 'rust/host/clean' calls-world) == 1 ]]
+[[ $(wc -l < calls-world) == 6 ]]
+echo 'PASS: LLVM download preferred, unrelated failures preserved, missing snapshot falls back once'

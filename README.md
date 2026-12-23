@@ -35,10 +35,10 @@
 | UPnP | `luci-app-upnp`、`miniupnpd-nftables` |
 | 远程组网 | `zerotier`、`luci-app-zerotier`、`tailscale`、`luci-app-tailscale-community`、`wireguard-tools`、`kmod-wireguard`、`luci-proto-wireguard` |
 | 带宽与监控 | `nlbwmon`、`luci-app-nlbwmon`（按终端统计流量） |
-| 文件与共享 | `openssh-sftp-server`、`samba4-server`、`luci-app-samba4` |
+| 文件与存储 | `openssh-sftp-server`、`fdisk`、`e2fsprogs`、`resize2fs` |
 | 诊断 | `iperf3`、`bind-dig`、`ethtool-full`、`htop` |
 
-全新安装默认关闭 AdGuard Home、Lucky、UPnP、Tailscale 和 Samba。由用户在 LuCI 中选择是否启用。保留配置升级时沿用已保存的服务设置。完整固件的实际依赖与版本见该次 Release 附带的 `.manifest`。
+全新安装默认关闭 AdGuard Home、Lucky、UPnP 和 Tailscale。由用户在 LuCI 中选择是否启用。保留配置升级时沿用已保存的服务设置。完整固件的实际依赖与版本见该次 Release 附带的 `.manifest`。
 
 > 科学上网因性能不佳暂时未加入
 

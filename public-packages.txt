@@ -10,8 +10,9 @@ wireguard-tools
 openssh-sftp-server
 luci-app-tailscale-community
 tailscale
-luci-app-samba4
-samba4-server
 bind-dig
 ethtool-full
 htop
+fdisk
+e2fsprogs
+resize2fs

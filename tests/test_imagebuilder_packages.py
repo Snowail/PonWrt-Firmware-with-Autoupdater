@@ -8,6 +8,12 @@ spec.loader.exec_module(module)
 
 
 class ImageBuilderPackagesTests(unittest.TestCase):
+    def test_cached_samba_packages_are_excluded(self):
+        names = ["e2fsprogs", "samba4-server", "luci-app-samba4", "luci-i18n-samba4-zh-cn"]
+        metadata = "\n\n".join("Package: " + name for name in names)
+        archives = [name + "-1.apk" for name in names]
+        self.assertEqual(module.resolve(set(names), metadata, archives), ["e2fsprogs"])
+
     def test_old_base_does_not_restore_lucky_duplicates(self):
         names = ["lucky", "ddns-scripts", "ddns-scripts-cloudflare", "luci-app-wol", "etherwake", "frpc"]
         metadata = "\n\n".join("Package: " + name + "\nVersion: 1" for name in names)

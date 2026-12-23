@@ -29,6 +29,31 @@ logged_make() {
   fi
 }
 
+# Let Rust bootstrap use its cache and retry the real download first.
+# Only a failed LLVM download warrants reconfiguring the Rust host build.
+build_world() {
+  local mode rc recipe=feeds/packages/lang/rust/Makefile
+  for mode in parallel serial; do
+    local jobs=1
+    if [[ "$mode" == parallel ]]; then jobs="$NJOBS"; fi
+    if logged_make "world-$mode" -j"$jobs" V=s; then
+      return 0
+    else
+      rc=$?
+    fi
+    if grep -Fq 'ERROR: failed to download llvm from ci' "$DIAG_DIR/world-$mode.log"; then
+      echo 'Rust CI LLVM unavailable. Rebuilding only the Rust host toolchain from source before resuming world.'
+      grep -Fq -- '--set=llvm.download-ci-llvm=true' "$recipe" || return "$rc"
+      sed -i 's/--set=llvm[.]download-ci-llvm=true/--set=llvm.download-ci-llvm=false/' "$recipe" || return
+      grep -Fq -- '--set=llvm.download-ci-llvm=false' "$recipe" || return "$rc"
+      logged_make rust-host-clean -j1 V=s package/feeds/packages/rust/host/clean || return
+      run_make world-local-llvm
+      return $?
+    fi
+  done
+  return "$rc"
+}
+
 run_make() {
   local phase="$1" rc
   shift

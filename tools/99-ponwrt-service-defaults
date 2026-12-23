@@ -13,7 +13,4 @@ fi
 if [ "$(uci -q get tailscale.settings.service_enabled)" = 0 ]; then
     [ ! -x /etc/init.d/tailscale ] || /etc/init.d/tailscale disable
 fi
-if cmp -s /etc/config/samba4 /rom/etc/config/samba4; then
-    [ ! -x /etc/init.d/samba4 ] || /etc/init.d/samba4 disable
-fi
 exit 0
