@@ -22,6 +22,7 @@ if __name__ == "__main__":
     configs = {soc: Path(f"upstream/configs/{soc}.config").read_text()
                for soc in ("an7581", "an7583")}
     result = matrix(configs)
+    full_matrix = json.dumps(result, separators=(",", ":"))
     if Path("retry-jobs.json").exists():
         pages = json.loads(Path("retry-jobs.json").read_text())
         succeeded = {job["name"] for page in pages for job in page["jobs"]
@@ -33,5 +34,6 @@ if __name__ == "__main__":
     bases = {"include": [{"soc": soc} for soc in sorted({t["soc"] for t in result["include"]})]}
     print("Building", len(result["include"]), "profiles:", result["include"])
     with open(os.environ["GITHUB_OUTPUT"], "a") as stream:
+        stream.write("full_matrix=" + full_matrix + "\n")
         stream.write("bases=" + json.dumps(bases, separators=(",", ":")) + "\n")
         stream.write("matrix=" + json.dumps(result, separators=(",", ":")) + "\n")

@@ -68,6 +68,9 @@ def collect(mode, source, output, soc, device):
         if not manifest.is_file():
             raise ValueError(f"Missing package manifest: {manifest.name}")
         packages = {line.split()[0] for line in manifest.read_text().splitlines() if line.strip()}
+        if soc == "an7583" and device in {"fiberhome_hg5380a-ubi", "fiberhome_hg5580a-ubi"}:
+            if "kmod-airoha-paged-bosa" not in packages:
+                raise ValueError("Missing required kmod-airoha-paged-bosa")
         excluded = (Path(__file__).resolve().parents[1] / "excluded-packages.txt").read_text().split()
         forbidden = {name for name in packages if any(fnmatch.fnmatchcase(name, pattern) for pattern in excluded)}
         if forbidden:

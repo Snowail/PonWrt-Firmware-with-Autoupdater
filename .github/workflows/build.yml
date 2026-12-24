@@ -10,7 +10,7 @@ on:
         default: 03c134544714617e196dd399c85ebb90fb6eefa1
         type: string
       retry_run:
-        description: '仅补跑此运行中未成功的机型，留空构建全部机型'
+        description: '仅补跑失败机型，发布时合并原运行的成功产物'
         default: ''
         type: string
       cleanup_old_releases:
@@ -51,6 +51,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.targets.outputs.matrix }}
+      full_matrix: ${{ steps.targets.outputs.full_matrix }}
       bases: ${{ steps.targets.outputs.bases }}
       upstream_time: ${{ steps.upstream.outputs.time }}
     steps:
@@ -66,11 +67,11 @@ jobs:
           done
       - name: 检查发布范围
         env:
-          RELEASE: ${{ inputs.make_release }}
+          PUBLISH_RUN: ${{ inputs.publish_run }}
           RETRY_RUN: ${{ inputs.retry_run }}
         run: |
-          if [[ "$RELEASE" == true && -n "$RETRY_RUN" ]]; then
-            echo "统一 Release 必须包含全部机型，请使用完整构建发布"
+          if [[ -n "$PUBLISH_RUN" && -n "$RETRY_RUN" ]]; then
+            echo "不能同时指定 publish_run 和 retry_run"
             exit 1
           fi
       - name: 读取待补跑任务
@@ -81,6 +82,8 @@ jobs:
         run: |
           [[ "$RETRY_RUN" =~ ^[0-9]+$ ]]
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RETRY_RUN" > retry-run.json
+          jq -e '.event == "workflow_dispatch" and .head_branch == "main" and .head_repository.full_name == .repository.full_name' retry-run.json
+          gh api "repos/$GITHUB_REPOSITORY/contents/sources.lock.json?ref=$(jq -r .head_sha retry-run.json)" --jq .content | base64 -d | cmp - sources.lock.json
           python3 -c 'import json,os; r=json.load(open("retry-run.json")); assert r["path"] == ".github/workflows/build.yml" and r["status"] == "completed"'
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$RETRY_RUN/jobs?filter=latest&per_page=100" > retry-jobs.json
       - id: upstream
@@ -360,6 +363,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
+      - name: 下载补跑前的机型产物
+        if: inputs.retry_run != ''
+        uses: actions/download-artifact@v4
+        with:
+          pattern: ponwrt-*
+          path: published
+          run-id: ${{ inputs.retry_run }}
+          github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
           pattern: ponwrt-*
@@ -371,10 +382,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           UPSTREAM_TIME: ${{ needs.plan.outputs.upstream_time }}
           SOURCE_RUN: ${{ inputs.publish_run || github.run_id }}
-          EXPECTED_MATRIX: ${{ needs.plan.outputs.matrix }}
+          EXPECTED_MATRIX: ${{ needs.plan.outputs.full_matrix }}
+          RETRY_RUN: ${{ inputs.retry_run }}
+          RETRY_MATRIX: ${{ needs.plan.outputs.matrix }}
           PIN: ${{ inputs.pin_commit }}
         run: |
-          python3 tools/prepare-release.py published release "$UPSTREAM_TIME"
+          args=()
+          if [[ -n "$RETRY_RUN" ]]; then
+            args=(--build-id "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT")
+            mkdir superseded
+            while read -r device soc; do
+              for old in published/ponwrt-"$device-$soc-$RETRY_RUN"-*; do
+                if [[ -d "$old" ]]; then mv "$old" superseded/; fi
+              done
+              test -f published/ponwrt-"$device-$soc-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"/version.json
+            done < <(jq -r '.include[] | [.device,.soc] | @tsv' <<< "$RETRY_MATRIX")
+          fi
+          python3 tools/prepare-release.py published release "$UPSTREAM_TIME" "${args[@]}"
           python3 -c 'import json,os; c=json.load(open("release/version.json")); e=json.loads(os.environ["EXPECTED_MATRIX"])["include"]; assert c["commit"] == os.environ["PIN"]; assert {(d["soc"],d["device"]) for d in e} == {(d["target"],d["device"]) for d in c["devices"].values()}'
           SOURCE_SHA=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" --jq .head_sha)
           cd release
@@ -383,6 +407,9 @@ jobs:
           TITLE=$(python3 -c 'import json; print("PonWrt " + json.load(open("version.json"))["display_version"] + " (UTC+8)")')
           printf '全部机型升级固件。\n\n上游提交 [%s](https://github.com/pbs05/ponwrt/commit/%s)\n\n上游提交时间 %s\n\n构建记录 [#%s](https://github.com/%s/actions/runs/%s)\n' \
             "$PIN" "$PIN" "$UPSTREAM_TIME" "$SOURCE_RUN" "$GITHUB_REPOSITORY" "$SOURCE_RUN" > ../release-notes.md
+          if [[ -n "$RETRY_RUN" ]]; then
+            printf '\n原始构建 [#%s](https://github.com/%s/actions/runs/%s)\n' "$RETRY_RUN" "$GITHUB_REPOSITORY" "$RETRY_RUN" >> ../release-notes.md
+          fi
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --draft --target "$SOURCE_SHA" --title "$TITLE" --notes-file ../release-notes.md
           else

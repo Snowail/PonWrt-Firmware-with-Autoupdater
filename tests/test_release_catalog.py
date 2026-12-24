@@ -34,3 +34,5 @@ class ReleaseCatalogTests(unittest.TestCase):
             self.assertEqual(len(list(output.glob("*.manifest"))), 2)
             self.assertFalse((output / "profiles.json").exists())
             self.assertTrue(all(result["version"] in i["download_url"] for i in result["devices"].values()))
+            retry = module.prepare(source, output.parent / "retry", "2026-10-23T12:56:41Z", "456-1")
+            self.assertTrue(retry["version"].endswith("-456-1"))

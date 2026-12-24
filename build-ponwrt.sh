@@ -169,6 +169,15 @@ sed -i 's/^PKG_HASH:=skip$/PKG_HASH:=e79982e1733d51b3237838e251bbc606e65aad19048
 grep -qx 'PKG_HASH:=e79982e1733d51b3237838e251bbc606e65aad1904884fb65a427d57bb6f83e3' feeds/lucky/lucky/Makefile
 sed -i "s/option enabled '1'/option enabled '0'/" feeds/lucky/lucky/files/luckyuci
 
+# HG5380A/HG5580A require paged BOSA, gated to AN7581 in the pinned feed.
+if [[ "$SOC" == an7583 ]]; then
+  frontend=feeds/pon_drivers/airoha-pon-frontends/Makefile
+  sed -i '/^define KernelPackage\/airoha-paged-bosa$/,/^endef$/s/@TARGET_airoha_an7581 /@(TARGET_airoha_an7581||TARGET_airoha_an7583) /' "$frontend"
+  sed -n '/^define KernelPackage\/airoha-paged-bosa$/,/^endef$/p' "$frontend" |
+    grep -Fx '  DEPENDS:=@(TARGET_airoha_an7581||TARGET_airoha_an7583) +kmod-airoha-pon-frontend'
+  ./scripts/feeds update -i pon_drivers
+fi
+
 say "[3d/7] 正确组装更新后端包并修补现有升级页面"
 PKG="package/luci-app-ponwrt-update"
 mkdir -p "$PKG"

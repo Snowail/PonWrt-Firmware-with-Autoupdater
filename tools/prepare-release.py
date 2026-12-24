@@ -9,7 +9,7 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
 
-def prepare(source, output, upstream_time):
+def prepare(source, output, upstream_time, build_id=None):
     source, output = Path(source), Path(output)
     records = []
     for path in sorted(source.glob("*/version.json")):
@@ -32,7 +32,7 @@ def prepare(source, output, upstream_time):
         raise ValueError("Mixed source or kernel versions")
     kernel = kernels.pop()
     built = max(info["built"] for _, info, _ in records)
-    run = re.search(r"-([0-9]+-[0-9]+)$", records[0][1]["version"])[1]
+    run = build_id or re.search(r"-([0-9]+-[0-9]+)$", records[0][1]["version"])[1]
     tag = f"ponwrt-{kernel}-{built}-{run}"
     stamp = datetime.fromisoformat(upstream_time.replace("Z", "+00:00"))
     display = f"{kernel} / {stamp.astimezone(timezone(timedelta(hours=8))):%Y-%m-%d %H:%M:%S}"
@@ -70,5 +70,6 @@ if __name__ == "__main__":
     parser.add_argument("source")
     parser.add_argument("output")
     parser.add_argument("upstream_time")
+    parser.add_argument("--build-id")
     args = parser.parse_args()
-    prepare(args.source, args.output, args.upstream_time)
+    prepare(args.source, args.output, args.upstream_time, args.build_id)
