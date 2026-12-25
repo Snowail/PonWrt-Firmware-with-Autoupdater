@@ -1,0 +1,196 @@
+name: Assemble compatible PonWrt images
+on:
+  push:
+    branches: [main]
+    paths: [.github/reassemble-request.json]
+  workflow_dispatch:
+    inputs:
+      pin_commit:
+        description: 'Pinned upstream commit, matching imported bases'
+        required: true
+        default: c2dec6dfb81255ba739eec13f186573318316fb8
+        type: string
+      an7581_run:
+        description: 'Run ID with compatible AN7581 base'
+        required: true
+        default: '51287866322'
+        type: string
+      an7583_run:
+        description: 'Run ID with compatible AN7583 base'
+        required: true
+        default: '51559521100'
+        type: string
+      make_release:
+        description: 'Publish through existing all-device release gate'
+        default: false
+        type: boolean
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ponwrt-imagebuilder-reuse
+  cancel-in-progress: false
+jobs:
+  plan:
+    if: github.repository == 'Snowail/PonWrt-Firmware-with-Autoupdater' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+      pin: ${{ steps.request.outputs.pin }}
+      an7581: ${{ steps.request.outputs.an7581 }}
+      an7583: ${{ steps.request.outputs.an7583 }}
+      release: ${{ steps.request.outputs.release }}
+      replace: ${{ steps.request.outputs.replace }}
+      upstream_time: ${{ steps.request.outputs.upstream_time }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Validate request and prior successful smoke
+        id: request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_PIN: ${{ inputs.pin_commit }}
+          INPUT_AN7581: ${{ inputs.an7581_run }}
+          INPUT_AN7583: ${{ inputs.an7583_run }}
+          INPUT_RELEASE: ${{ inputs.make_release }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            r=.github/reassemble-request.json
+            pin=$(jq -er .pin "$r")
+            a=$(jq -er .an7581 "$r"); b=$(jq -er .an7583 "$r")
+            release=true
+            replace=$(jq -er .replace_run "$r")
+            smoke=$(jq -er .smoke_run "$r"); sha=$(jq -er .smoke_commit "$r")
+            [[ "$smoke" =~ ^[0-9]+$ && "$replace" =~ ^[0-9]+$ && "$sha" =~ ^[0-9a-f]{40}$ ]]
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$smoke" | jq -e --arg repo "$GITHUB_REPOSITORY" --arg sha "$sha" '.head_sha==$sha and .head_repository.full_name==$repo and .head_branch=="imagebuilder-reuse-test" and .path==".github/workflows/ib-reuse-smoke.yml" and .conclusion=="success"'
+            git fetch -q --depth=1 origin "$sha"
+            git diff --exit-code "$sha" -- tools/lucky/reuse-base.sh tools/verify-reused-base.py tools/assemble-image.sh sources.lock.json lucky-feed.json public-packages.txt
+          else
+            pin="$INPUT_PIN"; a="$INPUT_AN7581"; b="$INPUT_AN7583"; release="$INPUT_RELEASE"; replace=
+          fi
+          [[ "$pin" =~ ^[0-9a-f]{40}$ && "$a" =~ ^[0-9]+$ && "$b" =~ ^[0-9]+$ ]]
+          [[ "$release" == true || "$release" == false ]]
+          time=$(gh api "repos/pbs05/ponwrt/commits/$pin" --jq .commit.committer.date)
+          printf 'pin=%s\nan7581=%s\nan7583=%s\nrelease=%s\nreplace=%s\nupstream_time=%s\n' "$pin" "$a" "$b" "$release" "$replace" "$time" >> "$GITHUB_OUTPUT"
+          mkdir -p upstream/configs
+          for soc in an7581 an7583; do
+            curl -fsSL --retry 3 "https://raw.githubusercontent.com/pbs05/ponwrt/$pin/configs/$soc.config" -o "upstream/configs/$soc.config"
+          done
+      - id: matrix
+        run: python3 tools/build-matrix.py
+  supersede:
+    needs: plan
+    runs-on: ubuntu-24.04
+    permissions: {contents: read, actions: write}
+    steps:
+      - name: Stop the superseded full rebuild only after proven smoke and before publication
+        if: needs.plan.outputs.replace != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OLD: ${{ needs.plan.outputs.replace }}
+        run: |
+          set -euo pipefail
+          [[ "$OLD" == 51775836916 ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$OLD" > run.json
+          jq -e --arg repo "$GITHUB_REPOSITORY" '.head_repository.full_name==$repo and .head_branch=="main" and .head_sha=="ffa425db2ae0cf6b3f499e010f3d8b13fb08657e" and .path==".github/workflows/build.yml"' run.json
+          if jq -e '.status=="completed"' run.json; then
+            jq -e '.conclusion!="success"' run.json
+          else
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$OLD/jobs?filter=latest&per_page=100" > jobs.json
+            jq -e '[.jobs[]|select(.name=="metadata" and (.status=="in_progress" or .conclusion=="success"))]|length==0' jobs.json
+            gh run cancel "$OLD" --repo "$GITHUB_REPOSITORY"
+            for i in {1..30}; do
+              gh api "repos/$GITHUB_REPOSITORY/actions/runs/$OLD" > run.json
+              status=$(jq -r .status run.json); result=$(jq -r .conclusion run.json)
+              if [[ "$status" == completed ]]; then
+                [[ "$result" != success ]]; exit
+              fi
+              sleep 10
+            done
+            exit 1
+          fi
+  assemble:
+    needs: [plan, supersede]
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: ${{ matrix.soc }} / ${{ matrix.device }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      PONWRT_SOC: ${{ matrix.soc }}
+      PONWRT_DEVICE: ${{ matrix.device }}
+      PONWRT_PIN: ${{ needs.plan.outputs.pin }}
+      UPSTREAM_TIME: ${{ needs.plan.outputs.upstream_time }}
+      BASE_DIR: ${{ github.workspace }}/base
+      RID: ${{ matrix.soc == 'an7581' && needs.plan.outputs.an7581 || needs.plan.outputs.an7583 }}
+      PONWRT_REUSE_LUCKY_BASE: '1'
+      LUCKY_APK_PUBLIC_KEY: ${{ vars.LUCKY_APK_PUBLIC_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Verify original base workflow and successful target job
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RID" > original.json
+          SRC=$(jq -er .head_sha original.json)
+          [[ "$SRC" =~ ^[0-9a-f]{40}$ ]]
+          jq -e --arg repo "$GITHUB_REPOSITORY" '.head_branch=="main" and .head_repository.full_name==$repo and .path==".github/workflows/build.yml" and .event=="workflow_dispatch" and .status=="completed"' original.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RID/jobs?filter=latest&per_page=100" | jq -e --arg name "Base / $PONWRT_SOC" '[.jobs[]|select(.name==$name and .conclusion=="success")]|length==1'
+          git fetch --depth=1 origin "$SRC"
+          git diff --exit-code "$SRC" -- excluded-packages.txt package tools/build-lib.sh tools/export-imagebuilder.py
+          echo "sha=$SRC" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          name: imagebuilder-${{ matrix.soc }}
+          path: base
+          run-id: ${{ env.RID }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: base-diagnostics-${{ matrix.soc }}
+          path: diagnostics-in
+          run-id: ${{ env.RID }}
+          github-token: ${{ github.token }}
+      - name: Verify artifact checksums and compatibility metadata
+        env:
+          SRC: ${{ steps.source.outputs.sha }}
+        run: |
+          (cd "$BASE_DIR"; sha256sum -c sha256sums)
+          python3 tools/verify-reused-base.py "$PWD" "$BASE_DIR" "$PWD/diagnostics-in/diagnostics" "$PONWRT_SOC" "$PONWRT_PIN" "$RID" "$SRC"
+      - name: Install only assembly dependencies
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends build-essential libncurses-dev zlib1g-dev libssl-dev gawk gettext rsync unzip zstd file python3 patch jq
+      - name: Real Image Builder assembly (no toolchain or kernel compile)
+        run: |
+          set -o pipefail
+          bash tools/assemble-image.sh 2>&1 | tee imagebuilder.log
+      - name: Collect validated artifacts
+        if: always()
+        run: |
+          mkdir -p artifact/diagnostics
+          if [[ -d "$HOME/out" ]]; then cp -a "$HOME/out/." artifact/; fi
+          if [[ -f imagebuilder.log ]]; then cp imagebuilder.log artifact/diagnostics/; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ponwrt-${{ matrix.device }}-${{ matrix.soc }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifact/
+          retention-days: 30
+          if-no-files-found: error
+  release:
+    needs: [plan, assemble]
+    if: needs.plan.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    permissions: {contents: read, actions: write}
+    steps:
+      - name: Invoke existing publication-only workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PIN: ${{ needs.plan.outputs.pin }}
+        run: |
+          gh workflow run build.yml --repo "$GITHUB_REPOSITORY" --ref main -f pin_commit="$PIN" -f publish_run="$GITHUB_RUN_ID" -f make_release=true -f cleanup_old_releases=false
