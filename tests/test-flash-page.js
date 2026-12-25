@@ -8,14 +8,15 @@ async function test(metadata, expected) {
 	const rows = new Map();
 	const buttons = new Map();
 	let interval, saved, poll, proxyInput, savedProxy, notification;
-	let failSave = false, modalClosed = false;
+	let failSave = false, modalClosed = false, proxyStatus;
 	function E(tag, attrs, children) {
 		const element = { isConnected: true, textContent: typeof children === 'string' ? children : '', ...attrs };
 		if (tag === 'td') element.content = children;
 		if (tag === 'tr') rows.set(children[0].content, children[1].content);
 		if (tag === 'button') buttons.set(children[0], element);
 		if (tag === 'select') interval = element;
-		if (tag === 'input') proxyInput = element;
+		if (tag === 'input' && attrs.type === 'password') proxyInput = element;
+		if (tag === 'p' && children === '') proxyStatus = element;
 		return element;
 	}
 	const section = { option: () => ({ subsection: section }) };
@@ -30,7 +31,7 @@ async function test(metadata, expected) {
 		stat: async () => ({}),
 		trimmed: async () => '',
 		read: async path => {
-			if (path === '/etc/ponwrt-update.proxy') return '';
+			if (path === '/etc/ponwrt-update.proxy') return savedProxy || '';
 			if (path === '/etc/ponwrt-update.interval') return 'weekly\n';
 			if (path === '/etc/ponwrt-update.state') return '';
 			assert.equal(path, '/etc/ponwrt-version');
@@ -103,17 +104,17 @@ async function test(metadata, expected) {
 	assert.equal(value('状态'), '发现新版本');
 	assert.equal(value('当前版本'), local);
 	await buttons.get('设置代理').click();
-	proxyInput.value = ' http://10.0.0.5:7897 ';
+	proxyInput.value = ' http://user:secret@10.0.0.5:7897 ';
 	await buttons.get('保存').click();
-	assert.equal(savedProxy, 'http://10.0.0.5:7897\n');
+	assert.equal(savedProxy, 'http://user:secret@10.0.0.5:7897\n');
 	assert.equal(value('GitHub 代理'), 'http://10.0.0.5:7897');
 	assert.equal(modalClosed, true);
 	await buttons.get('设置代理').click();
-	assert.equal(proxyInput.value, 'http://10.0.0.5:7897');
+	assert.equal(proxyInput.value, 'http://user:secret@10.0.0.5:7897');
 	proxyInput.value = 'http://10.0.0.6:7897';
 	failSave = true;
 	await buttons.get('保存').click();
-	assert.match(notification, /保存代理失败.*Permission denied/);
+	assert.match(proxyStatus.textContent, /保存代理失败/);
 	assert.equal(modalClosed, false);
 	assert.equal(value('GitHub 代理'), 'http://10.0.0.5:7897');
 	failSave = false;

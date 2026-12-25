@@ -13,18 +13,19 @@
 """
 import re
 import sys
+from pathlib import Path
 
 BEGIN = '/* ponwrt updater ==== 由 tools/patch-flash.py 注入，勿手改 ==== */'
 END = '/* ponwrt updater ==== end ==== */'
 
-BLOCK = BEGIN + r"""
+BLOCK = BEGIN + '\n' + (Path(__file__).parent / 'ponwrt-proxy-dialog.js').read_text(encoding='utf-8') + r"""
 var _ponwrtOrigRender = m.render.bind(m);
 m.render = function () {
 	var current = E('span', {}, '读取中…');
 	var latest = E('span', {}, '—');
 	var status = E('span', {}, '尚未检查');
 	var proxyCell = E('span', {}, '读取中…');
-	var proxy = '';
+	var proxyRevision = 0;
 	var manualCheck = false;
 	var savedInterval;
 	var scheduleHint = E('span', {}, '');
@@ -103,27 +104,10 @@ m.render = function () {
 		if (confirm('刷写已下载并校验的固件并保留配置？设备将重启，请勿断电。')) return startJob('--flash');
 	} }, [ '刷写已下载固件' ]);
 	var btnProxy = E('button', { 'disabled': isReadonlyView || null, 'class': 'cbi-button', 'style': 'margin-left:.5em', 'click': function () {
-		var inp = E('input', { 'type': 'text', 'class': 'cbi-input-text', 'style': 'width:100%',
-			'placeholder': 'http://10.0.0.5:7897', 'value': proxy });
-		ui.showModal('GitHub 代理', [
-			E('p', {}, '留空表示直连。例如：http://10.0.0.5:7897'),
-			inp,
-			E('div', { 'class': 'right' }, [
-				E('button', { 'class': 'btn', 'click': ui.hideModal }, [ '取消' ]),
-				' ',
-				E('button', { 'class': 'btn cbi-button-action important', 'click': function () {
-					var value = inp.value.trim();
-					return fs.write('/etc/ponwrt-update.proxy', value + '\n')
-						.then(function () {
-							proxy = value;
-							proxyCell.textContent = proxy || '直连';
-							ui.hideModal();
-						}).catch(function (err) {
-							ui.addNotification(null, E('p', {}, '保存代理失败：' + err.message), 'error');
-						});
-				} }, [ '保存' ])
-			])
-		]);
+		return ponwrtProxyDialog(isReadonlyView, function (value) {
+			proxyRevision++;
+			proxyCell.textContent = ponwrtProxySummary(value, true);
+		}, true);
 	} }, [ '设置代理' ]);
 	var box = E('div', { 'class': 'cbi-section', 'id': 'ponwrt-update' }, [
 		E('h3', {}, '在线更新检查'),
@@ -163,11 +147,10 @@ m.render = function () {
 		}).catch(function (err) {
 			current.textContent = '无法读取 /etc/ponwrt-version：' + err.message;
 		});
-		fs.read('/etc/ponwrt-update.proxy').then(function (text) {
-			proxy = text.trim();
-			proxyCell.textContent = proxy || '直连';
-		}).catch(function (err) {
-			proxyCell.textContent = err.name === 'NotFoundError' ? '直连' : '读取代理失败：' + err.message;
+		ponwrtProxyRead().then(function (value) {
+			if (!proxyRevision) proxyCell.textContent = ponwrtProxySummary(value, true);
+		}).catch(function () {
+			if (!proxyRevision) proxyCell.textContent = '读取代理失败，请检查权限后重试。';
 		});
 		return node;
 	};

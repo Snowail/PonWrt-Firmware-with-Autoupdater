@@ -34,6 +34,14 @@ python3 "$REPO_DIR/tools/patch-flash.py" "$page"
 cat "$REPO_DIR/tools/ponwrt-banner.ut" >> "$header"
 node --check "$page"
 node "$REPO_DIR/tests/test-flash-page.js" "$page"
+pkg_rel="www/luci-static/resources/view/package-manager.js"
+pkg_page="$WORK_DIR/source/files/$pkg_rel"
+mkdir -p "$(dirname "$pkg_page")"
+curl -fsSL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/immortalwrt/luci/$luci_pin/applications/luci-app-package-manager/htdocs/luci-static/resources/view/package-manager.js" -o "$pkg_page"
+python3 "$REPO_DIR/tools/patch-package-manager.py" "$pkg_page"
+node --check "$pkg_page"
+node "$REPO_DIR/tests/test-package-manager-proxy.js" "$pkg_page"
+
 # Patch only the interface status view (not netifd or kernel address assignment).
 iface_rel="www/luci-static/resources/view/network/interfaces.js"
 iface_page="$WORK_DIR/source/files/$iface_rel"
@@ -64,6 +72,12 @@ if [[ "${PONWRT_REUSE_LUCKY_BASE:-0}" == 1 ]]; then
         PACKAGES+=" $version"
     done
 fi
+if [[ "${PONWRT_APK_PROXY_TEST_ASSEMBLY:-0}" == 1 ]]; then
+    [[ "$PONWRT_DEVICE" == nokia_xg-040g-md-ubi && "$PONWRT_SOC" == an7581 && "${GITHUB_REF:-}" == refs/heads/apk-proxy-openclash-test ]]
+    bash "$REPO_DIR/tools/apk-proxy/install-test-packages.sh" "$WORK_DIR/ib" "$WORK_DIR/source/files" "$WORK_DIR/test-userspace" "${PROXY_TEST_PACKAGES:?}"
+    PACKAGES="$(printf '%s\n' $PACKAGES | awk '$0!="apk-openssl"' | xargs)"
+    PACKAGES+=" apk-openssl=3.0.5-r6 luci-app-openclash=0.48.002 bash ruby ruby-yaml unzip"
+fi
 make -C "$WORK_DIR/ib" image PROFILE="$PONWRT_DEVICE" PACKAGES="$PACKAGES" \
     FILES="$WORK_DIR/source/files" BIN_DIR="$WORK_DIR/source/bin/targets/airoha/$PONWRT_SOC" \
     CONFIG_TARGET_ROOTFS_INITRAMFS= ROOTFS_FILESYSTEM=squashfs ADD_LOCAL_KEY=1 \
@@ -75,6 +89,8 @@ cmp "$REPO_DIR/overlay/lib/upgrade/keep.d/ponwrt-update" "${keep_rules[0]}"
 rootfs="${keep_rules[0]%/lib/upgrade/keep.d/ponwrt-update}"
 bash "$REPO_DIR/tools/lucky/install.sh" check "$rootfs"
 cmp "$iface_page" "$rootfs/$iface_rel"
+cmp "$pkg_page" "$rootfs/$pkg_rel"
+cmp "$page" "$rootfs/www/luci-static/resources/view/system/flash.js"
 node "$REPO_DIR/tests/test-luci-unmanaged-addresses.js" "$rootfs/$iface_rel"
 python3 "$REPO_DIR/tools/collect-artifacts.py" imagebuilder "$WORK_DIR/source" "$OUT_DIR" "$PONWRT_SOC" "$PONWRT_DEVICE"
 manifest=("$OUT_DIR"/*.manifest)
@@ -89,6 +105,22 @@ case "$PONWRT_DEVICE" in *hg5380a*|*hg5580a*) grep -q '^kmod-airoha-paged-bosa '
 if [[ "$PONWRT_DEVICE" == nokia_xg-040g-md-ubi ]]; then
     image_bytes=$(stat -c %s "$OUT_DIR"/*-squashfs-sysupgrade.itb)
     (( image_bytes <= 192 * 1024 * 1024 ))
+fi
+
+if [[ "${PONWRT_APK_PROXY_TEST_ASSEMBLY:-0}" == 1 ]]; then
+    grep -Fxq "apk-openssl - 3.0.5-r6" "${manifest[0]}"
+    grep -Fxq "luci-app-openclash - 0.48.002" "${manifest[0]}"
+    for p in bash ruby ruby-yaml unzip; do grep -q "^$p " "${manifest[0]}"; done
+    grep -Eq "^[[:space:]]*option enable '0'" "$rootfs/etc/config/openclash"
+    grep -Eq "^[[:space:]]*option auto_update '0'" "$rootfs/etc/config/openclash"
+    cmp "$WORK_DIR/source/files/etc/init.d/openclash" "$rootfs/etc/init.d/openclash"
+    cmp "$WORK_DIR/source/files/etc/uci-defaults/luci-openclash" "$rootfs/etc/uci-defaults/luci-openclash"
+    cmp "$WORK_DIR/source/files/etc/openclash/core/clash_meta" "$rootfs/etc/openclash/core/clash_meta"
+    test ! -e "$rootfs/etc/apk/keys/ponwrt-proxy-test.pem"
+    printf '%s\n' "$rootfs" > "$WORK_DIR/test-rootfs-path"
+    # This artifact is intentionally incapable of promotion by prepare-release.py.
+    mv "$OUT_DIR/version.json" "$OUT_DIR/test-version.json"
+    sed -i 's/  version.json$/  test-version.json/' "$OUT_DIR/sha256sums"
 fi
 
 # Assembly attestation also required when publishing prior artifacts.
