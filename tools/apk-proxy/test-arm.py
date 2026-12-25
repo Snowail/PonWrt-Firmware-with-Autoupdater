@@ -81,7 +81,10 @@ def tls(k,c):
 with tempfile.TemporaryDirectory(prefix="ponwrt-arm-test-") as td:
     d=Path(td);guest=d/"root";guest.mkdir()
     subprocess.run(["cp","-a",str(root)+"/.",str(guest)],check=True)
-    for path in ("tmp","dev","tmp/cache/apk"): (guest/path).mkdir(parents=True,exist_ok=True)
+    # OpenWrt normally creates these volatile dirs during preinit/boot.
+    # /var is a symlink to /tmp; provide the real procd lock path without
+    # launching any system services in the isolated chroot.
+    for path in ("tmp","dev","tmp/cache/apk","tmp/lock","tmp/run","tmp/state","tmp/log","tmp/etc"): (guest/path).mkdir(parents=True,exist_ok=True)
     for name,minor in (("null",3),("urandom",9)):
         p=guest/"dev"/name
         if not p.exists(): os.mknod(p,0o20666,os.makedev(1,minor))
