@@ -58,12 +58,13 @@ jobs:
       - uses: actions/checkout@v4
       - name: Read target configs from the pinned upstream revision
         env:
+          GH_TOKEN: ${{ github.token }}
           PIN: ${{ inputs.pin_commit }}
         run: |
           [[ "$PIN" =~ ^[0-9a-f]{40}$ ]]
           mkdir -p upstream/configs
           for soc in an7581 an7583; do
-            curl -fsSL --retry 3 "https://raw.githubusercontent.com/pbs05/ponwrt/$PIN/configs/$soc.config" -o "upstream/configs/$soc.config"
+            bash tools/fetch-pinned-github.sh pbs05/ponwrt "$PIN" "configs/$soc.config" "upstream/configs/$soc.config"
           done
       - name: Verify reviewed device storage layout for newer upstream pins
         env:
@@ -331,7 +332,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
-      contents: write
+      contents: read
+      actions: read
     env:
       PONWRT_SOC: ${{ matrix.soc }}
       LUCKY_APK_PUBLIC_KEY: ${{ vars.LUCKY_APK_PUBLIC_KEY }}
@@ -354,6 +356,8 @@ jobs:
           sudo update-binfmts --enable qemu-aarch64
           cat /proc/sys/fs/binfmt_misc/qemu-aarch64
       - name: Image Builder 组装与校验
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -o pipefail
           bash tools/assemble-image.sh 2>&1 | tee imagebuilder.log

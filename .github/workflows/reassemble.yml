@@ -82,7 +82,7 @@ jobs:
           printf 'pin=%s\nan7581=%s\nan7583=%s\nrelease=%s\nuserspace=%s\nupstream_time=%s\n' "$pin" "$a" "$b" "$release" "$userspace" "$time" >> "$GITHUB_OUTPUT"
           mkdir -p upstream/configs
           for soc in an7581 an7583; do
-            curl -fsSL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/pbs05/ponwrt/$pin/configs/$soc.config" -o "upstream/configs/$soc.config"
+            bash tools/fetch-pinned-github.sh pbs05/ponwrt "$pin" "configs/$soc.config" "upstream/configs/$soc.config"
           done
       - id: matrix
         run: |
@@ -165,6 +165,8 @@ jobs:
           sudo update-binfmts --enable qemu-aarch64
           cat /proc/sys/fs/binfmt_misc/qemu-aarch64
       - name: Real Image Builder assembly (no toolchain or kernel compile)
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -o pipefail
           bash tools/assemble-image.sh 2>&1 | tee imagebuilder.log

@@ -28,8 +28,8 @@ luci_pin="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["fee
 page="$WORK_DIR/source/files/www/luci-static/resources/view/system/flash.js"
 header="$WORK_DIR/source/files/usr/share/ucode/luci/template/header.ut"
 mkdir -p "$(dirname "$page")" "$(dirname "$header")"
-curl -fsSL --retry 3 "https://raw.githubusercontent.com/immortalwrt/luci/$luci_pin/modules/luci-mod-system/htdocs/luci-static/resources/view/system/flash.js" -o "$page"
-curl -fsSL --retry 3 "https://raw.githubusercontent.com/immortalwrt/luci/$luci_pin/modules/luci-base/ucode/template/header.ut" -o "$header"
+bash "$REPO_DIR/tools/fetch-pinned-github.sh" immortalwrt/luci "$luci_pin" "modules/luci-mod-system/htdocs/luci-static/resources/view/system/flash.js" "$page"
+bash "$REPO_DIR/tools/fetch-pinned-github.sh" immortalwrt/luci "$luci_pin" "modules/luci-base/ucode/template/header.ut" "$header"
 python3 "$REPO_DIR/tools/patch-flash.py" "$page"
 cat "$REPO_DIR/tools/ponwrt-banner.ut" >> "$header"
 node --check "$page"
@@ -37,7 +37,7 @@ node "$REPO_DIR/tests/test-flash-page.js" "$page"
 pkg_rel="www/luci-static/resources/view/package-manager.js"
 pkg_page="$WORK_DIR/source/files/$pkg_rel"
 mkdir -p "$(dirname "$pkg_page")"
-curl -fsSL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/immortalwrt/luci/$luci_pin/applications/luci-app-package-manager/htdocs/luci-static/resources/view/package-manager.js" -o "$pkg_page"
+bash "$REPO_DIR/tools/fetch-pinned-github.sh" immortalwrt/luci "$luci_pin" "applications/luci-app-package-manager/htdocs/luci-static/resources/view/package-manager.js" "$pkg_page"
 python3 "$REPO_DIR/tools/patch-package-manager.py" "$pkg_page"
 node --check "$pkg_page"
 node "$REPO_DIR/tests/test-package-manager-proxy.js" "$pkg_page"
@@ -46,7 +46,7 @@ node "$REPO_DIR/tests/test-package-manager-proxy.js" "$pkg_page"
 iface_rel="www/luci-static/resources/view/network/interfaces.js"
 iface_page="$WORK_DIR/source/files/$iface_rel"
 mkdir -p "$(dirname "$iface_page")"
-curl -fsSL --retry 3 "https://raw.githubusercontent.com/immortalwrt/luci/$luci_pin/modules/luci-mod-network/htdocs/luci-static/resources/view/network/interfaces.js" -o "$iface_page"
+bash "$REPO_DIR/tools/fetch-pinned-github.sh" immortalwrt/luci "$luci_pin" "modules/luci-mod-network/htdocs/luci-static/resources/view/network/interfaces.js" "$iface_page"
 patch --batch --forward --fuzz=0 "$iface_page" < "$REPO_DIR/tools/luci-unmanaged-addresses.patch"
 node --check "$iface_page"
 node "$REPO_DIR/tests/test-luci-unmanaged-addresses.js" "$iface_page"
@@ -106,8 +106,10 @@ if [[ "${PONWRT_APK_PROXY_ASSEMBLY:-0}" == 1 ]]; then
     done
 fi
 python3 "$REPO_DIR/tools/luci-cache-version.py" generate "$WORK_DIR/source/files" "$cache_manifest" "${cache_args[@]}"
-curl -fsSL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/immortalwrt/luci/$luci_pin/modules/luci-base/htdocs/luci-static/resources/luci.js" -o "$WORK_DIR/luci-loader.js"
+bash "$REPO_DIR/tools/fetch-pinned-github.sh" immortalwrt/luci "$luci_pin" "modules/luci-base/htdocs/luci-static/resources/luci.js" "$WORK_DIR/luci-loader.js"
 node "$REPO_DIR/tests/test-luci-cache-loader.js" "$WORK_DIR/luci-loader.js" "$header" "$cache_manifest"
+# Do not expose the read-only API credential to package install scripts.
+unset GH_TOKEN GITHUB_TOKEN
 make -C "$WORK_DIR/ib" image PROFILE="$PONWRT_DEVICE" PACKAGES="$PACKAGES" \
     FILES="$WORK_DIR/source/files" BIN_DIR="$WORK_DIR/source/bin/targets/airoha/$PONWRT_SOC" \
     CONFIG_TARGET_ROOTFS_INITRAMFS= ROOTFS_FILESYSTEM=squashfs ADD_LOCAL_KEY=1 \

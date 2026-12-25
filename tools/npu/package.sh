@@ -21,9 +21,9 @@ if [[ -z "$po2lmo" ]]; then
     luci_pin=$(jq -er .feeds.luci.commit "$repo/sources.lock.json")
     src="$stage/po2lmo-src"; mkdir -p "$src/lib" "$src/contrib"
     for rel in Makefile po2lmo.c lib/lmo.c lib/lmo.h lib/plural_formula.y contrib/lemon.c contrib/lempar.c; do
-        curl -fsSL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/immortalwrt/luci/$luci_pin/modules/luci-base/src/$rel" -o "$src/$rel"
+        bash "$repo/tools/fetch-pinned-github.sh" immortalwrt/luci "$luci_pin" "modules/luci-base/src/$rel" "$src/$rel"
     done
-    make -C "$src" -j2 po2lmo
+    env -u GH_TOKEN -u GITHUB_TOKEN make -C "$src" -j2 po2lmo
     po2lmo="$src/po2lmo"
 fi
 python3 "$repo/tools/npu/prepare.py" "$stage/upstream.tar.gz" "$stage/prepared" --po2lmo "$po2lmo"
