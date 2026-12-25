@@ -275,6 +275,10 @@ restore_work() {
     work=$(mktemp -d /tmp/ponwrt-restore-run.XXXXXX) || { state_change failed interrupted; return 1; }
     trap 'rm -rf "$work"' EXIT
     trap 'state_change failed interrupted; exit 1' HUP INT TERM
+    # APK 3.0.5 can interpret a dotted bare argument as an archive if a
+    # matching local file exists. Use an empty private working directory;
+    # never let the restore command consume a local APK by accident.
+    mkdir "$work/cwd" && cd "$work/cwd" || { state_change failed interrupted; return 1; }
     # Newly shipped roots may already be installed by the new image. Resolve
     # these without any network or world modification.
     installed_list "$work/installed" || { state_change failed interrupted; return 1; }
@@ -297,13 +301,14 @@ restore_work() {
     awk '/^[PF] /{print $2}' "$QUEUE" > "$work/todo"
     while IFS= read -r name; do
         valid_name "$name" || { state_change failed interrupted; return 1; }
+        if [ -e "$name" ] || [ -L "$name" ]; then state_change running packages "$name" F || return 1; continue; fi
         if protected "$name"; then state_change running packages "$name" M || return 1; continue; fi
         installed_list "$work/installed" || { state_change failed interrupted; return 1; }
         if grep -Fxq -- "$name" "$work/installed"; then
             if root_satisfied "$name"; then
                 state_change running packages "$name" R || return 1
             elif LC_ALL=C "$APK" --timeout 20 --cache-max-age 1440 --no-progress --simulate add -- "$name" > "$work/plan" 2>&1 &&
-                 safe_nochange_plan "$work/plan" &&
+                 safe_nochange_plan "$work/plan" && [ ! -e "$name" ] && [ ! -L "$name" ] &&
                  LC_ALL=C "$APK" --timeout 20 --cache-max-age 1440 --no-progress add -- "$name" > "$work/install" 2>&1 &&
                  world_has_root "$name"; then
                 state_change running packages "$name" R || return 1
@@ -315,7 +320,7 @@ restore_work() {
         # Resolve by plain name against the current repositories, NOT old
         # package archives or constraints. Never set --allow-untrusted.
         if LC_ALL=C "$APK" --timeout 20 --cache-max-age 1440 --no-progress --simulate add -- "$name" > "$work/plan" 2>&1 &&
-           safe_plan "$work/plan" "$name" &&
+           safe_plan "$work/plan" "$name" && [ ! -e "$name" ] && [ ! -L "$name" ] &&
            LC_ALL=C "$APK" --timeout 20 --cache-max-age 1440 --no-progress add -- "$name" > "$work/install" 2>&1 &&
            installed_list "$work/installed" && grep -Fxq -- "$name" "$work/installed" && world_has_root "$name"; then
             state_change running packages "$name" R || return 1

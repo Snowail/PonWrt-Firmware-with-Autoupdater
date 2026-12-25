@@ -84,10 +84,10 @@ with tempfile.TemporaryDirectory(prefix="ponwrt-package-restore-") as tmp:
     core="restore-fixture-core";app="restore-fixture-app";dep="restore-fixture-dep";missing="restore-fixture-missing"
     alias="restore-fixture-alias";alternate="restore-fixture-alternate";unsafe="restore-fixture-unsafe"
     pinned="restore-fixture-pinned";module="kmod-restore-fixture";pre="restore-fixture-preinstalled";removed="restore-fixture-removed"
-    parent="restore-fixture-aa-parent";explicit_dep="restore-fixture-zz-explicit"
+    parent="restore-fixture-aa-parent";explicit_dep="restore-fixture-zz-explicit";dotted="restore-fixture.dotted"
     mk("old",core);mk("old",dep);mk("old",app,depends=dep);mk("old",missing);mk("old",alias)
     mk("old",unsafe,depends=core);mk("old",pinned);mk("old",module);mk("old",pre);mk("old",removed)
-    mk("old",parent,depends=explicit_dep);mk("old",explicit_dep);index("old")
+    mk("old",parent,depends=explicit_dep);mk("old",explicit_dep);mk("old",dotted);index("old")
     mk("new",core);mk("new",core,"2.0-r1");mk("new",dep,"2.0-r1");mk("new",app,"2.0-r1",depends=dep)
     mk("new",alternate,provides=alias+"=1.0-r1")
     # Real APK pads "( 1/13)" for large transactions. An early protected
@@ -95,7 +95,7 @@ with tempfile.TemporaryDirectory(prefix="ponwrt-package-restore-") as tmp:
     padded=[f"restore-fixture-pad-{i:02d}" for i in range(1,12)]
     for depname in padded:mk("new",depname)
     mk("new",unsafe,"2.0-r1",depends=" ".join([core+">=2.0-r1",*padded]))
-    mk("new",pre,"2.0-r1");mk("new",parent,"2.0-r1",depends=explicit_dep);mk("new",explicit_dep,"2.0-r1");index("new")
+    mk("new",pre,"2.0-r1");mk("new",parent,"2.0-r1",depends=explicit_dep);mk("new",explicit_dep,"2.0-r1");mk("new",dotted,"2.0-r1");index("new")
     server=http.server.ThreadingHTTPServer(("127.0.0.1",0),Repo)
     thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
     port=server.server_port
@@ -138,7 +138,7 @@ with tempfile.TemporaryDirectory(prefix="ponwrt-package-restore-") as tmp:
         assert status(old)["pending"]==[] and status(old)["manual"]==[]
         guest_cmd(old,restore,"cancel")
         # No extra software or default unchecked -> no restore request.
-        add(old,app,missing,alias,unsafe,pinned+"=1.0-r1",module,pre,removed,parent,explicit_dep)
+        add(old,app,missing,alias,unsafe,pinned+"=1.0-r1",module,pre,removed,parent,explicit_dep,dotted)
         guest_cmd(old,"/usr/bin/apk","del","--",removed)
         assert dep in info(old) and dep not in (old/"etc/apk/world").read_text().splitlines()
         def prepare_job(g,bad=False):
@@ -167,7 +167,7 @@ with tempfile.TemporaryDirectory(prefix="ponwrt-package-restore-") as tmp:
         wait(old,lambda:(old/"tmp/fake-flash-completed").exists())
         original=status(old)
         assert original["phase"]=="waiting" and not original["retryable"]
-        assert set(original["pending"])=={app,missing,alias,unsafe,pre,parent,explicit_dep},original
+        assert set(original["pending"])=={app,missing,alias,unsafe,pre,parent,explicit_dep,dotted},original
         assert set(original["manual"])=={module,pinned},original
         assert dep not in original["pending"] and removed not in original["pending"]
         before=len(requests);guest_cmd(old,restore,"boot")
@@ -188,6 +188,9 @@ with tempfile.TemporaryDirectory(prefix="ponwrt-package-restore-") as tmp:
         new_identity=identity.copy();new_identity.update(built=target_built,commit=target_commit)
         for p in (new/"etc/ponwrt-version",new/"rom/etc/ponwrt-version"):
             p.write_text("".join(f"{k}={v}\n" for k,v in new_identity.items()))
+        # APK 3.0.5 interprets a dotted bare name in cwd as local archive.
+        # A stale signed old APK in the initial cwd cannot become the source.
+        shutil.copy(fixture/"old"/f"{dotted}-1.0-r1.apk",new/dotted)
         shutil.copy2(old/queue,new/queue)
         assert status(new)["retryable"]
         Repo.fail=True
@@ -203,12 +206,13 @@ with tempfile.TemporaryDirectory(prefix="ponwrt-package-restore-") as tmp:
         guest_cmd(new,updater,"--restore-retry")
         wait(new,lambda:status(new)["phase"]=="failed")
         second=status(new)
-        assert set(second["restored"])=={app,pre,parent,explicit_dep} and set(second["failed"])=={missing,alias,unsafe},second
+        assert set(second["restored"])=={app,pre,parent,explicit_dep,dotted} and set(second["failed"])=={missing,alias,unsafe},second
         assert set(second["manual"])=={pinned,module}
         assert {app,dep,pre,core}<=info(new) and not {alternate,unsafe,missing,pinned,module,*padded}.intersection(info(new))
         installed_world=(new/"etc/apk/world").read_text().splitlines()
         assert app in installed_world and dep not in installed_world
-        assert parent in installed_world and explicit_dep in installed_world
+        assert parent in installed_world and explicit_dep in installed_world and dotted in installed_world
+        assert (new/"usr/share/ponwrt-fixture"/dotted).read_text()=="2.0-r1"
         assert (new/"usr/share/ponwrt-fixture"/core).read_text()=="1.0-r1"
         print("PASS actual signed per-package restore; failed/missing/alias/unsafe plans isolated, existing core unchanged, dependency not promoted to world root",flush=True)
         # Recover the three previously failed roots from newly available,
@@ -218,7 +222,7 @@ with tempfile.TemporaryDirectory(prefix="ponwrt-package-restore-") as tmp:
         guest_cmd(new,updater,"--restore-retry")
         wait(new,lambda:status(new)["phase"]=="complete")
         final=status(new)
-        assert set(final["restored"])=={app,pre,missing,alias,unsafe,parent,explicit_dep} and not final["pending"] and not final["failed"] and not final["retryable"],final
+        assert set(final["restored"])=={app,pre,missing,alias,unsafe,parent,explicit_dep,dotted} and not final["pending"] and not final["failed"] and not final["retryable"],final
         assert final["manual"]==sorted([pinned,module])
         assert sum(path.endswith("/"+app+"-2.0-r1.apk") for _,path in requests)==before
         assert (new/"usr/share/ponwrt-fixture"/core).read_text()=="1.0-r1"
