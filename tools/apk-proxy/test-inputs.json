@@ -1,0 +1,15 @@
+{
+  "abi_pin": "c2dec6dfb81255ba739eec13f186573318316fb8",
+  "arch": "aarch64_cortex-a53",
+  "apk_version": "3.0.5-r6",
+  "openclash": {
+    "version": "0.48.002",
+    "source": "https://github.com/vernesong/OpenClash/tree/e553e82e01c697aefbe1555261a503f425e00ccd",
+    "apk": "https://github.com/vernesong/OpenClash/releases/download/v0.48.002/luci-app-openclash-0.48.002.apk",
+    "sha256": "f7ebbd43f9be15c5e6df26e5d0c03d50d0bb8f7fa4cc0d2c2bf048b08c0b155b",
+    "core": "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-linux-arm64-v1.19.36.gz",
+    "core_version": "v1.19.36",
+    "core_archive_sha256": "8ded8c0519e8c10cecdc0e41f1317e798c47947f7337c91a562600ab3ce60925",
+    "core_sha256": "12cbf5bb870769a50ca876c75220569ccb415e2aac1c2a0c23c289a1a5c778f5"
+  }
+}

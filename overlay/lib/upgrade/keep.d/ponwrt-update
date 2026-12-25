@@ -1,2 +1,3 @@
 /etc/ponwrt-update.proxy
 /etc/ponwrt-update.interval
+/etc/ponwrt-package-restore.state

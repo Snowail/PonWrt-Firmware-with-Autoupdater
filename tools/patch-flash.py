@@ -13,18 +13,19 @@
 """
 import re
 import sys
+from pathlib import Path
 
 BEGIN = '/* ponwrt updater ==== 由 tools/patch-flash.py 注入，勿手改 ==== */'
 END = '/* ponwrt updater ==== end ==== */'
 
-BLOCK = BEGIN + r"""
+BLOCK = BEGIN + '\n' + (Path(__file__).parent / 'ponwrt-proxy-dialog.js').read_text(encoding='utf-8') + r"""
 var _ponwrtOrigRender = m.render.bind(m);
 m.render = function () {
 	var current = E('span', {}, '读取中…');
 	var latest = E('span', {}, '—');
 	var status = E('span', {}, '尚未检查');
 	var proxyCell = E('span', {}, '读取中…');
-	var proxy = '';
+	var proxyRevision = 0;
 	var manualCheck = false;
 	var savedInterval;
 	var scheduleHint = E('span', {}, '');
@@ -66,16 +67,57 @@ m.render = function () {
 		}).finally(function () { btnCheck.disabled = false; });
 	} }, [ '立即检查' ]);
 	var progress = E('span', {}, '读取中…'), timer;
-	cells.push([ '下载进度', progress ]);
+	var restoreStatus = E('span', {}, '读取中…'), restoreBusy = false, restoreRevision = 0;
+	var flashLaunching = false;
+	var restoreCanRetry = false;
+	cells.push([ '下载进度', progress ], [ '软件包恢复', restoreStatus ]);
 	function command(arg) {
-		return fs.exec('/usr/bin/ponwrt-update-check', [ arg ]).then(function (r) {
+		return fs.exec('/usr/bin/ponwrt-update-check', Array.isArray(arg) ? arg : [ arg ]).then(function (r) {
 			if (r.code !== 0) throw new Error(r.stderr || r.stdout || '任务启动失败');
 			return r.stdout;
 		});
 	}
+	function refreshRestore() {
+		var revision = ++restoreRevision;
+		return command('--restore-status').then(function (out) {
+			if (revision !== restoreRevision) return;
+			var j = JSON.parse(out);
+			var labels = { idle: '未请求恢复', waiting: '等待恢复', running: '正在恢复', complete: '恢复完成', failed: '部分或全部软件包恢复失败', blocked: '恢复受阻' };
+			if (!Object.prototype.hasOwnProperty.call(labels, j.phase) ||
+			    !Array.isArray(j.pending) || !Array.isArray(j.failed) || !Array.isArray(j.restored))
+				throw new Error('Invalid restoration status');
+			var parts = [ labels[j.phase] ];
+			if (j.phase !== 'idle') {
+				parts.push('已恢复 ' + j.restored.length, '待恢复 ' + j.pending.length, '失败 ' + j.failed.length);
+				var failures = j.failed.filter(function (name) {
+					return typeof name === 'string' && /^[A-Za-z0-9][A-Za-z0-9+._-]{0,127}$/.test(name);
+				}).slice(0, 20);
+				if (failures.length) parts.push('失败的软件包：' + failures.join('、'));
+			}
+			// Constrained or system-package roots are intentionally excluded from automatic retry.
+			var manual = Array.isArray(j.manual) ? j.manual : [];
+			if (manual.length) {
+				var names = manual.filter(function (name) {
+					return typeof name === 'string' && /^[A-Za-z0-9][A-Za-z0-9+._-]{0,127}$/.test(name);
+				}).slice(0, 20);
+				parts.push('需手动处理（不会自动改源或重试） ' + manual.length +
+					(names.length ? '：' + names.join('、') + (manual.length > names.length ? '…' : '') : ''));
+			}
+			restoreStatus.textContent = parts.join(' · ');
+			restoreCanRetry = j.retryable === true && ['waiting', 'failed', 'blocked'].includes(j.phase);
+		}).catch(function () {
+			if (revision !== restoreRevision) return;
+			restoreStatus.textContent = '无法读取软件包恢复状态';
+			restoreCanRetry = false;
+		}).finally(function () {
+			if (revision === restoreRevision)
+				btnRestoreRetry.disabled = isReadonlyView || restoreBusy || !restoreCanRetry;
+		});
+	}
 	function refreshJob() {
 		clearTimeout(timer);
-		return command('--status').then(function (out) {
+		var restoreTask = refreshRestore();
+		var downloadTask = command('--status').then(function (out) {
 			var j = JSON.parse(out);
 			var labels = { idle: '等待下载', preparing: '正在获取版本信息', downloading: '下载中', retrying: '等待重试', verifying: '正在校验',
 				ready: '校验通过，可以刷写', flashing: '正在刷写，请等待设备重启', failed: '失败', interrupted: '任务中断，可重新下载' };
@@ -84,13 +126,14 @@ m.render = function () {
 			if (j.total > 0) size += ' / ' + (j.total / 1048576).toFixed(1) + ' MiB (' + Math.min(100, Math.floor(100*j.bytes/j.total)) + '%)';
 			progress.textContent = [labels[j.phase], j.version, j.bytes ? size : '', j.attempt ? '第 ' + j.attempt + '/' + j.max_attempts + ' 次尝试' : '', j.error].filter(Boolean).join(' · ');
 			btnDownload.disabled = isReadonlyView || busy;
-			btnFlash.disabled = isReadonlyView || j.phase !== 'ready';
+			btnFlash.disabled = isReadonlyView || flashLaunching || j.phase !== 'ready';
 			if (box.isConnected) timer = setTimeout(refreshJob, busy ? 2000 : 10000);
 		}).catch(function (err) {
 			progress.textContent = '读取下载状态失败：' + err.message;
 			btnFlash.disabled = true;
 			if (box.isConnected) timer = setTimeout(refreshJob, 5000);
 		});
+		return Promise.all([downloadTask, restoreTask]);
 	}
 	function startJob(arg) {
 		btnDownload.disabled = btnFlash.disabled = true;
@@ -100,30 +143,46 @@ m.render = function () {
 		return startJob('--download');
 	} }, [ '下载固件' ]);
 	var btnFlash = E('button', { 'disabled': true, 'class': 'cbi-button cbi-button-negative', 'click': function () {
-		if (confirm('刷写已下载并校验的固件并保留配置？设备将重启，请勿断电。')) return startJob('--flash');
-	} }, [ '刷写已下载固件' ]);
-	var btnProxy = E('button', { 'disabled': isReadonlyView || null, 'class': 'cbi-button', 'style': 'margin-left:.5em', 'click': function () {
-		var inp = E('input', { 'type': 'text', 'class': 'cbi-input-text', 'style': 'width:100%',
-			'placeholder': 'http://10.0.0.5:7897', 'value': proxy });
-		ui.showModal('GitHub 代理', [
-			E('p', {}, '留空表示直连。例如：http://10.0.0.5:7897'),
-			inp,
-			E('div', { 'class': 'right' }, [
-				E('button', { 'class': 'btn', 'click': ui.hideModal }, [ '取消' ]),
-				' ',
-				E('button', { 'class': 'btn cbi-button-action important', 'click': function () {
-					var value = inp.value.trim();
-					return fs.write('/etc/ponwrt-update.proxy', value + '\n')
-						.then(function () {
-							proxy = value;
-							proxyCell.textContent = proxy || '直连';
-							ui.hideModal();
-						}).catch(function (err) {
-							ui.addNotification(null, E('p', {}, '保存代理失败：' + err.message), 'error');
-						});
-				} }, [ '保存' ])
-			])
+		if (btnFlash.disabled || flashLaunching || isReadonlyView || !L.hasViewPermission()) return;
+		var restore = E('input', { type: 'checkbox', checked: false });
+		var settled = false;
+		var cancel = E('button', { 'class': 'btn cbi-button-neutral', click: function () {
+			settled = true;
+			ui.hideModal();
+		} }, [ '取消' ]);
+		var confirmFlash = E('button', { 'class': 'btn cbi-button-negative important', click: function () {
+			if (settled || flashLaunching || btnFlash.disabled || isReadonlyView || !L.hasViewPermission()) return;
+			settled = flashLaunching = true;
+			confirmFlash.disabled = cancel.disabled = restore.disabled = true;
+			var restoreRequested = restore.checked === true;
+			ui.hideModal();
+			var args = restoreRequested ? ['--flash', '--restore-packages'] : ['--flash'];
+			return startJob(args).finally(function () { flashLaunching = false; });
+		} }, [ '确认刷写' ]);
+		ui.showModal('刷写已下载固件？', [
+			E('p', {}, '在线刷写将保留现有配置。设备将重启，请勿断电。'),
+			E('label', {}, [ restore, ' 恢复额外安装的软件包' ]),
+			E('p', {}, '可选：首次启动后在网络可用时重新安装额外的软件包，仅恢复当前软件源兼容的软件包。默认不恢复。'),
+			E('div', { 'class': 'button-row' }, [ cancel, ' ', confirmFlash ])
 		]);
+	} }, [ '刷写已下载固件' ]);
+	var btnRestoreRetry = E('button', { 'disabled': true, 'class': 'cbi-button', click: function () {
+		if (isReadonlyView || !L.hasViewPermission() || restoreBusy || !restoreCanRetry) return;
+		restoreBusy = btnRestoreRetry.disabled = true;
+		restoreCanRetry = false;
+		++restoreRevision;
+		return command('--restore-retry').catch(function () {
+			ui.addNotification(null, E('p', {}, '启动软件包恢复失败，请检查状态后重试。'), 'error');
+		}).finally(function () {
+			restoreBusy = false;
+			return refreshRestore();
+		});
+	} }, [ '重试软件包恢复' ]);
+	var btnProxy = E('button', { 'disabled': isReadonlyView || null, 'class': 'cbi-button', 'style': 'margin-left:.5em', 'click': function () {
+		return ponwrtProxyDialog(isReadonlyView, function (value) {
+			proxyRevision++;
+			proxyCell.textContent = ponwrtProxySummary(value, true);
+		}, true);
 	} }, [ '设置代理' ]);
 	var box = E('div', { 'class': 'cbi-section', 'id': 'ponwrt-update' }, [
 		E('h3', {}, '在线更新检查'),
@@ -134,7 +193,7 @@ m.render = function () {
 				E('td', { 'class': 'td' }, c[1])
 			]);
 		})),
-		E('div', { 'class': 'cbi-page-actions', 'style': 'margin-top:1em' }, [ btnCheck, btnDownload, btnFlash, btnProxy ])
+		E('div', { 'class': 'cbi-page-actions', 'style': 'margin-top:1em' }, [ btnCheck, btnDownload, btnFlash, btnProxy, btnRestoreRetry ])
 	]);
 	var attach = function (node) {
 		node.appendChild(box);
@@ -163,11 +222,10 @@ m.render = function () {
 		}).catch(function (err) {
 			current.textContent = '无法读取 /etc/ponwrt-version：' + err.message;
 		});
-		fs.read('/etc/ponwrt-update.proxy').then(function (text) {
-			proxy = text.trim();
-			proxyCell.textContent = proxy || '直连';
-		}).catch(function (err) {
-			proxyCell.textContent = err.name === 'NotFoundError' ? '直连' : '读取代理失败：' + err.message;
+		ponwrtProxyRead().then(function (value) {
+			if (!proxyRevision) proxyCell.textContent = ponwrtProxySummary(value, true);
+		}).catch(function () {
+			if (!proxyRevision) proxyCell.textContent = '读取代理失败，请检查权限后重试。';
 		});
 		return node;
 	};

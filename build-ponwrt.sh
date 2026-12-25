@@ -5,7 +5,7 @@
 # 可用环境变量（统一 PONWRT_ 前缀，避免与 autotools 的通用变量撞名）：
 #   PONWRT_SOC      SoC 目标，默认 an7581（可选 an7583）
 #   PONWRT_DEVICE   设备 profile，默认 nokia_xg-040g-md-ubi
-#   PONWRT_PIN      ponwrt 提交，默认 03c1345
+#   PONWRT_PIN      ponwrt 提交，默认 c2dec6d
 #   PONWRT_JOBS     并发，默认按 nproc / 内存自动
 #   PONWRT_SMOKE=1  冒烟测试：只编到 toolchain + libffi + ucode 就停
 #   SRC_DIR         源码目录，默认 $HOME/ponwrt
@@ -22,7 +22,7 @@ STAGE="${PONWRT_STAGE:-all}"
 # 这里只接受 PONWRT_* 前缀，并兼容旧写法后立刻从环境里删掉。
 SOC="${PONWRT_SOC:-${TARGET:-an7581}}"
 DEV="${PONWRT_DEVICE:-${DEVICE:-nokia_xg-040g-md-ubi}}"
-PIN="${PONWRT_PIN:-${PIN_COMMIT:-03c134544714617e196dd399c85ebb90fb6eefa1}}"
+PIN="${PONWRT_PIN:-${PIN_COMMIT:-c2dec6dfb81255ba739eec13f186573318316fb8}}"
 NJOBS="${PONWRT_JOBS:-${JOBS:-}}"
 SMOKE_MODE="${PONWRT_SMOKE:-${SMOKE:-0}}"
 DL_DIR="${PONWRT_DL:-}"
@@ -208,6 +208,15 @@ fi
 echo "  OK   libffi 已改为串行编译"
 
 # ============================================================ 4. 配置
+if [[ "${PONWRT_APK_PROXY_TEST_ONLY:-0}" == 1 || "${PONWRT_APK_PROXY_ENABLED:-0}" == 1 ]]; then
+  if [[ "${PONWRT_APK_PROXY_TEST_ONLY:-0}" == 1 ]]; then
+    [[ "$PIN" == c2dec6dfb81255ba739eec13f186573318316fb8 && "$SOC" == an7581 ]]
+  fi
+  # The pinned APK recipe/source is checked in prepare.py. Future upstream
+  # changes fail closed instead of silently dropping the proxy backend.
+  python3 "$REPO_DIR/tools/apk-proxy/prepare.py" "$REPO_DIR" "$SRC_DIR"
+  for pkg in apk-openssl bash ruby ruby-yaml unzip; do EXTRA_PACKAGES+=("CONFIG_PACKAGE_${pkg}=y"); done
+fi
 say "[4/7] 生成 .config 并叠加定制项"
 python3 "$REPO_DIR/tools/prepare-config.py" "configs/${SOC}.config" .config "$SOC" "$DEV" "${EXTRA_PACKAGES[@]}"
 logged_make defconfig defconfig
@@ -268,6 +277,17 @@ VER
 
 # ============================================================ 5. 下载
 say "[5/7] 预下载源码包"
+if [[ "${PONWRT_APK_PROXY_TEST_ONLY:-0}" == 1 ]]; then
+  # ABI-compatible userspace packages only; no target/linux compile or build_world.
+  run_make tools tools/install
+  run_make toolchain toolchain/install
+  run_make apk-host package/system/apk/host/compile
+  run_make apk-proxy package/system/apk/compile
+  run_make openclash-deps package/feeds/packages/bash/compile package/feeds/packages/ruby/compile package/feeds/packages/unzip/compile
+  mkdir -p "$OUT_DIR/apks"
+  python3 "$REPO_DIR/tools/apk-proxy/collect.py" "$SRC_DIR/bin" "$OUT_DIR/apks"
+  exit 0
+fi
 if [[ "${PONWRT_LUCKY_ONLY:-0}" == 1 ]]; then
   # No kernel, image, Rust toolchain or unrelated feed targets in a feed refresh.
   run_make tools tools/install

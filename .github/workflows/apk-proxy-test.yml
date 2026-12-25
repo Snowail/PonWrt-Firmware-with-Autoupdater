@@ -1,0 +1,183 @@
+name: Nokia APK proxy and disabled OpenClash TEST only
+on:
+  push:
+    branches: [apk-proxy-openclash-test]
+    paths: [overlay/**, tools/patch-flash.py, tools/ponwrt-proxy-dialog.js, tests/test-flash-page.js, tests/test-package-manager-proxy.js, tests/test-package-restore.py, tools/apk-proxy/**, build-ponwrt.sh, tools/assemble-image.sh, tools/luci-cache-version.py, tests/test_luci_cache_version.py, tests/test-luci-cache-loader.js, .github/workflows/apk-proxy-test.yml]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ponwrt-apk-proxy-test
+  cancel-in-progress: false
+jobs:
+  userspace:
+    if: github.repository == 'Snowail/PonWrt-Firmware-with-Autoupdater' && github.ref == 'refs/heads/apk-proxy-openclash-test'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      PONWRT_SOC: an7581
+      PONWRT_DEVICE: nokia_xg-040g-md-ubi
+      PONWRT_PIN: c2dec6dfb81255ba739eec13f186573318316fb8
+      PONWRT_JOBS: '4'
+      PONWRT_APK_PROXY_TEST_ONLY: '1'
+      PONWRT_DL: /home/runner/ponwrt-dl
+      CCACHE_COMPILERCHECK: content
+      CCACHE_MAXSIZE: 4G
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Reuse identical successful userspace candidate
+        id: reusable
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          src=9821954be3053ed036e7a9dfd2810d38b1ad18b6
+          id=51805339320
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" > candidate.json
+          jq -e --arg repo "$GITHUB_REPOSITORY" --arg sha "$src" '.head_sha==$sha and .head_repository.full_name==$repo and .head_branch=="apk-proxy-openclash-test" and .path==".github/workflows/apk-proxy-test.yml" and .event=="push"' candidate.json
+          git fetch -q --depth=1 origin "$src"
+          # Test userspace compiles only apk, bash, Ruby and unzip; overlay
+          # and LuCI scripts are staged by ImageBuilder, never used by these
+          # compile targets. Keep all actual compile inputs strictly pinned.
+          if git diff --quiet "$src" -- build-ponwrt.sh tools/apk-proxy/backend.inc tools/apk-proxy/prepare.py tools/apk-proxy/collect.py sources.lock.json public-packages.txt excluded-packages.txt package tools/prepare-config.py tools/source-lock.py tools/build-lib.sh; then
+            jq -e '.conclusion=="success"' candidate.json
+            count=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts" --jq '[.artifacts[]|select(.name=="proxy-userspace" and .expired==false)]|length')
+            [[ "$count" == 1 ]]
+            echo "run=$id" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/download-artifact@v4
+        if: steps.reusable.outputs.run != ''
+        with:
+          name: proxy-userspace
+          path: ~/out/apks
+          run-id: ${{ steps.reusable.outputs.run }}
+          github-token: ${{ github.token }}
+      - name: Free cache space and compile userspace only
+        if: steps.reusable.outputs.run == ''
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo apt-get clean
+          df -h /
+          bash build-ponwrt.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: proxy-userspace
+          path: ~/out/apks/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.reusable.outputs.run == ''
+        with:
+          name: proxy-userspace-build-log
+          path: ~/ponwrt-diagnostics/
+          include-hidden-files: true
+          retention-days: 7
+
+  test-image:
+    needs: userspace
+    if: github.ref == 'refs/heads/apk-proxy-openclash-test'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      PONWRT_SOC: an7581
+      PONWRT_DEVICE: nokia_xg-040g-md-ubi
+      PONWRT_PIN: c2dec6dfb81255ba739eec13f186573318316fb8
+      UPSTREAM_TIME: '2026-12-22T12:32:36Z'
+      BASE_DIR: ${{ github.workspace }}/base
+      WORK_DIR: /home/runner/imagebuilder-work
+      PONWRT_REUSE_LUCKY_BASE: '1'
+      PONWRT_APK_PROXY_TEST_ASSEMBLY: '1'
+      PROXY_TEST_PACKAGES: ${{ github.workspace }}/incoming
+      LUCKY_APK_PUBLIC_KEY: ${{ vars.LUCKY_APK_PUBLIC_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Deterministic LuCI versions and actual native CONNECT helper regressions
+        run: |
+          python3 -m unittest discover -s tests -p 'test_luci_cache_version.py'
+          python3 tools/apk-proxy/test-backend.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: proxy-userspace
+          path: incoming
+      - name: Prove original successful AN7581 base provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rid=51287866322
+          src=ed94bc79d772ed0fb4b4c03a74db9a10aa682d9a
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid" | jq -e --arg repo "$GITHUB_REPOSITORY" --arg src "$src" '.head_repository.full_name==$repo and .head_sha==$src and .head_branch=="main" and .path==".github/workflows/build.yml" and .event=="workflow_dispatch" and .status=="completed"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$rid/jobs?filter=latest&per_page=100" | jq -e '[.jobs[]|select(.name=="Base / an7581" and .conclusion=="success")]|length==1'
+          git fetch --depth=1 origin "$src"
+          git diff --exit-code "$src" -- excluded-packages.txt package tools/build-lib.sh tools/export-imagebuilder.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: imagebuilder-an7581
+          path: base
+          run-id: '51287866322'
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: base-diagnostics-an7581
+          path: diagnostics-in
+          run-id: '51287866322'
+          github-token: ${{ github.token }}
+      - name: Check source/ABI and immutable base artifact
+        run: |
+          (cd "$BASE_DIR"; sha256sum -c sha256sums)
+          python3 tools/verify-reused-base.py "$PWD" "$BASE_DIR" "$PWD/diagnostics-in/diagnostics" "$PONWRT_SOC" "$PONWRT_PIN" 51287866322 ed94bc79d772ed0fb4b4c03a74db9a10aa682d9a
+      - name: Install Image Builder and ARM emulator tools (not kernel compiler)
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends build-essential libncurses-dev zlib1g-dev libssl-dev gawk gettext rsync unzip zstd file python3 patch jq qemu-user-static binfmt-support
+          sudo update-binfmts --enable qemu-aarch64
+          cat /proc/sys/fs/binfmt_misc/qemu-aarch64
+      - name: Assemble only Nokia test sysupgrade image
+        run: |
+          set -o pipefail
+          bash tools/assemble-image.sh 2>&1 | tee imagebuilder.log
+      - name: Compare installed kernel and modules with previous successful firmware
+        run: |
+          url=https://github.com/Snowail/PonWrt-Firmware-with-Autoupdater/releases/download/ponwrt-6.18.67-20261225-115013-51778918952-1
+          curl -fsSL --retry 5 --retry-all-errors "$url/ponwrt-airoha-an7581-nokia_xg-040g-md-ubi.manifest" -o previous.manifest
+          diff -u <(grep -E '^(kernel|kmod-[^ ]+) ' previous.manifest | sort) <(grep -E '^(kernel|kmod-[^ ]+) ' "$HOME/out/"*.manifest | sort)
+          stat -c '%s %n' "$HOME/out/"*.itb
+          sha256sum "$HOME/out/"*.itb
+      - name: Real ARM64 APK proxy, trust and OpenClash disabled first-boot regression
+        run: |
+          set -o pipefail
+          host_apk="$WORK_DIR/ib/staging_dir/host/bin/apk"
+          original="$WORK_DIR/ib/packages/apk-openssl-3.0.5-r5.apk"
+          "$host_apk" adbdump --format json "$original" | jq -e '.info.name=="apk-openssl" and .info.version=="3.0.5-r5" and .info.arch=="aarch64_cortex-a53"'
+          mkdir "$WORK_DIR/original-apk"
+          "$host_apk" --allow-untrusted extract --no-chown --destination "$WORK_DIR/original-apk" "$original"
+          sudo unshare --net -- python3 -u tools/apk-proxy/test-arm.py "$(cat "$WORK_DIR/test-rootfs-path")" "$WORK_DIR/lucky-reuse/feed" "$WORK_DIR/original-apk" | tee arm-validation.log
+      - name: Actual ARM64 opt-in online flash and signed package restoration regression
+        run: |
+          set -o pipefail
+          sudo unshare --net -- python3 -u tools/apk-proxy/test-restore-arm.py "$(cat "$WORK_DIR/test-rootfs-path")" "$WORK_DIR/ib/staging_dir/host/bin/apk" | tee restore-validation.log
+      - name: Prepare downloadable test-only image
+        run: |
+          mkdir test-artifact
+          cp "$HOME/out/"*.itb "$HOME/out/"*.manifest "$HOME/out/test-version.json" "$HOME/out/luci-resource-version.json" test-artifact/
+          cp arm-validation.log restore-validation.log test-artifact/
+          (cd test-artifact; sha256sum -- * > sha256sums)
+          echo "Nokia XG-040G-MD UBI TEST image only; no Release and no main/version.json publication." >> "$GITHUB_STEP_SUMMARY"
+          cat test-artifact/sha256sums >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nokia-XG-040G-MD-UBI-TEST-APK-proxy-OpenClash
+          path: test-artifact/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Nokia-test-diagnostics
+          path: |
+            imagebuilder.log
+            arm-validation.log
+            restore-validation.log
+          if-no-files-found: ignore
+          retention-days: 7

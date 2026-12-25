@@ -15,8 +15,16 @@ cp "$stage/keys/lucky.pem" "$stage/root/etc/apk/keys/"
 printf '%s\n' "$url/packages.adb" > "$stage/root/etc/apk/repositories.d/lucky.list"
 client=("$apk" --root "$stage/root" --arch aarch64_cortex-a53)
 "${client[@]}" add --initdb --usermode
-"${client[@]}" update --force-refresh
-"${client[@]}" fetch --output "$stage/feed" lucky luci-app-lucky luci-i18n-lucky-zh-cn
+fetched=0
+for delay in 0 3 10 20; do
+    sleep "$delay"
+    rm -f "$stage/feed/"*.apk
+    if "${client[@]}" update --force-refresh &&
+       "${client[@]}" fetch --output "$stage/feed" lucky luci-app-lucky luci-i18n-lucky-zh-cn; then
+        fetched=1; break
+    fi
+done
+[[ "$fetched" == 1 ]]
 test -f "$stage/feed/lucky-$(jq -er '.core+"-r"+(.package_release|tostring)' "$cfg").apk"
 test -f "$stage/feed/luci-app-lucky-$(jq -er .luci "$cfg").apk"
 for f in "$stage/feed"/*.apk; do "$apk" --keys-dir "$stage/keys" verify "$f"; done

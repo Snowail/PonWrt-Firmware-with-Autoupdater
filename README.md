@@ -4,7 +4,7 @@
 
  [系统 > 备份与更新] 中新增了**自动检查本仓库固件更新**的功能，默认每周检查一次，检测到新固件调用LuCI横幅提醒用户转到 [系统 > 备份与更新]，检测到更新后自动后台下载，失败自动重试并显示原因，自动校验SHA256，刷写需用户确认。
 
-> ⚠️ 固件更新默认保留配置，但无法保留用户在 [系统 > 软件包] 或者终端apk命令安装的额外软件包，可以在固件更新后重新安装软件包。
+> ⚠️ 固件更新默认保留配置；额外安装的软件包默认不恢复。安装支持此功能的固件后，下一次在线更新可在刷写确认框中选择恢复额外安装的软件包，手动上传刷写行为不变。
 
 ---
 
@@ -31,6 +31,7 @@
 |---|---|
 | 界面、升级 | `luci-theme-aurora`、LuCI 简体中文、`luci-compat`、`luci-app-ponwrt-update`、`curl`、`jsonfilter`、`ca-bundle` |
 | DNS | `adguardhome`、`luci-app-adguardhome` |
+| 代理 | `luci-app-openclash` 0.48.002、Mihomo v1.19.36 ARM64、必要用户态依赖 |
 | DDNS、FRP、网络唤醒与公网服务 | `lucky`、`luci-app-lucky` |
 | UPnP | `luci-app-upnp`、`miniupnpd-nftables` |
 | 远程组网 | `zerotier`、`luci-app-zerotier`、`tailscale`、`luci-app-tailscale-community`、`wireguard-tools`、`kmod-wireguard`、`luci-proto-wireguard` |
@@ -45,25 +46,32 @@
 - **Lucky 独立 APK 软件源**：新固件（AN7581 / AN7583）内置签名软件源及公钥，支持通过 LuCI「系统 → 软件包」或 `apk update`、`apk upgrade lucky luci-app-lucky luci-i18n-lucky-zh-cn` 单独升级，无需重新刷机，保留现有配置。默认关闭 Lucky。[软件源](https://raw.githubusercontent.com/Snowail/PonWrt-Firmware-with-Autoupdater/lucky-apk-v1/aarch64_cortex-a53/packages.adb) · [版本与 ABI 配置](lucky-feed.json) · [维护者签名初始化](tools/lucky/bootstrap.ps1)。不要执行全量 `apk upgrade` 或关闭验签。
 - **LuCI 接口状态修复**：无协议（`none`）接口在 netifd 未返回 IPv4/IPv6 地址时，显示底层设备的实际地址（例如 ZeroTier），过滤 IPv6 链路本地地址（`fe80::/10`）；不影响其他协议、已存在的接口地址与网络配置。
 
-> 科学上网因性能不佳暂时未加入
+- **LuCI 缓存修复**：Image Builder 重用同一 APK 数据库时间时，按锁定 LuCI 源码及最终页面、共享脚本、模板和权限配置内容生成确定性的 `pon-<16位哈希>-<APK更新时间>` 资源版本。修改后的接口状态、备份与更新、软件包等页面不再因同一 APK 时间戳加载旧 JS；保留浏览器正常缓存，内容不变则继续复用。
+- **统一 APK 代理（全部支持机型）**：系统 → 软件包，在「配置 apk」后选择「设置代理」，与系统 → 备份与更新共用 `/etc/ponwrt-update.proxy`。两页均直接显示代理输入框，无需切换显示/隐藏。配置后，LuCI 和 SSH 的所有 HTTP(S) APK 请求优先走该代理；留空沿用原网络后端，代理下载失败时尝试直连。HTTPS 证书与 APK 签名均保持校验。该下载层使用经过定制的 apk-openssl 3.0.5-r6，后续升级系统 apk 包可能覆盖此定制。
+- **可选恢复额外软件包（全部支持机型）**：在线更新刷写确认框新增「恢复额外安装的软件包」，默认不选；只记录用户额外主动安装的包名，与旧固件预装包及自动依赖区分，不复制旧 APK 数据库、world、包文件或版本固定。新固件启动后等待软件源可用，使用新软件源、共享代理及原有签名/TLS 校验逐包安装，已预装的包不重复安装。内核/核心系统包、来源或版本受限的包、需要替换现有系统组件的包不自动恢复；不可用的包留在失败清单，等待手动重试，自动尝试有限且不阻塞开机。手动上传/清空配置刷写不新增恢复行为。在线更新对 FIT/UBI 机型在刷写前读取实际可回收 FIT、rootfs_data 与空闲 UBI LEB 容量，排除校准及引导卷，并预留至少 16 MiB 写入区，容量不明或不足则阻止刷写。
+- **OpenClash（全部支持机型）**：服务 → OpenClash，内置[官方 OpenClash 0.48.002](https://github.com/vernesong/OpenClash/releases/tag/v0.48.002)及[官方稳定 Mihomo v1.19.36 ARM64](https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.36)核心（`/etc/openclash/core/clash_meta`）。默认不启用、不预置代理订阅，未启用时不启动核心或改动 DNS、防火墙、路由；保留用户已有配置。没有新增未经核验的 OpenClash 运行时软件源。全部 19 个 Profile 同样内置，默认关闭；当前仅 Nokia MD UBI 已实机验证，其余机型通过对应 Image Builder、容量门限和实际 ARM64 用户态回归。
 
 ## 三、设备支持列表
 
-全部机型使用 Image Builder 生成日常升级镜像；不编译 recovery 镜像，因为日常基本不会去uboot刷机。
+全部 19 个 Profile（AN7581 15、AN7583 4）使用 Image Builder 生成日常升级镜像；不发布 recovery 镜像，因为日常基本不会去 U-Boot 刷机。正式发布的 sysupgrade 镜像采用 96 MiB 保守上限，原厂 Nokia MF 的独立 kernel 分区另外限 8 MiB。动态并行 NAND 机型的确切容量由设备实际布局决定，手动刷写前检查 UBI 实际可用空间，不能仅凭型号推断。Release 附 firmware-qa-summary.json 记录每个机型镜像大小、SHA256、内核模块校验及 ARM64 测试结果。
 
 Actions 每天北京时间早上 8 点检查 PonWrt 更新，发现新提交后自动构建全部机型，校验通过后发布统一 Release。
 
 | SoC | 设备 | Profile | 原厂校准/身份数据分区 |
 | --- | --- | --- | --- |
+| AN7581 | FiberHome AN4475 G2 | `fiberhome_an4475-g2` | `factory` |
 | AN7581 | FiberHome HG5382A | `fiberhome_hg5382a` | `factory` |
-| AN7581 | FiberHome HG5585F CT | `fiberhome_hg5585f-ct` | `factory` |
-| AN7581 | FiberHome HG5585F CU | `fiberhome_hg5585f-cu` | `factory` |
+| AN7581 | FiberHome HG5385F CT | `fiberhome_hg5385f-ct`、`fiberhome_hg5385f-ct-usb-sfp` | `factory` |
+| AN7581 | FiberHome HG5585F CT | `fiberhome_hg5585f-ct`、`fiberhome_hg5585f-ct-usb-sfp` | `factory` |
+| AN7581 | FiberHome HG5585F CU | `fiberhome_hg5585f-cu`、`fiberhome_hg5585f-cu-usb-sfp` | `factory` |
 | AN7581 | Gemtek XG2010G | `gemtek_xg2010g` | `dsd` |
-| AN7581 | Nokia XG-040G-MD UBI | `nokia_xg-040g-md-ubi` | `bosa`、`ri` |
+| AN7581 | Nokia XG-040G-MD UBI | `nokia_xg-040g-md-ubi`、`nokia_xg-040g-md-ubi-usb-sfp` | `bosa`、`ri` |
 | AN7581 | Nokia XG-040G-TF UBI | `nokia_xg-040g-tf-ubi` | `bosa`、`ri` |
 | AN7581 | UnionMan UNG00A | `unionman_ung00a` | `reservearea` |
 | AN7581 | ZNXT ZN504XG-D | `znxt_zn504xg-d` | `reservearea` |
 | AN7581 | ZNXT ZN515XG-D | `znxt_zn515xg-d` | `reservearea` |
+| AN7583 | FiberHome HG5380A UBI | `fiberhome_hg5380a-ubi` | `bosa`、`ri` |
+| AN7583 | FiberHome HG5580A UBI | `fiberhome_hg5580a-ubi` | `bosa`、`ri` |
 | AN7583 | Nokia XG-040G-MF | `nokia_xg-040g-mf`、`nokia_xg-040g-mf-ubi` | `bosa`、`ri` |
 
 设备列表来自 [pbs05/ponwrt](https://github.com/pbs05/ponwrt/blob/master/README_zh.md)。已实机验证 Nokia XG-040G-MD（UBI 版）。下方刷机说明适用于该版本。

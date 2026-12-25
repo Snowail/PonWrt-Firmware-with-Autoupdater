@@ -1,0 +1,84 @@
+{
+  "devices": {
+    "fiberhome_an4475-g2": {
+      "layout": "512MiB SPI NAND minus boot",
+      "raw_bytes": 536739840
+    },
+    "fiberhome_hg5380a-ubi": {
+      "layout": "fixed ubi",
+      "raw_bytes": 242089984
+    },
+    "fiberhome_hg5382a": {
+      "layout": "parallel NAND UBI extends to physical end; actual flash/UBI capacity not encoded in DTS",
+      "raw_bytes": null
+    },
+    "fiberhome_hg5385f-ct": {
+      "layout": "parallel NAND UBI extends to physical end; actual flash/UBI capacity not encoded in DTS",
+      "raw_bytes": null
+    },
+    "fiberhome_hg5385f-ct-usb-sfp": {
+      "layout": "parallel NAND UBI extends to physical end; actual flash/UBI capacity not encoded in DTS",
+      "raw_bytes": null
+    },
+    "fiberhome_hg5580a-ubi": {
+      "layout": "fixed ubi",
+      "raw_bytes": 242089984
+    },
+    "fiberhome_hg5585f-ct": {
+      "layout": "parallel NAND UBI extends to physical end; actual flash/UBI capacity not encoded in DTS",
+      "raw_bytes": null
+    },
+    "fiberhome_hg5585f-ct-usb-sfp": {
+      "layout": "parallel NAND UBI extends to physical end; actual flash/UBI capacity not encoded in DTS",
+      "raw_bytes": null
+    },
+    "fiberhome_hg5585f-cu": {
+      "layout": "parallel NAND UBI extends to physical end; actual flash/UBI capacity not encoded in DTS",
+      "raw_bytes": null
+    },
+    "fiberhome_hg5585f-cu-usb-sfp": {
+      "layout": "parallel NAND UBI extends to physical end; actual flash/UBI capacity not encoded in DTS",
+      "raw_bytes": null
+    },
+    "gemtek_xg2010g": {
+      "layout": "512MiB SPI NAND minus boot",
+      "raw_bytes": 536739840
+    },
+    "nokia_xg-040g-md-ubi": {
+      "layout": "fixed ubi",
+      "raw_bytes": 268304384
+    },
+    "nokia_xg-040g-md-ubi-usb-sfp": {
+      "layout": "fixed ubi",
+      "raw_bytes": 268304384
+    },
+    "nokia_xg-040g-mf": {
+      "kernel_bytes": 8388608,
+      "layout": "stock nand concatenated ubi",
+      "raw_bytes": 236584960
+    },
+    "nokia_xg-040g-mf-ubi": {
+      "layout": "fixed ubi",
+      "raw_bytes": 268304384
+    },
+    "nokia_xg-040g-tf-ubi": {
+      "layout": "fixed ubi",
+      "raw_bytes": 268304384
+    },
+    "unionman_ung00a": {
+      "layout": "256MiB SPI NAND minus boot",
+      "raw_bytes": 268304384
+    },
+    "znxt_zn504xg-d": {
+      "layout": "256MiB SPI NAND minus boot",
+      "raw_bytes": 268304384
+    },
+    "znxt_zn515xg-d": {
+      "layout": "256MiB SPI NAND minus boot",
+      "raw_bytes": 268304384
+    }
+  },
+  "reserved_nominal_bytes": 33554432,
+  "source_pin": "c2dec6dfb81255ba739eec13f186573318316fb8",
+  "sysupgrade_budget_bytes": 100663296
+}

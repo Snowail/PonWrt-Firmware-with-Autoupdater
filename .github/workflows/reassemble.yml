@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       pin_commit:
-        description: 'Pinned upstream commit, matching imported bases'
+        description: 'Pinned upstream commit matching imported bases and userspace'
         required: true
         default: c2dec6dfb81255ba739eec13f186573318316fb8
         type: string
@@ -21,7 +21,7 @@ on:
         default: '51559521100'
         type: string
       make_release:
-        description: 'Publish through existing all-device release gate'
+        description: 'Publish through verified all-device release gate'
         default: false
         type: boolean
 permissions:
@@ -40,12 +40,12 @@ jobs:
       an7581: ${{ steps.request.outputs.an7581 }}
       an7583: ${{ steps.request.outputs.an7583 }}
       release: ${{ steps.request.outputs.release }}
-      replace: ${{ steps.request.outputs.replace }}
       upstream_time: ${{ steps.request.outputs.upstream_time }}
+      userspace: ${{ steps.request.outputs.userspace }}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
-      - name: Validate request and prior successful smoke
+      - name: Verify approved tested feature branch and immutable userspace candidate
         id: request
         env:
           GH_TOKEN: ${{ github.token }}
@@ -55,63 +55,46 @@ jobs:
           INPUT_RELEASE: ${{ inputs.make_release }}
         run: |
           set -euo pipefail
+          r=.github/reassemble-request.json
+          test_run=$(jq -er .test_run "$r"); test_sha=$(jq -er .test_commit "$r")
+          userspace=$(jq -er .userspace_run "$r"); user_sha=$(jq -er .userspace_commit "$r")
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            r=.github/reassemble-request.json
-            pin=$(jq -er .pin "$r")
-            a=$(jq -er .an7581 "$r"); b=$(jq -er .an7583 "$r")
-            release=true
-            replace=$(jq -er .replace_run "$r")
-            smoke=$(jq -er .smoke_run "$r"); sha=$(jq -er .smoke_commit "$r")
-            [[ "$smoke" =~ ^[0-9]+$ && "$replace" =~ ^[0-9]+$ && "$sha" =~ ^[0-9a-f]{40}$ ]]
-            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$smoke" | jq -e --arg repo "$GITHUB_REPOSITORY" --arg sha "$sha" '.head_sha==$sha and .head_repository.full_name==$repo and .head_branch=="imagebuilder-reuse-test" and .path==".github/workflows/ib-reuse-smoke.yml" and .conclusion=="success"'
-            git fetch -q --depth=1 origin "$sha"
-            git diff --exit-code "$sha" -- tools/lucky/reuse-base.sh tools/verify-reused-base.py tools/assemble-image.sh sources.lock.json lucky-feed.json public-packages.txt
+            pin=$(jq -er .pin "$r"); a=$(jq -er .an7581 "$r"); b=$(jq -er .an7583 "$r")
+            release=$(jq -er .release "$r")
           else
-            pin="$INPUT_PIN"; a="$INPUT_AN7581"; b="$INPUT_AN7583"; release="$INPUT_RELEASE"; replace=
+            pin="$INPUT_PIN"; a="$INPUT_AN7581"; b="$INPUT_AN7583"; release="$INPUT_RELEASE"
           fi
-          [[ "$pin" =~ ^[0-9a-f]{40}$ && "$a" =~ ^[0-9]+$ && "$b" =~ ^[0-9]+$ ]]
+          [[ "$pin" =~ ^[0-9a-f]{40}$ && "$a" =~ ^[0-9]+$ && "$b" =~ ^[0-9]+$ && "$test_run" =~ ^[0-9]+$ && "$userspace" =~ ^[0-9]+$ && "$test_sha" =~ ^[0-9a-f]{40}$ && "$user_sha" =~ ^[0-9a-f]{40}$ ]]
           [[ "$release" == true || "$release" == false ]]
+          [[ "$pin" == "$(jq -er .abi_pin tools/apk-proxy/test-inputs.json)" ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$test_run" | jq -e --arg repo "$GITHUB_REPOSITORY" --arg sha "$test_sha" '.head_sha==$sha and .head_repository.full_name==$repo and .head_branch=="apk-proxy-openclash-test" and .path==".github/workflows/apk-proxy-test.yml" and .event=="push" and .conclusion=="success"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$userspace" | jq -e --arg repo "$GITHUB_REPOSITORY" --arg sha "$user_sha" '.head_sha==$sha and .head_repository.full_name==$repo and .head_branch=="apk-proxy-openclash-test" and .path==".github/workflows/apk-proxy-test.yml" and .event=="push" and .conclusion=="success"'
+          [[ $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$userspace/artifacts" --jq '[.artifacts[]|select(.name=="proxy-userspace" and .expired==false)]|length') == 1 ]]
+          git fetch -q --depth=1 origin "$test_sha" "$user_sha"
+          # The successful Nokia test itself verified the compile inputs were
+          # identical. Formal integration only generalizes assembly, capacity
+          # and future full-build paths; actual userspace/feature source stays fixed.
+          git diff --exit-code "$user_sha" "$test_sha" -- build-ponwrt.sh tools/apk-proxy/backend.inc tools/apk-proxy/prepare.py tools/apk-proxy/collect.py sources.lock.json public-packages.txt excluded-packages.txt package tools/prepare-config.py tools/source-lock.py tools/build-lib.sh
+          git diff --exit-code "$test_sha" -- tools/apk-proxy/backend.inc tools/apk-proxy/prepare.py tools/apk-proxy/collect.py tools/apk-proxy/test-inputs.json tools/apk-proxy/openclash-default-disabled.patch tools/apk-proxy/licenses tools/apk-proxy/openclash-overlay overlay/usr/libexec/ponwrt-package-restore overlay/etc/init.d/ponwrt-package-restore overlay/usr/share/rpcd/acl.d/luci-app-ponwrt-update.json tools/patch-flash.py tools/patch-package-manager.py tools/ponwrt-proxy-dialog.js tools/luci-cache-version.py sources.lock.json lucky-feed.json public-packages.txt excluded-packages.txt
           time=$(gh api "repos/pbs05/ponwrt/commits/$pin" --jq .commit.committer.date)
-          printf 'pin=%s\nan7581=%s\nan7583=%s\nrelease=%s\nreplace=%s\nupstream_time=%s\n' "$pin" "$a" "$b" "$release" "$replace" "$time" >> "$GITHUB_OUTPUT"
+          printf 'pin=%s\nan7581=%s\nan7583=%s\nrelease=%s\nuserspace=%s\nupstream_time=%s\n' "$pin" "$a" "$b" "$release" "$userspace" "$time" >> "$GITHUB_OUTPUT"
           mkdir -p upstream/configs
           for soc in an7581 an7583; do
-            curl -fsSL --retry 3 "https://raw.githubusercontent.com/pbs05/ponwrt/$pin/configs/$soc.config" -o "upstream/configs/$soc.config"
+            curl -fsSL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/pbs05/ponwrt/$pin/configs/$soc.config" -o "upstream/configs/$soc.config"
           done
       - id: matrix
-        run: python3 tools/build-matrix.py
-  supersede:
-    needs: plan
-    runs-on: ubuntu-24.04
-    permissions: {contents: read, actions: write}
-    steps:
-      - name: Stop the superseded full rebuild only after proven smoke and before publication
-        if: needs.plan.outputs.replace != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          OLD: ${{ needs.plan.outputs.replace }}
         run: |
-          set -euo pipefail
-          [[ "$OLD" == 51775836916 ]]
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$OLD" > run.json
-          jq -e --arg repo "$GITHUB_REPOSITORY" '.head_repository.full_name==$repo and .head_branch=="main" and .head_sha=="ffa425db2ae0cf6b3f499e010f3d8b13fb08657e" and .path==".github/workflows/build.yml"' run.json
-          if jq -e '.status=="completed"' run.json; then
-            jq -e '.conclusion!="success"' run.json
-          else
-            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$OLD/jobs?filter=latest&per_page=100" > jobs.json
-            jq -e '[.jobs[]|select(.name=="metadata" and (.status=="in_progress" or .conclusion=="success"))]|length==0' jobs.json
-            gh run cancel "$OLD" --repo "$GITHUB_REPOSITORY"
-            for i in {1..30}; do
-              gh api "repos/$GITHUB_REPOSITORY/actions/runs/$OLD" > run.json
-              status=$(jq -r .status run.json); result=$(jq -r .conclusion run.json)
-              if [[ "$status" == completed ]]; then
-                [[ "$result" != success ]]; exit
-              fi
-              sleep 10
-            done
-            exit 1
-          fi
+          python3 tools/build-matrix.py
+          python3 - <<'PY'
+          import json,os
+          d=dict(line.split("=",1) for line in open(os.environ["GITHUB_OUTPUT"]).read().splitlines())
+          m=json.loads(d["matrix"])["include"]
+          p=json.load(open("tools/apk-proxy/capacity-policy.json"))
+          assert len(m)==19 and {x["device"] for x in m}==set(p["devices"])
+          assert sum(x["soc"]=="an7581" for x in m)==15 and sum(x["soc"]=="an7583" for x in m)==4
+          PY
   assemble:
-    needs: [plan, supersede]
+    needs: plan
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
@@ -126,6 +109,8 @@ jobs:
       BASE_DIR: ${{ github.workspace }}/base
       RID: ${{ matrix.soc == 'an7581' && needs.plan.outputs.an7581 || needs.plan.outputs.an7583 }}
       PONWRT_REUSE_LUCKY_BASE: '1'
+      PONWRT_APK_PROXY_ASSEMBLY: '1'
+      PROXY_PACKAGES: ${{ github.workspace }}/incoming
       LUCKY_APK_PUBLIC_KEY: ${{ vars.LUCKY_APK_PUBLIC_KEY }}
     steps:
       - uses: actions/checkout@v4
@@ -135,6 +120,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RID" > original.json
           SRC=$(jq -er .head_sha original.json)
           [[ "$SRC" =~ ^[0-9a-f]{40}$ ]]
@@ -155,26 +141,43 @@ jobs:
           path: diagnostics-in
           run-id: ${{ env.RID }}
           github-token: ${{ github.token }}
-      - name: Verify artifact checksums and compatibility metadata
+      - uses: actions/download-artifact@v4
+        with:
+          name: proxy-userspace
+          path: incoming
+          run-id: ${{ needs.plan.outputs.userspace }}
+          github-token: ${{ github.token }}
+      - name: Verify exact base/ABI and userspace artifact checksums
         env:
           SRC: ${{ steps.source.outputs.sha }}
         run: |
           (cd "$BASE_DIR"; sha256sum -c sha256sums)
           python3 tools/verify-reused-base.py "$PWD" "$BASE_DIR" "$PWD/diagnostics-in/diagnostics" "$PONWRT_SOC" "$PONWRT_PIN" "$RID" "$SRC"
-      - name: Install only assembly dependencies
+          (cd incoming; sha256sum -c sha256sums)
+      - name: Install assembly and ARM64 QA dependencies only
         run: |
           sudo apt-get update -y
-          sudo apt-get install -y --no-install-recommends build-essential libncurses-dev zlib1g-dev libssl-dev gawk gettext rsync unzip zstd file python3 patch jq
+          sudo apt-get install -y --no-install-recommends build-essential libncurses-dev zlib1g-dev libssl-dev gawk gettext rsync unzip zstd file python3 patch jq qemu-user-static binfmt-support
+          sudo update-binfmts --enable qemu-aarch64
+          cat /proc/sys/fs/binfmt_misc/qemu-aarch64
       - name: Real Image Builder assembly (no toolchain or kernel compile)
         run: |
           set -o pipefail
           bash tools/assemble-image.sh 2>&1 | tee imagebuilder.log
-      - name: Collect validated artifacts
+      - name: Per-model capacity, exact kernel/kmod parity and real ARM64 QA
+        id: qa
+        run: bash tools/apk-proxy/qa-production.sh
+      - name: Collect only fully validated firmware; keep failed diagnostics separate
         if: always()
         run: |
           mkdir -p artifact/diagnostics
-          if [[ -d "$HOME/out" ]]; then cp -a "$HOME/out/." artifact/; fi
-          if [[ -f imagebuilder.log ]]; then cp imagebuilder.log artifact/diagnostics/; fi
+          if [[ "${{ steps.qa.outcome }}" == success ]]; then
+            test -f "$HOME/out/firmware-qa.json"
+            cp -a "$HOME/out/." artifact/
+          fi
+          for f in imagebuilder.log "$HOME/out/arm-validation.log" "$HOME/out/restore-validation.log"; do
+            if [[ -f "$f" ]]; then cp "$f" artifact/diagnostics/; fi
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -184,11 +187,11 @@ jobs:
           if-no-files-found: error
   release:
     needs: [plan, assemble]
-    if: needs.plan.outputs.release == 'true'
+    if: needs.plan.outputs.release == 'true' && needs.assemble.result == 'success'
     runs-on: ubuntu-24.04
     permissions: {contents: read, actions: write}
     steps:
-      - name: Invoke existing publication-only workflow
+      - name: Invoke existing publication-only workflow for all successful model artifacts
         env:
           GH_TOKEN: ${{ github.token }}
           PIN: ${{ needs.plan.outputs.pin }}

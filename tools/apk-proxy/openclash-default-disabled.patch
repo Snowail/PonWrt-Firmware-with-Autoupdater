@@ -1,0 +1,145 @@
+--- a/luci-app-openclash/root/etc/init.d/openclash
++++ b/luci-app-openclash/root/etc/init.d/openclash
+@@ -3797,11 +3797,47 @@
+    uci -q commit openclash
+ }
+ 
++# PonWrt: only tune the web backend after explicit activation. Avoid repeating
++# restart/reload in the same boot. This does not run during disabled startup.
++ponwrt_prepare_openclash_web()
++{
++   [ -e /tmp/ponwrt_openclash_web_ready ] && return 0
++#long-running requests (streaming log)
++#uhttpd backend (older LuCI)
++if [ -x /etc/init.d/uhttpd ]; then
++	uci -q set uhttpd.@uhttpd[0].max_requests=50
++	uci -q set uhttpd.@uhttpd[0].script_timeout=3600
++	uci -q commit uhttpd
++fi
++#nginx backend (luci-nginx, newer LuCI)
++#gzip_types: nginx only compresses text/html by default, so the openclash
++#static assets (js/css/svg) and the JSON API answers are sent uncompressed
++if [ -d /etc/nginx/conf.d ]; then
++	UWSGI_TIMEOUT="uwsgi_read_timeout 3600;"
++	GZIP_TYPES="gzip_types text/css application/javascript image/svg+xml application/json;"
++	nginx -V 2>&1 | grep -q 'without-http_uwsgi_module' && UWSGI_TIMEOUT=""
++	nginx -V 2>&1 | grep -q 'without-http_gzip_module' && GZIP_TYPES=""
++	cat > /etc/nginx/conf.d/openclash.conf <<-EOF
++	$UWSGI_TIMEOUT
++	$GZIP_TYPES
++	EOF
++	#same-origin proxy for the dashboard API so https pages can use wss
++	[ -x /usr/share/openclash/openclash_nginx.sh ] && /usr/share/openclash/openclash_nginx.sh -n
++fi
++
++[ -x /etc/init.d/uhttpd ] && /etc/init.d/uhttpd restart >/dev/null 2>&1
++[ -x /etc/init.d/nginx ] && /etc/init.d/nginx reload >/dev/null 2>&1
++
++   touch /tmp/ponwrt_openclash_web_ready
++}
++
+ start_service()
+ {
+    enable=$(uci_get_config "enable")
+    [ "$enable" != "1" ] && LOG_WARN "OpenClash Now Disabled, Need Start From Luci Page, Exit..." && exit 0
+ 
++   ponwrt_prepare_openclash_web
++
+    if procd_running "openclash" >/dev/null; then
+       LOG_TIP "OpenClash Already Running, Exit..."
+       exit 0
+@@ -3973,6 +4009,11 @@
+ 
+ restart()
+ {
++   # No inactive service or prior redirection state: do not run cleanup,
++   # mutate DNS/firewall, or start anything on a disabled new install.
++   if [ "$(uci_get_config "enable")" != "1" ] && ! pidof clash >/dev/null 2>&1 && [ ! -e /var/etc/openclash.include ]; then
++      return 0
++   fi
+    echo "OpenClash Restart..."
+    LOG_TIP "OpenClash Restart..."
+    check_run_quick
+@@ -4042,6 +4083,7 @@
+ 
+ boot()
+ {
++   [ "$(uci_get_config "enable")" = "1" ] || return 0
+    delay_start=$(uci_get_config "delay_start" || echo 0)
+    enable=$(uci_get_config "enable")
+    if [ "$delay_start" -gt 0 ] && [ "$enable" == "1" ]; then
+--- a/luci-app-openclash/root/etc/uci-defaults/luci-openclash
++++ b/luci-app-openclash/root/etc/uci-defaults/luci-openclash
+@@ -2,18 +2,7 @@
+ . /lib/functions.sh
+ . /usr/share/openclash/uci.sh
+ 
+-[ -e "/etc/config/ucitrack" ] && {
+-uci -q delete ucitrack.@openclash[-1]
+-uci -q add ucitrack openclash
+-uci -q set ucitrack.@openclash[-1].init=openclash
+-uci -q commit ucitrack
+-}
+-uci -q delete firewall.openclash
+-uci -q set firewall.openclash=include
+-uci -q set firewall.openclash.type=script
+-uci -q set firewall.openclash.path=/var/etc/openclash.include
+-[ -n "$(command -v fw4)" ] || uci -q set firewall.openclash.reload=1
+-uci -q commit firewall
++# PonWrt: defer ucitrack and firewall includes to set_firewall() when activated.
+ 
+ mkdir -p /etc/openclash/config
+ mkdir -p /etc/openclash/proxy_provider
+@@ -35,10 +24,17 @@
+ 	rm -f /tmp/openclash.merged
+ fi
+ 
+-mkdir -p /lib/upgrade/keep.d
+-cat > "/lib/upgrade/keep.d/luci-app-openclash" <<-EOF
++# The image supplies a narrower keep.d/openclash-ponwrt rule for user
++# configurations. Do not back up our 63 MB supplied executable across
++# firmware upgrades or recreate the upstream whole-directory rule.
++if [ -f /lib/upgrade/keep.d/openclash-ponwrt ]; then
++    rm -f /lib/upgrade/keep.d/luci-app-openclash
++else
++    mkdir -p /lib/upgrade/keep.d
++    cat > "/lib/upgrade/keep.d/luci-app-openclash" <<-EOF
+ /etc/openclash/
+ EOF
++fi
+ 
+ #Set Chnroute Format
+ FW4=$(command -v fw4)
+@@ -225,31 +221,7 @@
+ 	rm -rf "/etc/openclash/backup" >/dev/null 2>&1
+ fi
+ 
+-#long-running requests (streaming log)
+-#uhttpd backend (older LuCI)
+-if [ -x /etc/init.d/uhttpd ]; then
+-	uci -q set uhttpd.@uhttpd[0].max_requests=50
+-	uci -q set uhttpd.@uhttpd[0].script_timeout=3600
+-	uci -q commit uhttpd
+-fi
+-#nginx backend (luci-nginx, newer LuCI)
+-#gzip_types: nginx only compresses text/html by default, so the openclash
+-#static assets (js/css/svg) and the JSON API answers are sent uncompressed
+-if [ -d /etc/nginx/conf.d ]; then
+-	UWSGI_TIMEOUT="uwsgi_read_timeout 3600;"
+-	GZIP_TYPES="gzip_types text/css application/javascript image/svg+xml application/json;"
+-	nginx -V 2>&1 | grep -q 'without-http_uwsgi_module' && UWSGI_TIMEOUT=""
+-	nginx -V 2>&1 | grep -q 'without-http_gzip_module' && GZIP_TYPES=""
+-	cat > /etc/nginx/conf.d/openclash.conf <<-EOF
+-	$UWSGI_TIMEOUT
+-	$GZIP_TYPES
+-	EOF
+-	#same-origin proxy for the dashboard API so https pages can use wss
+-	[ -x /usr/share/openclash/openclash_nginx.sh ] && /usr/share/openclash/openclash_nginx.sh -n
+-fi
+-
+-[ -x /etc/init.d/uhttpd ] && /etc/init.d/uhttpd restart >/dev/null 2>&1
+-[ -x /etc/init.d/nginx ] && /etc/init.d/nginx reload >/dev/null 2>&1
++# PonWrt: web-server tuning is deferred to explicit activation.
+ 
+ rm -rf /tmp/luci-indexcache /tmp/luci-indexcache.* /var/luci-indexcache /var/luci-indexcache.* >/dev/null 2>&1
+ rm -rf /tmp/luci-modulecache /var/luci-modulecache >/dev/null 2>&1

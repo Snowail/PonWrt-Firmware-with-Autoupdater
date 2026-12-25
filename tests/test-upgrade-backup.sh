@@ -35,3 +35,11 @@ printf '\n' > "$TMP_TEST/etc/ponwrt-update.proxy"
 build_list_of_backup_config_files "$TMP_TEST/list" || exit 1
 grep -Fxq "$TMP_TEST/etc/ponwrt-update.proxy" "$TMP_TEST/list"
 echo 'PASS: upstream backup selection and restore preserve proxy/interval, exclude version/state'
+
+# Only the separate package intent queue is preserved; never old APK world.
+printf 'schema=1\nphase=waiting\n' > "$TMP_TEST/etc/ponwrt-package-restore.state"
+printf 'old-package\n' > "$TMP_TEST/etc/apk-world-placeholder"
+build_list_of_backup_config_files "$TMP_TEST/list" || exit 1
+grep -Fxq "$TMP_TEST/etc/ponwrt-package-restore.state" "$TMP_TEST/list"
+! grep -Fxq "$TMP_TEST/etc/apk-world-placeholder" "$TMP_TEST/list"
+echo 'PASS: optional restore intent is backed up when present; clean image has no queue'

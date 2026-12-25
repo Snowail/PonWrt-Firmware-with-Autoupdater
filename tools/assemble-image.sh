@@ -34,6 +34,14 @@ python3 "$REPO_DIR/tools/patch-flash.py" "$page"
 cat "$REPO_DIR/tools/ponwrt-banner.ut" >> "$header"
 node --check "$page"
 node "$REPO_DIR/tests/test-flash-page.js" "$page"
+pkg_rel="www/luci-static/resources/view/package-manager.js"
+pkg_page="$WORK_DIR/source/files/$pkg_rel"
+mkdir -p "$(dirname "$pkg_page")"
+curl -fsSL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/immortalwrt/luci/$luci_pin/applications/luci-app-package-manager/htdocs/luci-static/resources/view/package-manager.js" -o "$pkg_page"
+python3 "$REPO_DIR/tools/patch-package-manager.py" "$pkg_page"
+node --check "$pkg_page"
+node "$REPO_DIR/tests/test-package-manager-proxy.js" "$pkg_page"
+
 # Patch only the interface status view (not netifd or kernel address assignment).
 iface_rel="www/luci-static/resources/view/network/interfaces.js"
 iface_page="$WORK_DIR/source/files/$iface_rel"
@@ -64,6 +72,34 @@ if [[ "${PONWRT_REUSE_LUCKY_BASE:-0}" == 1 ]]; then
         PACKAGES+=" $version"
     done
 fi
+proxy_enabled=0
+if [[ "${PONWRT_APK_PROXY_TEST_ASSEMBLY:-0}" == 1 ]]; then
+    [[ "$PONWRT_DEVICE" == nokia_xg-040g-md-ubi && "$PONWRT_SOC" == an7581 && "${GITHUB_REF:-}" == refs/heads/apk-proxy-openclash-test ]]
+    proxy_enabled=1
+    incoming="${PROXY_TEST_PACKAGES:?}"
+elif [[ "${PONWRT_APK_PROXY_ASSEMBLY:-0}" == 1 ]]; then
+    [[ "${GITHUB_REF:-}" == refs/heads/main ]]
+    proxy_enabled=1
+    incoming="${PROXY_PACKAGES:--}"
+    if [[ "$incoming" != "-" ]]; then
+        [[ "$PONWRT_PIN" == "$(jq -er .abi_pin "$REPO_DIR/tools/apk-proxy/test-inputs.json")" ]]
+    fi
+fi
+if [[ "$proxy_enabled" == 1 ]]; then
+    bash "$REPO_DIR/tools/apk-proxy/install-packages.sh" "$WORK_DIR/ib" "$WORK_DIR/source/files" "$WORK_DIR/proxy-userspace" "$incoming" bundle
+    PACKAGES="$(printf '%s\n' $PACKAGES | awk '$0!="apk-openssl" && $0!="bash" && $0!="ruby" && $0!="ruby-yaml" && $0!="unzip"' | xargs)"
+    PACKAGES+=" apk-openssl=3.0.5-r6 luci-app-openclash=0.48.002 bash ruby ruby-yaml unzip"
+fi
+# Apply the user-provided cache-busting fix only AFTER all overlay patches and
+# test-only packages are staged. LuCI derives every module's ?v= from luci.js.
+cache_manifest="$WORK_DIR/luci-resource-version.json"
+cache_args=(--pin "$luci_pin" --lock "sources.lock.json=$REPO_DIR/sources.lock.json" --lock "lucky-feed.json=$REPO_DIR/lucky-feed.json")
+if [[ "$proxy_enabled" == 1 ]]; then
+    cache_args+=(--lock "proxy-inputs.json=$REPO_DIR/tools/apk-proxy/test-inputs.json")
+fi
+python3 "$REPO_DIR/tools/luci-cache-version.py" generate "$WORK_DIR/source/files" "$cache_manifest" "${cache_args[@]}"
+curl -fsSL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/immortalwrt/luci/$luci_pin/modules/luci-base/htdocs/luci-static/resources/luci.js" -o "$WORK_DIR/luci-loader.js"
+node "$REPO_DIR/tests/test-luci-cache-loader.js" "$WORK_DIR/luci-loader.js" "$header" "$cache_manifest"
 make -C "$WORK_DIR/ib" image PROFILE="$PONWRT_DEVICE" PACKAGES="$PACKAGES" \
     FILES="$WORK_DIR/source/files" BIN_DIR="$WORK_DIR/source/bin/targets/airoha/$PONWRT_SOC" \
     CONFIG_TARGET_ROOTFS_INITRAMFS= ROOTFS_FILESYSTEM=squashfs ADD_LOCAL_KEY=1 \
@@ -75,7 +111,17 @@ cmp "$REPO_DIR/overlay/lib/upgrade/keep.d/ponwrt-update" "${keep_rules[0]}"
 rootfs="${keep_rules[0]%/lib/upgrade/keep.d/ponwrt-update}"
 bash "$REPO_DIR/tools/lucky/install.sh" check "$rootfs"
 cmp "$iface_page" "$rootfs/$iface_rel"
+cmp "$pkg_page" "$rootfs/$pkg_rel"
+cmp "$page" "$rootfs/www/luci-static/resources/view/system/flash.js"
+cmp "$REPO_DIR/overlay/usr/libexec/ponwrt-package-restore" "$rootfs/usr/libexec/ponwrt-package-restore"
+cmp "$REPO_DIR/overlay/etc/init.d/ponwrt-package-restore" "$rootfs/etc/init.d/ponwrt-package-restore"
+test -x "$rootfs/usr/libexec/ponwrt-package-restore"
+test -x "$rootfs/etc/init.d/ponwrt-package-restore"
+test -L "$rootfs/etc/rc.d/S99ponwrt-package-restore"
+test ! -e "$rootfs/etc/ponwrt-package-restore.state"
 node "$REPO_DIR/tests/test-luci-unmanaged-addresses.js" "$rootfs/$iface_rel"
+python3 "$REPO_DIR/tools/luci-cache-version.py" verify "$rootfs" "$cache_manifest" "${cache_args[@]}"
+node "$REPO_DIR/tests/test-luci-cache-loader.js" "$WORK_DIR/luci-loader.js" "$rootfs/usr/share/ucode/luci/template/header.ut" "$cache_manifest"
 python3 "$REPO_DIR/tools/collect-artifacts.py" imagebuilder "$WORK_DIR/source" "$OUT_DIR" "$PONWRT_SOC" "$PONWRT_DEVICE"
 manifest=("$OUT_DIR"/*.manifest)
 while IFS= read -r pkg || [[ -n "$pkg" ]]; do
@@ -91,8 +137,32 @@ if [[ "$PONWRT_DEVICE" == nokia_xg-040g-md-ubi ]]; then
     (( image_bytes <= 192 * 1024 * 1024 ))
 fi
 
+if [[ "$proxy_enabled" == 1 ]]; then
+    grep -Fxq "apk-openssl - 3.0.5-r6" "${manifest[0]}"
+    grep -Fxq "luci-app-openclash - 0.48.002" "${manifest[0]}"
+    for p in bash ruby ruby-yaml unzip; do grep -q "^$p " "${manifest[0]}"; done
+    grep -Eq "^[[:space:]]*option enable '0'" "$rootfs/etc/config/openclash"
+    grep -Eq "^[[:space:]]*option auto_update '0'" "$rootfs/etc/config/openclash"
+    cmp "$WORK_DIR/source/files/etc/init.d/openclash" "$rootfs/etc/init.d/openclash"
+    cmp "$WORK_DIR/source/files/etc/uci-defaults/luci-openclash" "$rootfs/etc/uci-defaults/luci-openclash"
+    cmp "$WORK_DIR/source/files/etc/openclash/core/clash_meta" "$rootfs/etc/openclash/core/clash_meta"
+    test ! -e "$rootfs/etc/apk/keys/ponwrt-proxy-test.pem"
+    test ! -e "$rootfs/etc/apk/keys/ponwrt-proxy-assembly.pem"
+    ! grep -R -E 'proxy-userspace|proxy-assembly|test-userspace' "$rootfs/etc/apk/repositories.d"
+    printf '%s\n' "$rootfs" > "$WORK_DIR/test-rootfs-path"
+    if [[ "${PONWRT_APK_PROXY_TEST_ASSEMBLY:-0}" == 1 ]]; then
+        # Test artifact is deliberately incapable of promotion.
+        mv "$OUT_DIR/version.json" "$OUT_DIR/test-version.json"
+        sed -i 's/  version.json$/  test-version.json/' "$OUT_DIR/sha256sums"
+    else
+        python3 "$REPO_DIR/tools/apk-proxy/capacity-check.py" "$REPO_DIR/tools/apk-proxy/capacity-policy.json" "$PONWRT_DEVICE" "$OUT_DIR" "$OUT_DIR/capacity.json"
+        (cd "$OUT_DIR"; sha256sum capacity.json >> sha256sums)
+    fi
+fi
+
 # Assembly attestation also required when publishing prior artifacts.
+cp "$cache_manifest" "$OUT_DIR/luci-resource-version.json"
 cp "$rootfs/etc/apk/keys/ponwrt-lucky-v1.pem" "$OUT_DIR/lucky-public.pem"
 cp "$REPO_DIR/lucky-feed.json" "$OUT_DIR/lucky-feed.json"
 cp "$REPO_DIR/tools/luci-unmanaged-addresses.patch" "$OUT_DIR/luci-unmanaged-addresses.patch"
-(cd "$OUT_DIR"; sha256sum lucky-feed.json lucky-public.pem luci-unmanaged-addresses.patch >> sha256sums)
+(cd "$OUT_DIR"; sha256sum lucky-feed.json lucky-public.pem luci-unmanaged-addresses.patch luci-resource-version.json >> sha256sums)
