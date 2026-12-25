@@ -1,0 +1,168 @@
+name: Lucky daily stable update
+on:
+  schedule:
+    # 08:00 Beijing / Singapore, every day.
+    - cron: '0 0 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main, lucky-feed-daily-check]
+    paths:
+      - '.github/workflows/lucky-feed-daily.yml'
+      - 'tools/lucky/daily.py'
+      - 'tools/lucky/retain-unchanged.py'
+      - 'tools/lucky/daily-publish.sh'
+      - 'tools/lucky/atomic-refs.sh'
+      - 'tools/lucky/no-active-firmware.sh'
+      - 'tools/lucky/test-candidate.sh'
+      - 'tests/test_lucky_daily.py'
+      - 'tests/test-lucky-daily.sh'
+permissions:
+  contents: read
+concurrency:
+  # Serialize with the pre-existing manual Lucky signing workflow.
+  group: lucky-apk-v1
+  cancel-in-progress: false
+jobs:
+  check:
+    if: github.repository == 'Snowail/PonWrt-Firmware-with-Autoupdater'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: {contents: read, actions: read}
+    outputs:
+      proceed: ${{ steps.plan.outputs.proceed }}
+      plan: ${{ steps.plan.outputs.plan }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Check version planning regressions
+        run: python3 -m unittest discover -s tests -p test_lucky_daily.py
+      - name: Verify stable upstream release and matching pinned recipe
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 tools/lucky/daily.py detect > "$RUNNER_TEMP/plan.json"
+          printf 'plan=%s\n' "$(jq -c . "$RUNNER_TEMP/plan.json")" >> "$GITHUB_OUTPUT"
+          if ! jq -e .changed "$RUNNER_TEMP/plan.json"; then
+            echo 'proceed=false' >> "$GITHUB_OUTPUT"
+            echo 'Official stable core / LuCI recipe unchanged. No build and no signing.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [[ "$GITHUB_REF" != refs/heads/main || "$GITHUB_EVENT_NAME" == push ]]; then
+            echo 'proceed=false' >> "$GITHUB_OUTPUT"
+            echo 'Push/branch verification only: update plan validated; wait for scheduled/manual main run.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # Avoid racing the independent formal firmware release pipeline.
+          if ! tools/lucky/no-active-firmware.sh; then
+            echo 'proceed=false' >> "$GITHUB_OUTPUT"
+            echo 'Firmware release running or status unavailable; defer feed update.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo 'proceed=true' >> "$GITHUB_OUTPUT"
+  candidate-tests:
+    if: github.ref == 'refs/heads/lucky-feed-daily-check'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions: {contents: read}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Build independent host tool from fixed source
+        run: bash tools/lucky/host-apk.sh
+      - name: Local HTTP and isolated signing/atomic update tests (disposable keys)
+        run: |
+          bash tests/test-lucky-feed.sh
+          bash tests/test-lucky-daily.sh
+
+  compile:
+    needs: check
+    if: needs.check.outputs.proceed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    permissions: {contents: read}
+    env:
+      PLAN: ${{ needs.check.outputs.plan }}
+      PONWRT_SOC: an7581
+      PONWRT_DEVICE: all
+      PONWRT_LUCKY_ONLY: '1'
+      PONWRT_JOBS: '4'
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Materialize immutable version / recipe lock from trusted plan
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$PLAN" > "$RUNNER_TEMP/plan.json"
+          python3 tools/lucky/daily.py apply --plan "$RUNNER_TEMP/plan.json"
+      - name: Compile only pinned Lucky packages; no signing secrets
+        run: |
+          export PONWRT_PIN=$(jq -er .abi_pin lucky-feed.json)
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          bash build-ponwrt.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lucky-daily-packages
+          path: ~/out/apks/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: [check, compile]
+    if: github.ref == 'refs/heads/main' && needs.check.outputs.proceed == 'true' && vars.LUCKY_APK_PUBLIC_KEY != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions: {contents: write, actions: read}
+    env:
+      PLAN: ${{ needs.check.outputs.plan }}
+      PUB: ${{ vars.LUCKY_APK_PUBLIC_KEY }}
+    steps:
+      # This job executes only trusted repository code at the original main
+      # commit. Upstream recipe files and build scripts are NOT downloaded.
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@v4
+        with: {name: lucky-daily-packages, path: incoming}
+      - name: Install independent trusted APK host tool
+        run: bash tools/lucky/host-apk.sh
+      - name: Regression before any production secret is loaded
+        run: |
+          bash tests/test-lucky-feed.sh
+          bash tests/test-lucky-daily.sh
+      - name: Verify plan and existing signed feed, retain unchanged packages
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$PLAN" > "$RUNNER_TEMP/plan.json"
+          cp lucky-feed.json "$RUNNER_TEMP/old-config.json"
+          cp sources.lock.json "$RUNNER_TEMP/old-lock.json"
+          mkdir -p "$RUNNER_TEMP/lucky-keys"
+          printf '%s\n' "$PUB" | openssl pkey -pubin -pubout > "$RUNNER_TEMP/lucky-keys/lucky.pem"
+          python3 tools/lucky/daily.py apply --plan "$RUNNER_TEMP/plan.json"
+          git init -q -b lucky-apk-v1 feed
+          git -C feed remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git -C feed fetch -q --depth=1 origin refs/heads/lucky-apk-v1
+          git -C feed checkout -q -B lucky-apk-v1 FETCH_HEAD
+          git -C feed rev-parse HEAD > "$RUNNER_TEMP/old-feed-sha"
+          # Daily runs may never bootstrap or rotate the production signing key.
+          cmp "$RUNNER_TEMP/lucky-keys/lucky.pem" "feed/$(jq -er .arch lucky-feed.json)/ponwrt-lucky-v1.pem"
+          python3 tools/lucky/retain-unchanged.py "$RUNNER_TEMP/old-config.json" "$RUNNER_TEMP/old-lock.json" \
+            "$RUNNER_TEMP/plan.json" incoming feed "$RUNNER_TEMP/lucky-keys/lucky.pem" selected-daily
+      - name: Test-sign actual selected APKs with disposable key and verify HTTP
+        run: bash tools/lucky/test-candidate.sh lucky-feed.json selected-daily
+      - name: Sign only validated allowlisted APKs
+        env:
+          KEY_PEM: ${{ secrets.LUCKY_APK_SIGNING_KEY }}
+        run: |
+          set -eu
+          set +x
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/lucky-key.XXXXXX")
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "${KEY_PEM:?Missing signing secret}" > "$key"
+          unset KEY_PEM
+          bash tools/lucky/publish.sh "$PWD/feed" "$PWD/selected-daily" "$PWD/lucky-feed.json" "$key" "$RUNNER_TEMP/lucky-keys/lucky.pem"
+      - name: Verify and publish both feed and version locks atomically
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/lucky/daily-publish.sh
