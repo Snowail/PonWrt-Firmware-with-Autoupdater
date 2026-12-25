@@ -208,6 +208,11 @@ fi
 echo "  OK   libffi 已改为串行编译"
 
 # ============================================================ 4. 配置
+if [[ "${PONWRT_APK_PROXY_TEST_ONLY:-0}" == 1 ]]; then
+  [[ "$PIN" == c2dec6dfb81255ba739eec13f186573318316fb8 && "$SOC" == an7581 ]]
+  python3 "$REPO_DIR/tools/apk-proxy/prepare.py" "$REPO_DIR" "$SRC_DIR"
+  for pkg in apk-openssl bash ruby ruby-yaml unzip; do EXTRA_PACKAGES+=("CONFIG_PACKAGE_${pkg}=y"); done
+fi
 say "[4/7] 生成 .config 并叠加定制项"
 python3 "$REPO_DIR/tools/prepare-config.py" "configs/${SOC}.config" .config "$SOC" "$DEV" "${EXTRA_PACKAGES[@]}"
 logged_make defconfig defconfig
@@ -268,6 +273,17 @@ VER
 
 # ============================================================ 5. 下载
 say "[5/7] 预下载源码包"
+if [[ "${PONWRT_APK_PROXY_TEST_ONLY:-0}" == 1 ]]; then
+  # ABI-compatible userspace packages only; no target/linux compile or build_world.
+  run_make tools tools/install
+  run_make toolchain toolchain/install
+  run_make apk-host package/system/apk/host/compile
+  run_make apk-proxy package/system/apk/compile
+  run_make openclash-deps package/feeds/packages/bash/compile package/feeds/packages/ruby/compile package/feeds/packages/unzip/compile
+  mkdir -p "$OUT_DIR/apks"
+  python3 "$REPO_DIR/tools/apk-proxy/collect.py" "$SRC_DIR/bin" "$OUT_DIR/apks"
+  exit 0
+fi
 if [[ "${PONWRT_LUCKY_ONLY:-0}" == 1 ]]; then
   # No kernel, image, Rust toolchain or unrelated feed targets in a feed refresh.
   run_make tools tools/install

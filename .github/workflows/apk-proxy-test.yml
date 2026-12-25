@@ -1,0 +1,47 @@
+name: Nokia APK proxy and disabled OpenClash TEST only
+on:
+  push:
+    branches: [apk-proxy-openclash-test]
+    paths: [tools/apk-proxy/**, build-ponwrt.sh, .github/workflows/apk-proxy-test.yml]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ponwrt-apk-proxy-test
+  cancel-in-progress: false
+jobs:
+  userspace:
+    if: github.repository == 'Snowail/PonWrt-Firmware-with-Autoupdater' && github.ref == 'refs/heads/apk-proxy-openclash-test'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      PONWRT_SOC: an7581
+      PONWRT_DEVICE: nokia_xg-040g-md-ubi
+      PONWRT_PIN: c2dec6dfb81255ba739eec13f186573318316fb8
+      PONWRT_JOBS: '4'
+      PONWRT_APK_PROXY_TEST_ONLY: '1'
+      PONWRT_DL: /home/runner/ponwrt-dl
+      CCACHE_COMPILERCHECK: content
+      CCACHE_MAXSIZE: 4G
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Free cache space and compile userspace only
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo apt-get clean
+          df -h /
+          bash build-ponwrt.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: proxy-userspace
+          path: ~/out/apks/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: proxy-userspace-build-log
+          path: ~/ponwrt-diagnostics/
+          include-hidden-files: true
+          retention-days: 7
