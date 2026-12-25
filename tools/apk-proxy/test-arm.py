@@ -73,7 +73,7 @@ def running(s):
     finally:s.shutdown();s.server_close();t.join()
 def cert(d,n):
     key,ca=d/(n+".key"),d/(n+".crt")
-    subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-nodes","-days","1","-subj","/CN=127.0.0.1","-addext","subjectAltName=IP:127.0.0.1","-keyout",str(key),"-out",str(ca)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-nodes","-days","1","-subj","/CN=127.0.0.1","-addext","subjectAltName=DNS:apk-fixture.invalid,IP:127.0.0.1","-keyout",str(key),"-out",str(ca)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     return key,ca
 def tls(k,c):
     s=http.server.ThreadingHTTPServer(("127.0.0.1",0),Origin);ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);ctx.load_cert_chain(c,k);s.socket=ctx.wrap_socket(s.socket,server_side=True);return s
@@ -88,6 +88,12 @@ with tempfile.TemporaryDirectory(prefix="ponwrt-arm-test-") as td:
     other_key,other=cert(d,"untrusted")
     cabundle=guest/"etc/ssl/certs/ca-certificates.crt"
     with cabundle.open("ab") as f:f.write(b"\n"+ca.read_bytes())
+    # libuclient explicitly prefers this APK CA path. For the pre-existing
+    # direct transport, use a DNS SAN instead of an IP SAN (OpenSSL
+    # X509_check_host in libustream validates DNS names, not IP SANs).
+    (guest/"etc/apk/ca.pem").write_bytes(ca.read_bytes())
+    with (guest/"etc/hosts").open("a") as f:
+        f.write("\n127.0.0.1 apk-fixture.invalid\n")
     env={k:v for k,v in os.environ.items() if "proxy" not in k.lower()}
     def run(*args,ok=True):
         p=subprocess.run(["chroot",str(guest),*args],capture_output=True,text=True,timeout=120,env=env)
@@ -120,14 +126,20 @@ with tempfile.TemporaryDirectory(prefix="ponwrt-arm-test-") as td:
         # Cache refresh deliberately makes another full signed GET in proxy mode.
         apk(high+"/packages.adb","https-cache","update","--force-refresh")
         assert all(x[2] is None for x in requests if x[0]=="origin")
+        print("PASS real ARM64 APK HTTPS CONNECT, HTTP GET, signed packages fetched by name",flush=True)
         # No downloaded data is exposed on a failed CONNECT; direct curl fallback.
         Proxy.fail=True
         apk(high+"/packages.adb","fallback-cache","update","--force-refresh")
         Proxy.fail=False
+        print("PASS real ARM64 APK direct fallback after explicit proxy 502",flush=True)
         before=len([x for x in requests if x[0]=="proxy"])
         config("")
-        apk(high+"/packages.adb","direct-cache","update","--force-refresh")
+        apk(low+"/packages.adb","direct-http-cache","update","--force-refresh")
+        direct_tls=f"https://apk-fixture.invalid:{secure.server_port}"
+        apk(direct_tls+"/packages.adb","direct-tls-cache","update","--force-refresh")
+        apk(f"https://apk-fixture.invalid:{untrusted.server_port}/packages.adb","direct-bad-tls","update","--force-refresh",ok=False)
         assert len([x for x in requests if x[0]=="proxy"])==before
+        print("PASS blank proxy: untouched libuclient direct HTTP/hostname-HTTPS and untrusted TLS rejection",flush=True)
         config(pref)
         apk(high+"/tampered/packages.adb","bad-signature","update","--force-refresh",ok=False)
         apk(f"https://127.0.0.1:{untrusted.server_port}/packages.adb","bad-tls","update","--force-refresh",ok=False)
@@ -147,4 +159,8 @@ with tempfile.TemporaryDirectory(prefix="ponwrt-arm-test-") as td:
     assert before==hashes(),"Disabled OpenClash modified unrelated configuration"
     assert run("/sbin/uci","-q","get","openclash.config.enable").strip()=="0"
     assert not (guest/"tmp/etc/openclash.include").exists()
+    assert not (guest/"lib/upgrade/keep.d/luci-app-openclash").exists()
+    keep=(guest/"lib/upgrade/keep.d/openclash-ponwrt").read_text().splitlines()
+    assert "/etc/openclash/config/" in keep and "/etc/config/openclash" in keep
+    assert "/etc/openclash/" not in keep and not any("/core/" in x for x in keep)
     print("PASS actual ARM64 Mihomo v1.19.36, OpenClash first boot and disabled service guard, networking/firewall/DNS/web config unchanged.")
