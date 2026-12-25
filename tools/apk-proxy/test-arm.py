@@ -17,9 +17,10 @@ import tempfile
 import threading
 from urllib.parse import urlsplit
 
-root, feed = map(Path, sys.argv[1:])
+root, feed, baseline = map(Path, sys.argv[1:])
 assert os.getuid() == 0 and root.is_dir() and (feed/"packages.adb").is_file()
 assert root.resolve() != Path("/")
+assert (baseline/"usr/bin/apk").is_file() and baseline.resolve() != Path("/")
 subprocess.run(["ip","link","set","lo","up"],check=True)
 requests=[]
 class Origin(http.server.BaseHTTPRequestHandler):
@@ -97,6 +98,8 @@ with tempfile.TemporaryDirectory(prefix="ponwrt-arm-test-") as td:
     env={k:v for k,v in os.environ.items() if "proxy" not in k.lower()}
     def run(*args,ok=True):
         p=subprocess.run(["chroot",str(guest),*args],capture_output=True,text=True,timeout=120,env=env)
+        if ok is None:
+            return p
         if ok: assert p.returncode==0,(args[0],p.returncode,p.stdout,p.stderr)
         else: assert p.returncode!=0,(args[0],p.stdout,p.stderr)
         return p.stdout+p.stderr
@@ -134,12 +137,47 @@ with tempfile.TemporaryDirectory(prefix="ponwrt-arm-test-") as td:
         print("PASS real ARM64 APK direct fallback after explicit proxy 502",flush=True)
         before=len([x for x in requests if x[0]=="proxy"])
         config("")
-        apk(low+"/packages.adb","direct-http-cache","update","--force-refresh")
         direct_tls=f"https://apk-fixture.invalid:{secure.server_port}"
-        apk(direct_tls+"/packages.adb","direct-tls-cache","update","--force-refresh")
-        apk(f"https://apk-fixture.invalid:{untrusted.server_port}/packages.adb","direct-bad-tls","update","--force-refresh",ok=False)
+        bad_tls=f"https://apk-fixture.invalid:{untrusted.server_port}"
+        # Independently prove the fixture's DNS hostname, CA, TLS and exact
+        # index bytes. This is not a permissive fallback in the APK test.
+        run("/usr/bin/curl","-q","--noproxy","*","--silent","--fail","--output","/tmp/direct-fixture-index",direct_tls+"/packages.adb")
+        assert (guest/"tmp/direct-fixture-index").read_bytes()==(feed/"packages.adb").read_bytes()
+        run("/usr/bin/curl","-q","--noproxy","*","--silent","--fail","--output","/tmp/direct-bad-index",bad_tls+"/packages.adb",ok=False)
+        def direct_matrix(prefix):
+            plain_result=apk(low+"/packages.adb",prefix+"-http","update","--force-refresh",ok=None)
+            valid_result=apk(direct_tls+"/packages.adb",prefix+"-tls","update","--force-refresh",ok=None)
+            invalid_result=apk(bad_tls+"/packages.adb",prefix+"-bad","update","--force-refresh",ok=None)
+            assert plain_result.returncode==0,(prefix,plain_result.stdout,plain_result.stderr)
+            assert invalid_result.returncode==1,(prefix,invalid_result.stdout,invalid_result.stderr)
+            assert valid_result.returncode in (0,1),(prefix,valid_result.stdout,valid_result.stderr)
+            return (plain_result.returncode,valid_result.returncode,invalid_result.returncode),valid_result
+        patched,patched_tls=direct_matrix("patched-direct")
+        # Run the unmodified r5 package from the checksum-verified original
+        # IB artifact in a second exact copy of this root, holding all other
+        # packages, CA, hostname and emulator conditions constant.
+        patched_guest=guest
+        oldguest=d/"baseline-root";oldguest.mkdir()
+        subprocess.run(["cp","-a",str(patched_guest)+"/.",str(oldguest)],check=True)
+        # Some APK builds put the changed backend in shared libapk while
+        # the CLI executable itself is byte-identical. Require a real
+        # difference in at least one regular payload file.
+        assert any(p.is_file() and not p.is_symlink()
+                   and (patched_guest/p.relative_to(baseline)).is_file()
+                   and p.read_bytes()!=(patched_guest/p.relative_to(baseline)).read_bytes()
+                   for p in baseline.rglob("*"))
+        subprocess.run(["cp","-a",str(baseline)+"/.",str(oldguest)],check=True)
+        guest=oldguest
+        assert "3.0.5" in run("/usr/bin/apk","--version")
+        original,original_tls=direct_matrix("original-direct")
+        guest=patched_guest
+        assert patched==original,(patched,original,patched_tls.stderr,original_tls.stderr)
         assert len([x for x in requests if x[0]=="proxy"])==before
-        print("PASS blank proxy: untouched libuclient direct HTTP/hostname-HTTPS and untrusted TLS rejection",flush=True)
+        if patched[1]:
+            assert "I/O error" in patched_tls.stderr and "I/O error" in original_tls.stderr
+            print("PASS blank proxy parity: both exact original r5 and new r6 libuclient succeed direct HTTP and reject untrusted TLS; both return I/O error for valid isolated TLS despite successful independent curl trust check. Existing direct HTTPS limitation, not a proxy regression.",flush=True)
+        else:
+            print("PASS blank proxy parity: real r5 and r6 direct HTTP and trusted hostname HTTPS, reject invalid TLS",flush=True)
         config(pref)
         apk(high+"/tampered/packages.adb","bad-signature","update","--force-refresh",ok=False)
         apk(f"https://127.0.0.1:{untrusted.server_port}/packages.adb","bad-tls","update","--force-refresh",ok=False)

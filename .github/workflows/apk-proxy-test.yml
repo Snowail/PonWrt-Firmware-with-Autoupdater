@@ -144,7 +144,12 @@ jobs:
       - name: Real ARM64 APK proxy, trust and OpenClash disabled first-boot regression
         run: |
           set -o pipefail
-          sudo unshare --net -- python3 tools/apk-proxy/test-arm.py "$(cat "$WORK_DIR/test-rootfs-path")" "$WORK_DIR/lucky-reuse/feed" | tee arm-validation.log
+          host_apk="$WORK_DIR/ib/staging_dir/host/bin/apk"
+          original="$WORK_DIR/ib/packages/apk-openssl-3.0.5-r5.apk"
+          "$host_apk" adbdump --format json "$original" | jq -e '.info.name=="apk-openssl" and .info.version=="3.0.5-r5" and .info.arch=="aarch64_cortex-a53"'
+          mkdir "$WORK_DIR/original-apk"
+          "$host_apk" --allow-untrusted extract --no-chown --destination "$WORK_DIR/original-apk" "$original"
+          sudo unshare --net -- python3 -u tools/apk-proxy/test-arm.py "$(cat "$WORK_DIR/test-rootfs-path")" "$WORK_DIR/lucky-reuse/feed" "$WORK_DIR/original-apk" | tee arm-validation.log
       - name: Prepare downloadable test-only image
         run: |
           mkdir test-artifact
