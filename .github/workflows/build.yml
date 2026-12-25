@@ -517,45 +517,6 @@ jobs:
             git commit -m 'chore: publish verified firmware metadata [skip ci]'
             git push origin HEAD:main
           fi
-      - name: Revoke explicitly superseded broken release only after verified replacement is live
-        if: inputs.publish_run != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SOURCE_RUN: ${{ inputs.publish_run }}
-        run: |
-          set -euo pipefail
-          # One owner-authorized specific Release only. Never delete a tag or
-          # a previous known-good Release, and do not revoke before metadata.
-          [[ $(jq -r --arg id "$SOURCE_RUN" '.[$id].workflow' source-runs.json) == .github/workflows/reassemble.yml ]] || exit 0
-          sha=$(jq -er --arg id "$SOURCE_RUN" '.[$id].sha' source-runs.json)
-          git show "$sha:.github/reassemble-request.json" > source-request.json
-          [[ $(jq -r .revision source-request.json) == fix-luci-public-source-0644-and-actual-release-uhttpd-regression ]] || exit 0
-          old=$(jq -er .supersedes.tag source-request.json)
-          old_id=$(jq -er .supersedes.release_id source-request.json)
-          [[ "$old" == ponwrt-6.18.67-20261225-183257-51829138239-1 && "$old_id" == 497611672 ]]
-          new=$(jq -er .version release/version.json)
-          [[ "$new" != "$old" && "$new" == *"-$SOURCE_RUN-"* ]]
-          # Read authenticated live main, not raw cache and not just local git.
-          gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/version.json?ref=main" > new-index.json
-          cmp release/version.json new-index.json
-          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > new-latest.json
-          jq -e --arg tag "$new" '.tag_name==$tag and .draft==false and .prerelease==false' new-latest.json
-          python3 tools/verify-release-assets.py release new-latest.json
-          jq -e '.device_count==19 and ([.devices[].luci_static_http_verified]|all)' release/firmware-qa-summary.json
-          if ! gh api "repos/$GITHUB_REPOSITORY/releases/$old_id" > old-release.json 2> old-release.err; then
-            # Idempotent only for an independently confirmed 404.
-            grep -q 'HTTP 404' old-release.err || { cat old-release.err; exit 1; }
-            echo 'Specified superseded Release already absent'; exit 0
-          fi
-          jq -e --arg tag "$old" --argjson id "$old_id" '.tag_name==$tag and .id==$id and .draft==false' old-release.json
-          # Recheck a known-good prior release, and retain its assets/tag.
-          gh api "repos/$GITHUB_REPOSITORY/releases/tags/ponwrt-6.18.67-20261225-115013-51778918952-1" --jq '.tag_name'
-          gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$old_id"
-          if gh api "repos/$GITHUB_REPOSITORY/releases/$old_id" > old-check.json 2> old-check.err; then
-            echo 'Superseded Release unexpectedly still exists'; exit 1
-          fi
-          grep -q 'HTTP 404' old-check.err
-          echo "PASS revoked exact broken Release $old; Git tag retained; new verified index is live"
       - name: 清理此前全部 Release
         if: inputs.cleanup_old_releases
         env:
