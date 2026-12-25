@@ -55,6 +55,15 @@ with open(sys.argv[2], 'a') as stream:
     stream.write(f"kernel={kernel}\nupstream_time={sys.argv[3]}\ndisplay_version={display}\n")
 PY
 PACKAGES="$(python3 "$REPO_DIR/tools/imagebuilder-packages.py" "$WORK_DIR/ib" "$BASE_DIR/packages.txt" "$REPO_DIR/public-packages.txt")"
+if [[ "${PONWRT_REUSE_LUCKY_BASE:-0}" == 1 ]]; then
+    bash "$REPO_DIR/tools/lucky/reuse-base.sh" "$WORK_DIR/ib" "$WORK_DIR/source/files" "$REPO_DIR/lucky-feed.json" "$WORK_DIR/lucky-reuse"
+    # Replace bare package requests with exact new versions, not duplicates.
+    for name in lucky luci-app-lucky luci-i18n-lucky-zh-cn; do
+        version=$(grep -E "^$name=" "$WORK_DIR/lucky-reuse/pinned.txt")
+        PACKAGES="$(printf '%s\n' $PACKAGES | awk -v n="$name" '$0!=n' | xargs)"
+        PACKAGES+=" $version"
+    done
+fi
 make -C "$WORK_DIR/ib" image PROFILE="$PONWRT_DEVICE" PACKAGES="$PACKAGES" \
     FILES="$WORK_DIR/source/files" BIN_DIR="$WORK_DIR/source/bin/targets/airoha/$PONWRT_SOC" \
     CONFIG_TARGET_ROOTFS_INITRAMFS= ROOTFS_FILESYSTEM=squashfs ADD_LOCAL_KEY=1 \

@@ -1,0 +1,80 @@
+name: Verify compatible Image Builder reuse
+on:
+  push:
+    branches: [imagebuilder-reuse-test]
+    paths: [.github/workflows/ib-reuse-smoke.yml, tools/lucky/reuse-base.sh, tools/verify-reused-base.py, tools/assemble-image.sh]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - soc: an7581
+            device: nokia_xg-040g-md-ubi
+            run: '51287866322'
+            source: ed94bc79d772ed0fb4b4c03a74db9a10aa682d9a
+          - soc: an7583
+            device: fiberhome_hg5380a-ubi
+            run: '51559521100'
+            source: 38252582c6dc25400c9fecf8b3e3c5e19265cc0a
+    env:
+      PONWRT_SOC: ${{ matrix.soc }}
+      PONWRT_DEVICE: ${{ matrix.device }}
+      PONWRT_PIN: c2dec6dfb81255ba739eec13f186573318316fb8
+      UPSTREAM_TIME: '2026-12-22T12:32:36Z'
+      BASE_DIR: ${{ github.workspace }}/base
+      PONWRT_REUSE_LUCKY_BASE: '1'
+      LUCKY_APK_PUBLIC_KEY: ${{ vars.LUCKY_APK_PUBLIC_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Verify original base workflow and successful target job
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RID: ${{ matrix.run }}
+          SRC: ${{ matrix.source }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RID" | jq -e --arg repo "$GITHUB_REPOSITORY" --arg src "$SRC" '.head_sha==$src and .head_branch=="main" and .head_repository.full_name==$repo and .path==".github/workflows/build.yml" and .event=="workflow_dispatch" and .status=="completed"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RID/jobs?filter=latest&per_page=100" | jq -e --arg name "Base / $PONWRT_SOC" '[.jobs[]|select(.name==$name and .conclusion=="success")]|length==1'
+          git fetch --depth=1 origin "$SRC"
+          git diff --exit-code "$SRC" -- excluded-packages.txt package tools/build-lib.sh tools/export-imagebuilder.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: imagebuilder-${{ matrix.soc }}
+          path: base
+          run-id: ${{ matrix.run }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: base-diagnostics-${{ matrix.soc }}
+          path: diagnostics-in
+          run-id: ${{ matrix.run }}
+          github-token: ${{ github.token }}
+      - name: Verify artifact checksums and compatibility metadata
+        env:
+          RID: ${{ matrix.run }}
+          SRC: ${{ matrix.source }}
+        run: |
+          (cd "$BASE_DIR"; sha256sum -c sha256sums)
+          python3 tools/verify-reused-base.py "$PWD" "$BASE_DIR" "$PWD/diagnostics-in/diagnostics" "$PONWRT_SOC" "$PONWRT_PIN" "$RID" "$SRC"
+      - name: Install only assembly dependencies
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends build-essential libncurses-dev zlib1g-dev libssl-dev gawk gettext rsync unzip zstd file python3 patch jq
+      - name: Real Image Builder assembly (no toolchain or kernel compile)
+        run: |
+          set -o pipefail
+          bash tools/assemble-image.sh 2>&1 | tee imagebuilder.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reuse-smoke-${{ matrix.soc }}
+          path: |
+            ~/out/
+            imagebuilder.log
+          retention-days: 7
