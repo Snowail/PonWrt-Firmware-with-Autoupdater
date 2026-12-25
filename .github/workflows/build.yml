@@ -389,6 +389,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
+      - name: Respect explicit publication hold on main
+        run: |
+          if [[ -e .github/release-hold ]]; then
+            echo 'Release publication paused by owner; refusing to publish'
+            exit 1
+          fi
       - name: Verify main-only successful source workflow and exact integration revision
         env:
           GH_TOKEN: ${{ github.token }}
