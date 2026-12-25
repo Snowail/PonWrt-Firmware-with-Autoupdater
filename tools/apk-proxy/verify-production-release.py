@@ -21,7 +21,7 @@ def verify(repo, artifacts, expected, runs, output):
     luci=json.loads((repo/"sources.lock.json").read_text())["feeds"]["luci"]["commit"]
     cachelib=module("cache",repo/"tools/luci-cache-version.py")
     caplib=module("capacity",repo/"tools/apk-proxy/capacity-check.py")
-    locks={"sources.lock.json":digest(repo/"sources.lock.json"),"lucky-feed.json":digest(repo/"lucky-feed.json"),"proxy-inputs.json":digest(repo/"tools/apk-proxy/test-inputs.json")}
+    locks={"sources.lock.json":digest(repo/"sources.lock.json"),"lucky-feed.json":digest(repo/"lucky-feed.json"),"proxy-inputs.json":digest(repo/"tools/apk-proxy/test-inputs.json"),"public-source-fetch":digest(repo/"tools/fetch-pinned-github.sh")}
     locks.update({f"npu-{f}":digest(repo/"tools/npu"/f) for f in ("inputs.json","prepare.py","read-only.patch","zh_Hans.po","package.sh")})
     expected_pairs={(x["soc"],x["device"]) for x in expected["include"]}
     assert len(expected_pairs)==len(expected["include"])
@@ -75,7 +75,10 @@ def verify(repo, artifacts, expected, runs, output):
             assert line in restore,line
         if device!="nokia_xg-040g-mf":
             assert "PASS preflash UBI capacity gate excludes protected volumes" in restore
-        names={info["file"],manifest.name,"capacity.json","luci-resource-version.json","arm-validation.log","restore-validation.log"}
+        web=(folder/"web-validation.log").read_text()
+        assert f"PASS actual firmware ARM64 uhttpd static resources 200: {cache['generation']}" in web
+        assert "PASS uhttpd 0600 negative control -> 403, restored 0644 -> 200" in web
+        names={info["file"],manifest.name,"capacity.json","luci-resource-version.json","arm-validation.log","restore-validation.log","web-validation.log"}
         assert set(qa["files"])==names
         for name,h in qa["files"].items():
             assert Path(name).name==name and digest(folder/name)==h
@@ -85,7 +88,7 @@ def verify(repo, artifacts, expected, runs, output):
         records[device]={"device":device,"soc":soc,"file":info["file"],"sha256":info["sha256"],"bytes":image.stat().st_size,
                          "capacity":cap,"kernel_kmods_sha256":k_hash,"kernel_reused":qa["kernel_reused"],"luci_generation":cache["generation"],
                          "apk_version":qa["apk_version"],"openclash_version":qa["openclash_version"],"mihomo_version":qa["mihomo_version"],"npu_version":qa["npu_version"],"npu_commit":qa["npu_commit"],
-                         "source_run":run_id,"attempt":attempt,"source_sha":qa["source_sha"]}
+                         "source_run":run_id,"attempt":attempt,"source_sha":qa["source_sha"],"luci_static_http_verified":True}
     assert {(v["soc"],v["device"]) for v in records.values()}==expected_pairs,(len(records),len(expected_pairs))
     Path(output).write_text(json.dumps({"schema":1,"device_count":len(records),"devices":records},indent=2,sort_keys=True)+"\n")
     print("PASS formal per-device release evidence",len(records),"models")

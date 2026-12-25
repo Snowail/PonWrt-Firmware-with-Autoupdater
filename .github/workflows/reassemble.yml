@@ -161,7 +161,7 @@ jobs:
       - name: Install assembly and ARM64 QA dependencies only
         run: |
           sudo apt-get update -y
-          sudo apt-get install -y --no-install-recommends build-essential libncurses-dev zlib1g-dev libssl-dev gawk gettext rsync unzip zstd file python3 patch jq qemu-user-static binfmt-support
+          sudo apt-get install -y --no-install-recommends build-essential libncurses-dev zlib1g-dev libssl-dev gawk gettext rsync unzip zstd file python3 patch jq qemu-user-static binfmt-support squashfs-tools
           sudo update-binfmts --enable qemu-aarch64
           cat /proc/sys/fs/binfmt_misc/qemu-aarch64
       - name: Real Image Builder assembly (no toolchain or kernel compile)
@@ -181,7 +181,7 @@ jobs:
             test -f "$HOME/out/firmware-qa.json"
             cp -a "$HOME/out/." artifact/
           fi
-          for f in imagebuilder.log "$HOME/out/arm-validation.log" "$HOME/out/restore-validation.log"; do
+          for f in imagebuilder.log "$HOME/out/arm-validation.log" "$HOME/out/restore-validation.log" "$HOME/out/web-validation.log"; do
             if [[ -f "$f" ]]; then cp "$f" artifact/diagnostics/; fi
           done
       - uses: actions/upload-artifact@v4

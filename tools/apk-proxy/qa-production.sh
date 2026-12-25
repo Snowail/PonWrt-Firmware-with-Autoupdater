@@ -58,7 +58,8 @@ elif [[ "${PONWRT_REUSE_LUCKY_BASE:-0}" == 1 ]]; then
 fi
 sudo unshare --net -- python3 -u "$repo/tools/apk-proxy/test-arm.py" "$rootfs" "$feed" "$baseline" | tee "$out/arm-validation.log"
 sudo unshare --net -- python3 -u "$repo/tools/apk-proxy/test-restore-arm.py" "$rootfs" "$host_apk" | tee "$out/restore-validation.log"
-# Attach the immutable evidence to the actual built image, after both tests.
+sudo unshare --net -- python3 -u "$repo/tools/apk-proxy/test-web-image.py" "$out" | tee "$out/web-validation.log"
+# Attach the immutable evidence to the actual built image, after all tests.
 python3 - "$out" "$rootfs" "$work" "$repo" "$previous" <<'PY'
 import hashlib,json,os,sys
 from pathlib import Path
@@ -83,7 +84,7 @@ assert core==cfg["openclash"]["core_sha256"]
 kernel=kernel_manifest(manifest)
 if previous:
     assert kernel==kernel_manifest(work/"previous.manifest")
-files=[meta["file"],manifest.name,"capacity.json","luci-resource-version.json","arm-validation.log","restore-validation.log"]
+files=[meta["file"],manifest.name,"capacity.json","luci-resource-version.json","arm-validation.log","restore-validation.log","web-validation.log"]
 doc=dict(schema=1,device=meta["device"],soc=meta["target"],pin=meta["commit"],source_sha=os.environ["GITHUB_SHA"],
          run_id=os.environ["GITHUB_RUN_ID"],run_attempt=os.environ["GITHUB_RUN_ATTEMPT"],
          apk_version=cfg["apk_version"],openclash_version=cfg["openclash"]["version"],mihomo_version=cfg["openclash"]["core_version"],
@@ -94,4 +95,4 @@ assert doc["files"][meta["file"]]==meta["sha256"]
 (out/"firmware-qa.json").write_text(json.dumps(doc,indent=2,sort_keys=True)+"\n")
 print("PASS formal artifact QA",meta["device"],meta["sha256"],cache["generation"])
 PY
-(cd "$out"; sha256sum arm-validation.log restore-validation.log firmware-qa.json >> sha256sums; sha256sum -c sha256sums)
+(cd "$out"; sha256sum arm-validation.log restore-validation.log web-validation.log firmware-qa.json >> sha256sums; sha256sum -c sha256sums)

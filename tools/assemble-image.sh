@@ -24,6 +24,7 @@ cp -a "$REPO_DIR/overlay/." "$WORK_DIR/source/files/"
 bash "$REPO_DIR/tools/lucky/install.sh" install "$WORK_DIR/source/files"
 cp "$REPO_DIR/tools/99-ponwrt-service-defaults" "$WORK_DIR/source/files/etc/uci-defaults/"
 chmod +x "$WORK_DIR/source/files/etc/uci-defaults/"* "$WORK_DIR/source/files/usr/bin/ponwrt-update-check"
+bash "$REPO_DIR/tests/test-fetch-pinned-github.sh"
 luci_pin="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["feeds"]["luci"]["commit"])' "$REPO_DIR/sources.lock.json")"
 page="$WORK_DIR/source/files/www/luci-static/resources/view/system/flash.js"
 header="$WORK_DIR/source/files/usr/share/ucode/luci/template/header.ut"
@@ -50,6 +51,10 @@ bash "$REPO_DIR/tools/fetch-pinned-github.sh" immortalwrt/luci "$luci_pin" "modu
 patch --batch --forward --fuzz=0 "$iface_page" < "$REPO_DIR/tools/luci-unmanaged-addresses.patch"
 node --check "$iface_page"
 node "$REPO_DIR/tests/test-luci-unmanaged-addresses.js" "$iface_page"
+# Fail fast on the four public upstream overlay resources before building.
+for public in "$page" "$pkg_page" "$iface_page" "$header"; do
+    [[ $(stat -c %a "$public") == 644 ]] || { echo "Unexpected public LuCI resource mode: $public"; exit 1; }
+done
 VERSION="$WORK_DIR/source/files/etc/ponwrt-version"
 printf 'commit=%s\ndevice=%s\ntarget=%s\nbuilt=%s\n' \
     "$PONWRT_PIN" "$PONWRT_DEVICE" "$PONWRT_SOC" "$(date -u +%Y%m%d-%H%M%S)" > "$VERSION"
@@ -96,7 +101,7 @@ fi
 # Apply the user-provided cache-busting fix only AFTER all overlay patches and
 # test-only packages are staged. LuCI derives every module's ?v= from luci.js.
 cache_manifest="$WORK_DIR/luci-resource-version.json"
-cache_args=(--pin "$luci_pin" --lock "sources.lock.json=$REPO_DIR/sources.lock.json" --lock "lucky-feed.json=$REPO_DIR/lucky-feed.json")
+cache_args=(--pin "$luci_pin" --lock "sources.lock.json=$REPO_DIR/sources.lock.json" --lock "lucky-feed.json=$REPO_DIR/lucky-feed.json" --lock "public-source-fetch=$REPO_DIR/tools/fetch-pinned-github.sh")
 if [[ "$proxy_enabled" == 1 ]]; then
     cache_args+=(--lock "proxy-inputs.json=$REPO_DIR/tools/apk-proxy/test-inputs.json")
 fi
