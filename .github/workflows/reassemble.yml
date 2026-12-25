@@ -75,7 +75,9 @@ jobs:
           # identical. Formal integration only generalizes assembly, capacity
           # and future full-build paths; actual userspace/feature source stays fixed.
           git diff --exit-code "$user_sha" "$test_sha" -- build-ponwrt.sh tools/apk-proxy/backend.inc tools/apk-proxy/prepare.py tools/apk-proxy/collect.py sources.lock.json public-packages.txt excluded-packages.txt package tools/prepare-config.py tools/source-lock.py tools/build-lib.sh
-          git diff --exit-code "$test_sha" -- tools/apk-proxy/backend.inc tools/apk-proxy/prepare.py tools/apk-proxy/collect.py tools/apk-proxy/test-inputs.json tools/apk-proxy/openclash-default-disabled.patch tools/apk-proxy/licenses tools/apk-proxy/openclash-overlay overlay/usr/libexec/ponwrt-package-restore overlay/etc/init.d/ponwrt-package-restore overlay/usr/share/rpcd/acl.d/luci-app-ponwrt-update.json tools/patch-flash.py tools/patch-package-manager.py tools/ponwrt-proxy-dialog.js tools/luci-cache-version.py sources.lock.json lucky-feed.json public-packages.txt excluded-packages.txt
+          git diff --exit-code "$test_sha" -- tools/apk-proxy/backend.inc tools/apk-proxy/prepare.py tools/apk-proxy/collect.py tools/apk-proxy/test-inputs.json tools/apk-proxy/openclash-default-disabled.patch tools/apk-proxy/licenses tools/apk-proxy/openclash-overlay overlay/usr/libexec/ponwrt-package-restore overlay/etc/init.d/ponwrt-package-restore overlay/usr/share/rpcd/acl.d/luci-app-ponwrt-update.json tools/patch-flash.py tools/patch-package-manager.py tools/ponwrt-proxy-dialog.js sources.lock.json lucky-feed.json public-packages.txt
+          git show "$test_sha:excluded-packages.txt" > old-exclusions.txt
+          python3 -c 'from pathlib import Path; old=set(Path("old-exclusions.txt").read_text().split()); new=set(Path("excluded-packages.txt").read_text().split()); assert new-old=={"nlbwmon","luci-app-nlbwmon","luci-i18n-nlbwmon-*"} and not old-new'
           time=$(gh api "repos/pbs05/ponwrt/commits/$pin" --jq .commit.committer.date)
           printf 'pin=%s\nan7581=%s\nan7583=%s\nrelease=%s\nuserspace=%s\nupstream_time=%s\n' "$pin" "$a" "$b" "$release" "$userspace" "$time" >> "$GITHUB_OUTPUT"
           mkdir -p upstream/configs
@@ -127,7 +129,9 @@ jobs:
           jq -e --arg repo "$GITHUB_REPOSITORY" '.head_branch=="main" and .head_repository.full_name==$repo and .path==".github/workflows/build.yml" and .event=="workflow_dispatch" and .status=="completed"' original.json
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RID/jobs?filter=latest&per_page=100" | jq -e --arg name "Base / $PONWRT_SOC" '[.jobs[]|select(.name==$name and .conclusion=="success")]|length==1'
           git fetch --depth=1 origin "$SRC"
-          git diff --exit-code "$SRC" -- excluded-packages.txt package tools/build-lib.sh tools/export-imagebuilder.py
+          git diff --exit-code "$SRC" -- package tools/build-lib.sh tools/export-imagebuilder.py
+          git show "$SRC:excluded-packages.txt" > old-exclusions.txt
+          python3 -c 'from pathlib import Path; old=set(Path("old-exclusions.txt").read_text().split()); new=set(Path("excluded-packages.txt").read_text().split()); assert new-old=={"nlbwmon","luci-app-nlbwmon","luci-i18n-nlbwmon-*"} and not old-new'
           echo "sha=$SRC" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:

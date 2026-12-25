@@ -15,3 +15,6 @@ wakeonlan
 luci-app-samba4
 luci-i18n-samba4-*
 samba4-server
+nlbwmon
+luci-app-nlbwmon
+luci-i18n-nlbwmon-*

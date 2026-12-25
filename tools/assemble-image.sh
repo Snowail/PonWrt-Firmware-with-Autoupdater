@@ -89,6 +89,9 @@ if [[ "$proxy_enabled" == 1 ]]; then
     bash "$REPO_DIR/tools/apk-proxy/install-packages.sh" "$WORK_DIR/ib" "$WORK_DIR/source/files" "$WORK_DIR/proxy-userspace" "$incoming" bundle
     PACKAGES="$(printf '%s\n' $PACKAGES | awk '$0!="apk-openssl" && $0!="bash" && $0!="ruby" && $0!="ruby-yaml" && $0!="unzip"' | xargs)"
     PACKAGES+=" apk-openssl=3.0.5-r6 luci-app-openclash=0.48.002 bash ruby ruby-yaml unzip"
+    if [[ "${PONWRT_APK_PROXY_ASSEMBLY:-0}" == 1 ]]; then
+        PACKAGES+=" luci-app-airoha-npu=$(jq -er .version "$REPO_DIR/tools/npu/inputs.json")"
+    fi
 fi
 # Apply the user-provided cache-busting fix only AFTER all overlay patches and
 # test-only packages are staged. LuCI derives every module's ?v= from luci.js.
@@ -96,6 +99,11 @@ cache_manifest="$WORK_DIR/luci-resource-version.json"
 cache_args=(--pin "$luci_pin" --lock "sources.lock.json=$REPO_DIR/sources.lock.json" --lock "lucky-feed.json=$REPO_DIR/lucky-feed.json")
 if [[ "$proxy_enabled" == 1 ]]; then
     cache_args+=(--lock "proxy-inputs.json=$REPO_DIR/tools/apk-proxy/test-inputs.json")
+fi
+if [[ "${PONWRT_APK_PROXY_ASSEMBLY:-0}" == 1 ]]; then
+    for f in inputs.json prepare.py read-only.patch zh_Hans.po package.sh; do
+        cache_args+=(--lock "npu-$f=$REPO_DIR/tools/npu/$f")
+    done
 fi
 python3 "$REPO_DIR/tools/luci-cache-version.py" generate "$WORK_DIR/source/files" "$cache_manifest" "${cache_args[@]}"
 curl -fsSL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/immortalwrt/luci/$luci_pin/modules/luci-base/htdocs/luci-static/resources/luci.js" -o "$WORK_DIR/luci-loader.js"
@@ -155,6 +163,12 @@ if [[ "$proxy_enabled" == 1 ]]; then
         mv "$OUT_DIR/version.json" "$OUT_DIR/test-version.json"
         sed -i 's/  version.json$/  test-version.json/' "$OUT_DIR/sha256sums"
     else
+        grep -Fxq "luci-app-airoha-npu - $(jq -er .version "$REPO_DIR/tools/npu/inputs.json")" "${manifest[0]}"
+        ! grep -Eq '^(nlbwmon|luci-app-nlbwmon|luci-i18n-nlbwmon-[^ ]+) ' "${manifest[0]}"
+        for rel in www/luci-static/resources/view/airoha_npu/status.js usr/libexec/rpcd/luci.airoha_npu usr/share/luci/menu.d/luci-app-airoha-npu.json usr/share/rpcd/acl.d/luci-app-airoha-npu.json usr/lib/lua/luci/i18n/airoha-npu.zh-cn.lmo; do
+            cmp "$WORK_DIR/source/files/$rel" "$rootfs/$rel"
+        done
+        test -x "$rootfs/usr/libexec/rpcd/luci.airoha_npu"
         python3 "$REPO_DIR/tools/apk-proxy/capacity-check.py" "$REPO_DIR/tools/apk-proxy/capacity-policy.json" "$PONWRT_DEVICE" "$OUT_DIR" "$OUT_DIR/capacity.json"
         (cd "$OUT_DIR"; sha256sum capacity.json >> sha256sums)
     fi

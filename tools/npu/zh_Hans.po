@@ -1,0 +1,130 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "SoC Status"
+msgstr "SoC 状态"
+
+msgid "Airoha SoC Status"
+msgstr "Airoha SoC 状态"
+
+msgid "CPU Frequency"
+msgstr "CPU 频率"
+
+msgid "Current Frequency"
+msgstr "当前频率"
+
+msgid "Governor"
+msgstr "调频策略"
+
+msgid "Max Frequency"
+msgstr "最高频率"
+
+msgid "CPU Cores"
+msgstr "CPU 核心"
+
+msgid "SoC"
+msgstr "SoC"
+
+msgid "NPU & Offload Engine"
+msgstr "NPU 与硬件卸载引擎"
+
+msgid "NPU Status"
+msgstr "NPU 状态"
+
+msgid "Firmware / Clock / Cores"
+msgstr "固件 / 时钟 / 核心数"
+
+msgid "Reserved Memory"
+msgstr "预留内存"
+
+msgid "Frame Engine"
+msgstr "帧引擎"
+
+msgid "Direct hardware register counters are disabled in this build."
+msgstr "本固件禁用直接访问硬件寄存器。"
+
+msgid "PPE Engines"
+msgstr "PPE 引擎"
+
+msgid "Bound %d / Total %d"
+msgstr "绑定 %d / 总计 %d"
+
+msgid "WiFi Token Pool"
+msgstr "WiFi Token 池"
+
+msgid "%d / %d tokens; NPU: %s"
+msgstr "%d / %d 个 Token；NPU：%s"
+
+msgid "Active"
+msgstr "运行中"
+
+msgid "Not Active"
+msgstr "未运行"
+
+msgid "Active (%s)"
+msgstr "运行中（%s）"
+
+msgid "Not available"
+msgstr "不可用"
+
+msgid "Unknown"
+msgstr "未知"
+
+msgid "N/A"
+msgstr "不可用"
+
+msgid "WiFi station statistics unavailable"
+msgstr "WiFi 终端统计不可用"
+
+msgid "PPE Flow Offload Entries"
+msgstr "PPE 硬件卸载连接表"
+
+msgid "PPE debugfs counters unavailable"
+msgstr "PPE debugfs 计数器不可用"
+
+msgid "Index"
+msgstr "索引"
+
+msgid "State"
+msgstr "状态"
+
+msgid "Type"
+msgstr "类型"
+
+msgid "Original Flow"
+msgstr "原始流"
+
+msgid "New Flow"
+msgstr "转换后流"
+
+msgid "Ethernet"
+msgstr "以太网"
+
+msgid "No clients"
+msgstr "无客户端"
+
+msgid "Idle"
+msgstr "空闲"
+
+msgid "Poor"
+msgstr "较差"
+
+msgid "Fair"
+msgstr "一般"
+
+msgid "Good"
+msgstr "良好"
+
+msgid "%d sta"
+msgstr "%d 台终端"
+
+msgid "Band %d"
+msgstr "频段 %d"
+
+msgid "%s (%d regions)"
+msgstr "%s（%d 个区域）"
+
+msgid "%s | %s | %d cores"
+msgstr "%s | %s | %d 核心"
+

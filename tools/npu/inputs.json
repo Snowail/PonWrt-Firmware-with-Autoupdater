@@ -1,0 +1,13 @@
+{
+  "name": "luci-app-airoha-npu",
+  "upstream": "https://github.com/rchen14b/luci-app-airoha-npu",
+  "commit": "561263eb624912cd427f3f4a09f3994a76f2ec6a",
+  "upstream_version": "1.0.1-r2",
+  "version": "1.0.1-r3",
+  "arch": "noarch",
+  "source_archive": "https://codeload.github.com/rchen14b/luci-app-airoha-npu/tar.gz/561263eb624912cd427f3f4a09f3994a76f2ec6a",
+  "source_sha256": "4e127e4f8fff1ef072868c675d4b3db21cbd01ac3ed681845bacb84dbe441ef0",
+  "license": "Apache-2.0",
+  "policy": "read-only-monitor-no-devmem",
+  "translation_sha256": "5dd7a7ec9f9c6de8f8fb4b866d71466a2fa8f5e40809b3b29d4133329930529f"
+}

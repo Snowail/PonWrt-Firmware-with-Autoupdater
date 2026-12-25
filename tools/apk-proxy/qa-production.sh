@@ -73,6 +73,10 @@ def kernel_manifest(p):
 meta=json.loads((out/"version.json").read_text())
 manifest,=out.glob("*.manifest")
 cfg=json.loads((repo/"tools/apk-proxy/test-inputs.json").read_text())
+npu=json.loads((repo/"tools/npu/inputs.json").read_text())
+assert digest(root/"usr/lib/lua/luci/i18n/airoha-npu.zh-cn.lmo")==npu["translation_sha256"]
+assert (root/"usr/libexec/rpcd/luci.airoha_npu").is_file()
+assert "PASS actual ARM64 Airoha NPU read-only RPC" in (out/"arm-validation.log").read_text()
 cache=json.loads((out/"luci-resource-version.json").read_text())
 core=digest(root/"etc/openclash/core/clash_meta")
 assert core==cfg["openclash"]["core_sha256"]
@@ -83,7 +87,7 @@ files=[meta["file"],manifest.name,"capacity.json","luci-resource-version.json","
 doc=dict(schema=1,device=meta["device"],soc=meta["target"],pin=meta["commit"],source_sha=os.environ["GITHUB_SHA"],
          run_id=os.environ["GITHUB_RUN_ID"],run_attempt=os.environ["GITHUB_RUN_ATTEMPT"],
          apk_version=cfg["apk_version"],openclash_version=cfg["openclash"]["version"],mihomo_version=cfg["openclash"]["core_version"],
-         core_sha256=core,luci_generation=cache["generation"],kernel_kmods_sha256=kernel,kernel_reused=bool(previous),
+         core_sha256=core,npu_version=npu["version"],npu_commit=npu["commit"],npu_source_sha256=npu["source_sha256"],npu_translation_sha256=npu["translation_sha256"],luci_generation=cache["generation"],kernel_kmods_sha256=kernel,kernel_reused=bool(previous),
          previous_kernel_kmods_sha256=kernel if previous else None,previous_manifest=previous or None,
          files={n:digest(out/n) for n in files})
 assert doc["files"][meta["file"]]==meta["sha256"]

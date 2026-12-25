@@ -13,7 +13,8 @@ TIMESTAMP = b"-{{ pkgs_update_time }}"
 DIRS = ("www", "usr/share/ucode/luci", "usr/lib/lua/luci", "usr/share/luci",
         "usr/share/rpcd/acl.d")
 EXTRA = ("usr/bin/ponwrt-update-check", "usr/libexec/ponwrt-package-restore",
-         "etc/init.d/ponwrt-package-restore", "lib/upgrade/keep.d/ponwrt-update")
+         "etc/init.d/ponwrt-package-restore", "lib/upgrade/keep.d/ponwrt-update",
+         "usr/libexec/rpcd/luci.airoha_npu")
 REQUIRED = (HEADER, "www/luci-static/resources/view/network/interfaces.js",
             "www/luci-static/resources/view/system/flash.js",
             "www/luci-static/resources/view/package-manager.js",

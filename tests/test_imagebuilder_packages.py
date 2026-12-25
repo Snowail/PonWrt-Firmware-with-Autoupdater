@@ -14,6 +14,11 @@ class ImageBuilderPackagesTests(unittest.TestCase):
         archives = [name + "-1.apk" for name in names]
         self.assertEqual(module.resolve(set(names), metadata, archives), ["e2fsprogs"])
 
+    def test_cached_nlbwmon_and_translations_are_excluded(self):
+        names = ["luci-base","nlbwmon","luci-app-nlbwmon","luci-i18n-nlbwmon-zh-cn","luci-i18n-nlbwmon-es"]
+        metadata = "\n\n".join("Package: " + name for name in names)
+        self.assertEqual(module.resolve(set(names), metadata, [name+"-1.apk" for name in names]),["luci-base"])
+
     def test_old_base_does_not_restore_lucky_duplicates(self):
         names = ["lucky", "ddns-scripts", "ddns-scripts-cloudflare", "luci-app-wol", "etherwake", "frpc"]
         metadata = "\n\n".join("Package: " + name + "\nVersion: 1" for name in names)

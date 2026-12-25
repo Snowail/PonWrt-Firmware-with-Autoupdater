@@ -484,7 +484,7 @@ jobs:
           TITLE=$(python3 -c 'import json; print("PonWrt " + json.load(open("version.json"))["display_version"] + " (UTC+8)")')
           printf '全部机型升级固件。\n\n上游提交 [%s](https://github.com/pbs05/ponwrt/commit/%s)\n\n上游提交时间 %s\n\n构建记录 [#%s](https://github.com/%s/actions/runs/%s)\n' \
             "$PIN" "$PIN" "$UPSTREAM_TIME" "$SOURCE_RUN" "$GITHUB_REPOSITORY" "$SOURCE_RUN" > ../release-notes.md
-          printf '\n包含独立签名 Lucky APK 软件源（核心 3.5.0-r2、LuCI 3.0.0-r31、中文翻译）、LuCI unmanaged / ZeroTier 接口状态及缓存修复、两页共享明文 APK 代理、默认关闭的 OpenClash 0.48.002 与 Mihomo v1.19.36、可选额外 APK 恢复和在线 UBI 容量预检。每机型通过实际 ARM64 和签名恢复 QA；详细校验见 firmware-qa-summary.json。除已实机验证的 Nokia MD 外，其余为镜像和模拟验证。升级前检查实际存储容量，尤其动态 NAND 机型。\n' >> ../release-notes.md
+          printf '\n包含独立签名 Lucky APK 软件源（核心 3.5.0-r2、LuCI 3.0.0-r31、中文翻译）、LuCI unmanaged / ZeroTier 接口状态及缓存修复、两页共享明文 APK 代理、默认关闭的 OpenClash 0.48.002 与 Mihomo v1.19.36、可选额外 APK 恢复和在线 UBI 容量预检；移除 nlbwmon / luci-app-nlbwmon，加入固定官方源码的 Airoha NPU/SoC 只读状态监控（中文，禁止直接寄存器/PLL 写操作）。每机型通过实际 ARM64 和签名恢复 QA；详细校验见 firmware-qa-summary.json。除已实机验证的 Nokia MD 外，其余为镜像和模拟验证。升级前检查实际存储容量，尤其动态 NAND 机型。\n' >> ../release-notes.md
           if [[ -n "$RETRY_RUN" ]]; then
             printf '\n原始构建 [#%s](https://github.com/%s/actions/runs/%s)\n' "$RETRY_RUN" "$GITHUB_REPOSITORY" "$RETRY_RUN" >> ../release-notes.md
           fi

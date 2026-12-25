@@ -39,6 +39,9 @@ cp "$payload/etc/init.d/openclash" "$files/etc/init.d/openclash"
 cp "$payload/etc/uci-defaults/luci-openclash" "$files/etc/uci-defaults/luci-openclash"
 cp "$repo/tools/apk-proxy/openclash-overlay/lib/upgrade/keep.d/openclash-ponwrt" "$files/lib/upgrade/keep.d/"
 chmod 0755 "$files/etc/init.d/openclash" "$files/etc/uci-defaults/luci-openclash"
+if [[ "${PONWRT_APK_PROXY_ASSEMBLY:-0}" == 1 ]]; then
+    bash "$repo/tools/npu/package.sh" "$ib" "$files" "$stage/npu" "$stage/feed"
+fi
 # Retain the normal image's signed package index; imported packages alone get a fresh
 # ephemeral assembly key whose public half is trusted ONLY by Image Builder.
 key="$stage/private.pem"; (umask 077; openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:prime256v1 -out "$key")

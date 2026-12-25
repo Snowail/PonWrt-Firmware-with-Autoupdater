@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Build only the pure LuCI/ucode-era shell RPC application. No device target
+# compiler, kernel or modules; exact upstream archive verified before patch.
+set -euo pipefail
+ib=${1:?}; files=${2:?}; stage=${3:?}; feed=${4:?}
+repo=$(cd "$(dirname "$0")/../.." && pwd)
+cfg="$repo/tools/npu/inputs.json"
+apk="$ib/staging_dir/host/bin/apk"
+mkdir -p "$stage"
+url=$(jq -er .source_archive "$cfg")
+curl -fsSL --retry 5 --retry-all-errors "$url" -o "$stage/upstream.tar.gz"
+printf '%s  %s\n' "$(jq -er .source_sha256 "$cfg")" "$stage/upstream.tar.gz" | sha256sum -c -
+# Prefer the trusted host compiler from the verified standalone IB. If not
+# shipped, build only po2lmo from the same exact LuCI revision, not the app
+# or kernel. No third-party binary or arbitrary source execution.
+po2lmo=
+for tool in "$ib/staging_dir/host/bin/po2lmo" "$ib/staging_dir/hostpkg/bin/po2lmo"; do
+    if [[ -x "$tool" ]]; then po2lmo="$tool"; break; fi
+done
+if [[ -z "$po2lmo" ]]; then
+    luci_pin=$(jq -er .feeds.luci.commit "$repo/sources.lock.json")
+    src="$stage/po2lmo-src"; mkdir -p "$src/lib" "$src/contrib"
+    for rel in Makefile po2lmo.c lib/lmo.c lib/lmo.h lib/plural_formula.y contrib/lemon.c contrib/lempar.c; do
+        curl -fsSL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/immortalwrt/luci/$luci_pin/modules/luci-base/src/$rel" -o "$src/$rel"
+    done
+    make -C "$src" -j2 po2lmo
+    po2lmo="$src/po2lmo"
+fi
+python3 "$repo/tools/npu/prepare.py" "$stage/upstream.tar.gz" "$stage/prepared" --po2lmo "$po2lmo"
+payload="$stage/prepared/payload"
+js="$payload/www/luci-static/resources/view/airoha_npu/status.js"
+rpc="$payload/usr/libexec/rpcd/luci.airoha_npu"
+node --check "$js"
+sh -n "$rpc"
+test -s "$payload/usr/lib/lua/luci/i18n/airoha-npu.zh-cn.lmo"
+printf '%s  %s\n' "$(jq -er .translation_sha256 "$cfg")" "$payload/usr/lib/lua/luci/i18n/airoha-npu.zh-cn.lmo" | sha256sum -c -
+python3 "$repo/tests/test-airoha-npu.py" "$payload"
+node "$repo/tests/test-airoha-npu-view.js" "$js"
+jq -e '.["luci-app-airoha-npu"].read.ubus["luci.airoha_npu"]==["getStatus","getPpeEntries","getTokenInfo"] and (.["luci-app-airoha-npu"]|has("write")|not)' "$payload/usr/share/rpcd/acl.d/luci-app-airoha-npu.json"
+# Copies are identical to the installed package; staging UI resources also
+# makes LuCI cache version hash cover the exact NPU frontend and RPC files.
+cp -a "$payload/." "$files/"
+name=$(jq -er .name "$cfg");version=$(jq -er .version "$cfg")
+"$apk" mkpkg -I "name:$name" -I "version:$version" -I arch:noarch -I "depends:luci-base" \
+    -I "description:Read-only Airoha NPU, PPE and SoC status (PonWrt derivative)" \
+    -I "license:Apache-2.0" -I "origin:$name" -I "url:$(jq -er .upstream "$cfg")" \
+    -F "$payload" -o "$feed/$name-$version.apk"
+"$apk" adbdump --format json "$feed/$name-$version.apk" | jq -e --arg n "$name" --arg v "$version" '.info.name==$n and .info.version==$v and .info.arch=="noarch" and .info.depends==["luci-base"]'

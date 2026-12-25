@@ -16,11 +16,13 @@ def module(name,path):
 def verify(repo, artifacts, expected, runs, output):
     repo,artifacts=Path(repo),Path(artifacts)
     cfg=json.loads((repo/"tools/apk-proxy/test-inputs.json").read_text())
+    npu=json.loads((repo/"tools/npu/inputs.json").read_text())
     policy=json.loads((repo/"tools/apk-proxy/capacity-policy.json").read_text())
     luci=json.loads((repo/"sources.lock.json").read_text())["feeds"]["luci"]["commit"]
     cachelib=module("cache",repo/"tools/luci-cache-version.py")
     caplib=module("capacity",repo/"tools/apk-proxy/capacity-check.py")
     locks={"sources.lock.json":digest(repo/"sources.lock.json"),"lucky-feed.json":digest(repo/"lucky-feed.json"),"proxy-inputs.json":digest(repo/"tools/apk-proxy/test-inputs.json")}
+    locks.update({f"npu-{f}":digest(repo/"tools/npu"/f) for f in ("inputs.json","prepare.py","read-only.patch","zh_Hans.po","package.sh")})
     expected_pairs={(x["soc"],x["device"]) for x in expected["include"]}
     assert len(expected_pairs)==len(expected["include"])
     records={}
@@ -41,6 +43,9 @@ def verify(repo, artifacts, expected, runs, output):
         manifest,=folder.glob("*.manifest")
         packages=dict(line.split(" - ",1) for line in manifest.read_text().splitlines() if line.strip())
         assert packages["apk-openssl"]==cfg["apk_version"] and packages["luci-app-openclash"]==cfg["openclash"]["version"]
+        assert packages["luci-app-airoha-npu"]==npu["version"]==qa["npu_version"]
+        assert qa["npu_commit"]==npu["commit"] and qa["npu_source_sha256"]==npu["source_sha256"] and qa["npu_translation_sha256"]==npu["translation_sha256"]
+        assert not any(x=="nlbwmon" or x=="luci-app-nlbwmon" or x.startswith("luci-i18n-nlbwmon-") for x in packages)
         assert {"bash","ruby","ruby-yaml","unzip","dnsmasq-full","kmod-tun","luci-app-ponwrt-update"}<=packages.keys()
         k_lines=sorted(l for l in manifest.read_text().splitlines() if l.startswith("kernel ") or l.startswith("kmod-"))
         k_hash=hashlib.sha256(("\n".join(k_lines)+"\n").encode()).hexdigest()
@@ -57,11 +62,14 @@ def verify(repo, artifacts, expected, runs, output):
         assert cachelib.generation(luci,cache["files"],locks)==cache["generation"]
         for rel in cachelib.REQUIRED:
             assert rel in cache["files"],rel
+        for rel in ("www/luci-static/resources/view/airoha_npu/status.js","usr/libexec/rpcd/luci.airoha_npu","usr/share/luci/menu.d/luci-app-airoha-npu.json","usr/share/rpcd/acl.d/luci-app-airoha-npu.json","usr/lib/lua/luci/i18n/airoha-npu.zh-cn.lmo"):
+            assert rel in cache["files"],rel
+        assert cache["files"]["usr/lib/lua/luci/i18n/airoha-npu.zh-cn.lmo"]==npu["translation_sha256"]
         for rel in ("usr/bin/ponwrt-update-check","usr/libexec/ponwrt-package-restore","etc/init.d/ponwrt-package-restore","lib/upgrade/keep.d/ponwrt-update","usr/share/rpcd/acl.d/luci-app-ponwrt-update.json"):
             assert cache["files"][rel]==digest(repo/"overlay"/rel),rel
         arm=(folder/"arm-validation.log").read_text()
         restore=(folder/"restore-validation.log").read_text()
-        for line in ("PASS real ARM64 APK HTTPS CONNECT, HTTP GET","PASS real ARM64 APK direct fallback","PASS real ARM64 APK: proxy HTTPS CONNECT","PASS actual ARM64 Mihomo v1.19.36, OpenClash first boot and disabled service guard"):
+        for line in ("PASS real ARM64 APK HTTPS CONNECT, HTTP GET","PASS real ARM64 APK direct fallback","PASS real ARM64 APK: proxy HTTPS CONNECT","PASS actual ARM64 Mihomo v1.19.36, OpenClash first boot and disabled service guard","PASS actual ARM64 Airoha NPU read-only RPC"):
             assert line in arm,line
         for line in ("PASS actual online updater opt-in/unchecked/failed verification","PASS first boot bounded proxy+direct failure","PASS actual signed per-package restore","PASS explicit retry, queue completed without reinstall"):
             assert line in restore,line
@@ -76,7 +84,7 @@ def verify(repo, artifacts, expected, runs, output):
             assert sums[name]==digest(folder/name),name
         records[device]={"device":device,"soc":soc,"file":info["file"],"sha256":info["sha256"],"bytes":image.stat().st_size,
                          "capacity":cap,"kernel_kmods_sha256":k_hash,"kernel_reused":qa["kernel_reused"],"luci_generation":cache["generation"],
-                         "apk_version":qa["apk_version"],"openclash_version":qa["openclash_version"],"mihomo_version":qa["mihomo_version"],
+                         "apk_version":qa["apk_version"],"openclash_version":qa["openclash_version"],"mihomo_version":qa["mihomo_version"],"npu_version":qa["npu_version"],"npu_commit":qa["npu_commit"],
                          "source_run":run_id,"attempt":attempt,"source_sha":qa["source_sha"]}
     assert {(v["soc"],v["device"]) for v in records.values()}==expected_pairs,(len(records),len(expected_pairs))
     Path(output).write_text(json.dumps({"schema":1,"device_count":len(records),"devices":records},indent=2,sort_keys=True)+"\n")
