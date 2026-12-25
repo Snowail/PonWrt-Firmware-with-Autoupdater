@@ -5,10 +5,24 @@ import shutil
 import subprocess
 import sys
 
-apk, oldindex, incoming, output, oc = sys.argv[1:]
+apk, base_dir, incoming, output, oc = sys.argv[1:]
 def dump(path):
     return json.loads(subprocess.check_output([apk, "adbdump", "--format", "json", str(path)]))
-old = {x["name"]: x["version"] for x in dump(oldindex)["packages"]}
+# The checksum-verified standalone IB archive contains APKs, not a prebuilt
+# index. Its package_reload target creates packages.adb on the first make image.
+# Read archive identities directly; never trust a guessed filename/prefix or
+# a mutable remote index. Signature enforcement during image installation is
+# unchanged.
+old = {}
+for path in sorted(Path(base_dir).glob("*.apk")):
+    info = dump(path)["info"]
+    name, version = info["name"], info["version"]
+    assert path.name == f"{name}-{version}.apk", path.name
+    assert name not in old or old[name] == version, f"Ambiguous base package {name}"
+    old[name] = version
+assert old.get("apk-openssl") == "3.0.5-r5"
+assert "base-files" in old and "kernel" in old and "libc" in old
+print(f"Read {len(old)} verified base package identities before local index generation")
 seen = {}
 for path in sorted(Path(incoming).glob("*.apk")):
     info = dump(path)["info"]
@@ -17,8 +31,10 @@ for path in sorted(Path(incoming).glob("*.apk")):
     assert arch in ("aarch64_cortex-a53","noarch")
     # No kernel or base packages are imported from the package-only build.
     if name.startswith("kmod-") or name in ("kernel","base-files","libc"):
+        assert name in old and old[name] == version, f"Base ABI mismatch for {name}: {old.get(name)} vs {version}"
         continue
     if name in old and name != "apk-openssl":
+        assert old[name] == version, f"Base ABI mismatch for {name}: {old[name]} vs {version}"
         continue
     if name == "apk-openssl":
         assert version == "3.0.5-r6" and old.get(name) == "3.0.5-r5"

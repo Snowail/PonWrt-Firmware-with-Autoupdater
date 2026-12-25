@@ -10,7 +10,7 @@ mkdir -p "$stage/feed" "$stage/keys" "$stage/oc"
 url=$(jq -er .openclash.apk "$cfg")
 curl -fsSL --retry 5 --retry-all-errors "$url" -o "$stage/oc/luci-app-openclash-0.48.002.apk"
 printf '%s  %s\n' "$(jq -er .openclash.sha256 "$cfg")" "$stage/oc/luci-app-openclash-0.48.002.apk" | sha256sum -c -
-python3 "$repo/tools/apk-proxy/select-packages.py" "$apk" "$ib/packages/packages.adb" "$incoming" "$stage/feed" "$stage/oc/luci-app-openclash-0.48.002.apk"
+python3 "$repo/tools/apk-proxy/select-packages.py" "$apk" "$ib/packages" "$incoming" "$stage/feed" "$stage/oc/luci-app-openclash-0.48.002.apk"
 # Verify pinned official archive and its exact extracted executable. No profile,
 # subscriptions or external private data in the test image.
 curl -fsSL --retry 5 --retry-all-errors "$(jq -er .openclash.core "$cfg")" -o "$stage/oc/core.gz"
