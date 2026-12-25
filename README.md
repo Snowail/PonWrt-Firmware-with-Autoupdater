@@ -46,6 +46,7 @@
 - **Lucky 独立 APK 软件源**：新固件（AN7581 / AN7583）内置签名软件源及公钥，支持通过 LuCI「系统 → 软件包」或 `apk update`、`apk upgrade lucky luci-app-lucky luci-i18n-lucky-zh-cn` 单独升级，无需重新刷机，保留现有配置。默认关闭 Lucky。[软件源](https://raw.githubusercontent.com/Snowail/PonWrt-Firmware-with-Autoupdater/lucky-apk-v1/aarch64_cortex-a53/packages.adb) · [版本与 ABI 配置](lucky-feed.json) · [维护者签名初始化](tools/lucky/bootstrap.ps1)。不要执行全量 `apk upgrade` 或关闭验签。
 - **LuCI 接口状态修复**：无协议（`none`）接口在 netifd 未返回 IPv4/IPv6 地址时，显示底层设备的实际地址（例如 ZeroTier），过滤 IPv6 链路本地地址（`fe80::/10`）；不影响其他协议、已存在的接口地址与网络配置。
 
+- **LuCI 缓存修复**：Image Builder 重用同一 APK 数据库时间时，按锁定 LuCI 源码及最终页面、共享脚本、模板和权限配置内容生成确定性的 `pon-<16位哈希>-<APK更新时间>` 资源版本。修改后的接口状态、备份与更新、软件包等页面不再因同一 APK 时间戳加载旧 JS；保留浏览器正常缓存，内容不变则继续复用。
 - **统一 APK 代理（本次 Nokia MD 测试固件）**：系统 → 软件包，在「配置 apk」后选择「设置代理」，与系统 → 备份与更新共用 `/etc/ponwrt-update.proxy`。配置后，LuCI 和 SSH 的所有 HTTP(S) APK 请求优先走该代理；留空沿用原网络后端，代理下载失败时尝试直连。HTTPS 证书与 APK 签名均保持校验。该下载层使用经过定制的 apk-openssl 3.0.5-r6，后续升级系统 apk 包可能覆盖此定制。
 - **OpenClash（本次 Nokia MD 测试固件）**：服务 → OpenClash，内置[官方 OpenClash 0.48.002](https://github.com/vernesong/OpenClash/releases/tag/v0.48.002)及[官方稳定 Mihomo v1.19.36 ARM64](https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.36)核心（`/etc/openclash/core/clash_meta`）。默认不启用、不预置代理订阅，未启用时不启动核心或改动 DNS、防火墙、路由；保留用户已有配置。没有新增未经核验的 OpenClash 运行时软件源。本次仅生成 Actions 测试固件，不发布 Release。
 

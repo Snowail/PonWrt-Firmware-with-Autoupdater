@@ -78,6 +78,16 @@ if [[ "${PONWRT_APK_PROXY_TEST_ASSEMBLY:-0}" == 1 ]]; then
     PACKAGES="$(printf '%s\n' $PACKAGES | awk '$0!="apk-openssl"' | xargs)"
     PACKAGES+=" apk-openssl=3.0.5-r6 luci-app-openclash=0.48.002 bash ruby ruby-yaml unzip"
 fi
+# Apply the user-provided cache-busting fix only AFTER all overlay patches and
+# test-only packages are staged. LuCI derives every module's ?v= from luci.js.
+cache_manifest="$WORK_DIR/luci-resource-version.json"
+cache_args=(--pin "$luci_pin" --lock "sources.lock.json=$REPO_DIR/sources.lock.json" --lock "lucky-feed.json=$REPO_DIR/lucky-feed.json")
+if [[ "${PONWRT_APK_PROXY_TEST_ASSEMBLY:-0}" == 1 ]]; then
+    cache_args+=(--lock "proxy-test-inputs.json=$REPO_DIR/tools/apk-proxy/test-inputs.json")
+fi
+python3 "$REPO_DIR/tools/luci-cache-version.py" generate "$WORK_DIR/source/files" "$cache_manifest" "${cache_args[@]}"
+curl -fsSL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/immortalwrt/luci/$luci_pin/modules/luci-base/htdocs/luci-static/resources/luci.js" -o "$WORK_DIR/luci-loader.js"
+node "$REPO_DIR/tests/test-luci-cache-loader.js" "$WORK_DIR/luci-loader.js" "$header" "$cache_manifest"
 make -C "$WORK_DIR/ib" image PROFILE="$PONWRT_DEVICE" PACKAGES="$PACKAGES" \
     FILES="$WORK_DIR/source/files" BIN_DIR="$WORK_DIR/source/bin/targets/airoha/$PONWRT_SOC" \
     CONFIG_TARGET_ROOTFS_INITRAMFS= ROOTFS_FILESYSTEM=squashfs ADD_LOCAL_KEY=1 \
@@ -92,6 +102,8 @@ cmp "$iface_page" "$rootfs/$iface_rel"
 cmp "$pkg_page" "$rootfs/$pkg_rel"
 cmp "$page" "$rootfs/www/luci-static/resources/view/system/flash.js"
 node "$REPO_DIR/tests/test-luci-unmanaged-addresses.js" "$rootfs/$iface_rel"
+python3 "$REPO_DIR/tools/luci-cache-version.py" verify "$rootfs" "$cache_manifest" "${cache_args[@]}"
+node "$REPO_DIR/tests/test-luci-cache-loader.js" "$WORK_DIR/luci-loader.js" "$rootfs/usr/share/ucode/luci/template/header.ut" "$cache_manifest"
 python3 "$REPO_DIR/tools/collect-artifacts.py" imagebuilder "$WORK_DIR/source" "$OUT_DIR" "$PONWRT_SOC" "$PONWRT_DEVICE"
 manifest=("$OUT_DIR"/*.manifest)
 while IFS= read -r pkg || [[ -n "$pkg" ]]; do
@@ -124,7 +136,8 @@ if [[ "${PONWRT_APK_PROXY_TEST_ASSEMBLY:-0}" == 1 ]]; then
 fi
 
 # Assembly attestation also required when publishing prior artifacts.
+cp "$cache_manifest" "$OUT_DIR/luci-resource-version.json"
 cp "$rootfs/etc/apk/keys/ponwrt-lucky-v1.pem" "$OUT_DIR/lucky-public.pem"
 cp "$REPO_DIR/lucky-feed.json" "$OUT_DIR/lucky-feed.json"
 cp "$REPO_DIR/tools/luci-unmanaged-addresses.patch" "$OUT_DIR/luci-unmanaged-addresses.patch"
-(cd "$OUT_DIR"; sha256sum lucky-feed.json lucky-public.pem luci-unmanaged-addresses.patch >> sha256sums)
+(cd "$OUT_DIR"; sha256sum lucky-feed.json lucky-public.pem luci-unmanaged-addresses.patch luci-resource-version.json >> sha256sums)

@@ -2,7 +2,7 @@ name: Nokia APK proxy and disabled OpenClash TEST only
 on:
   push:
     branches: [apk-proxy-openclash-test]
-    paths: [tools/apk-proxy/**, build-ponwrt.sh, .github/workflows/apk-proxy-test.yml]
+    paths: [tools/apk-proxy/**, build-ponwrt.sh, tools/assemble-image.sh, tools/luci-cache-version.py, tests/test_luci_cache_version.py, tests/test-luci-cache-loader.js, .github/workflows/apk-proxy-test.yml]
 permissions:
   contents: read
   actions: read
@@ -90,8 +90,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
-      - name: Actual native CONNECT helper regression
-        run: python3 tools/apk-proxy/test-backend.py
+      - name: Deterministic LuCI versions and actual native CONNECT helper regressions
+        run: |
+          python3 -m unittest discover -s tests -p 'test_luci_cache_version.py'
+          python3 tools/apk-proxy/test-backend.py
       - uses: actions/download-artifact@v4
         with:
           name: proxy-userspace
@@ -146,7 +148,7 @@ jobs:
       - name: Prepare downloadable test-only image
         run: |
           mkdir test-artifact
-          cp "$HOME/out/"*.itb "$HOME/out/"*.manifest "$HOME/out/test-version.json" test-artifact/
+          cp "$HOME/out/"*.itb "$HOME/out/"*.manifest "$HOME/out/test-version.json" "$HOME/out/luci-resource-version.json" test-artifact/
           cp arm-validation.log test-artifact/
           (cd test-artifact; sha256sum -- * > sha256sums)
           echo "Nokia XG-040G-MD UBI TEST image only; no Release and no main/version.json publication." >> "$GITHUB_STEP_SUMMARY"
