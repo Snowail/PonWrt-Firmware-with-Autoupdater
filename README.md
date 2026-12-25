@@ -43,6 +43,7 @@
 ### 独立软件源与 LuCI 修复
 
 - **Lucky 独立 APK 软件源**：新固件（AN7581 / AN7583）内置签名软件源及公钥，支持通过 LuCI「系统 → 软件包」或 `apk update`、`apk upgrade lucky luci-app-lucky luci-i18n-lucky-zh-cn` 单独升级，无需重新刷机，保留现有配置。默认关闭 Lucky。[软件源](https://raw.githubusercontent.com/Snowail/PonWrt-Firmware-with-Autoupdater/lucky-apk-v1/aarch64_cortex-a53/packages.adb) · [版本与 ABI 配置](lucky-feed.json) · [维护者签名初始化](tools/lucky/bootstrap.ps1)。不要执行全量 `apk upgrade` 或关闭验签。
+- **Lucky 每日独立更新**：Actions 每天北京时间 08:00（UTC 00:00）检查官方稳定版和 LuCI 配方发布号。仅版本确实前进且官方 ARM64 SHA-256、固定 ABI 与配方提交全部校验通过时编译；沿用既有公钥与独立签名源，签名及实际下载测试通过后原子更新索引和版本锁，不触发固件 Release。无变化不编译，预发布、配方不匹配、网络或编译失败不切换旧索引；可在 Actions 手动运行同一检查。
 - **LuCI 接口状态修复**：无协议（`none`）接口在 netifd 未返回 IPv4/IPv6 地址时，显示底层设备的实际地址（例如 ZeroTier），过滤 IPv6 链路本地地址（`fe80::/10`）；不影响其他协议、已存在的接口地址与网络配置。
 
 > 科学上网因性能不佳暂时未加入
