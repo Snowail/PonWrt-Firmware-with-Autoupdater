@@ -16,7 +16,7 @@ def prepare(text, soc, device, extras):
         name = key.removeprefix("CONFIG_PACKAGE_")
         if any(fnmatch.fnmatchcase(name, pattern) for pattern in excluded):
             overrides[key] = "n"
-    overrides.update({"CONFIG_CCACHE": "y", "CONFIG_DEVEL": "y"})
+    overrides.update({"CONFIG_FEED_lucky": "n", "CONFIG_CCACHE": "y", "CONFIG_DEVEL": "y"})
     if device == "all":
         overrides.update({"CONFIG_IB": "y", "CONFIG_IB_STANDALONE": "y"})
     else:

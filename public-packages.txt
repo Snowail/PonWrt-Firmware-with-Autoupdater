@@ -2,6 +2,7 @@ adguardhome
 luci-app-adguardhome
 lucky
 luci-app-lucky
+luci-i18n-lucky-zh-cn
 luci-app-upnp
 miniupnpd-nftables
 luci-proto-wireguard

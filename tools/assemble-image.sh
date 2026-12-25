@@ -21,6 +21,7 @@ cp -a "$BASE_DIR/files" "$WORK_DIR/source/files"
 chmod +x "$WORK_DIR/source/files/etc/uci-defaults/"*
 # Runtime files are assembled fresh so UI/backend changes can reuse the kernel base.
 cp -a "$REPO_DIR/overlay/." "$WORK_DIR/source/files/"
+bash "$REPO_DIR/tools/lucky/install.sh" install "$WORK_DIR/source/files"
 cp "$REPO_DIR/tools/99-ponwrt-service-defaults" "$WORK_DIR/source/files/etc/uci-defaults/"
 chmod +x "$WORK_DIR/source/files/etc/uci-defaults/"* "$WORK_DIR/source/files/usr/bin/ponwrt-update-check"
 luci_pin="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["feeds"]["luci"]["commit"])' "$REPO_DIR/sources.lock.json")"
@@ -54,12 +55,24 @@ make -C "$WORK_DIR/ib" image PROFILE="$PONWRT_DEVICE" PACKAGES="$PACKAGES" \
 mapfile -t keep_rules < <(find "$WORK_DIR/ib/build_dir" -path '*/root-*/lib/upgrade/keep.d/ponwrt-update' -type f)
 [[ ${#keep_rules[@]} == 1 ]] || { echo 'Missing or ambiguous updater backup rules in rootfs'; exit 1; }
 cmp "$REPO_DIR/overlay/lib/upgrade/keep.d/ponwrt-update" "${keep_rules[0]}"
+rootfs="${keep_rules[0]%/lib/upgrade/keep.d/ponwrt-update}"
+bash "$REPO_DIR/tools/lucky/install.sh" check "$rootfs"
 python3 "$REPO_DIR/tools/collect-artifacts.py" imagebuilder "$WORK_DIR/source" "$OUT_DIR" "$PONWRT_SOC" "$PONWRT_DEVICE"
 manifest=("$OUT_DIR"/*.manifest)
 while IFS= read -r pkg || [[ -n "$pkg" ]]; do
     grep -q "^$pkg " "${manifest[0]}" || { echo "Missing package: $pkg"; exit 1; }
 done < "$REPO_DIR/public-packages.txt"
+for spec in "lucky $(jq -r '.core+"-r"+(.package_release|tostring)' "$REPO_DIR/lucky-feed.json")"             "luci-app-lucky $(jq -r .luci "$REPO_DIR/lucky-feed.json")"; do
+    read -r name version <<< "$spec"
+    grep -Fxq "$name - $version" "${manifest[0]}"
+done
+case "$PONWRT_DEVICE" in *hg5380a*|*hg5580a*) grep -q '^kmod-airoha-paged-bosa ' "${manifest[0]}";; esac
 if [[ "$PONWRT_DEVICE" == nokia_xg-040g-md-ubi ]]; then
     image_bytes=$(stat -c %s "$OUT_DIR"/*-squashfs-sysupgrade.itb)
     (( image_bytes <= 192 * 1024 * 1024 ))
 fi
+
+# Assembly attestation also required when publishing prior artifacts.
+cp "$rootfs/etc/apk/keys/ponwrt-lucky-v1.pem" "$OUT_DIR/lucky-public.pem"
+cp "$REPO_DIR/lucky-feed.json" "$OUT_DIR/lucky-feed.json"
+(cd "$OUT_DIR"; sha256sum lucky-feed.json lucky-public.pem >> sha256sums)

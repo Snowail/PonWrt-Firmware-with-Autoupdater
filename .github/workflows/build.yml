@@ -134,7 +134,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/base
-          key: ib-v2-${{ runner.os }}-${{ runner.arch }}-${{ matrix.soc }}-${{ inputs.pin_commit }}-${{ hashFiles('sources.lock.json', 'build-ponwrt.sh', 'public-packages.txt', 'excluded-packages.txt', 'package/**', 'tools/prepare-config.py', 'tools/source-lock.py', 'tools/99-ponwrt-service-defaults', 'tools/build-lib.sh', 'tools/export-imagebuilder.py') }}
+          key: ib-v2-${{ runner.os }}-${{ runner.arch }}-${{ matrix.soc }}-${{ inputs.pin_commit }}-${{ hashFiles('sources.lock.json', 'lucky-feed.json', 'tools/lucky/source.py', 'build-ponwrt.sh', 'public-packages.txt', 'excluded-packages.txt', 'package/**', 'tools/prepare-config.py', 'tools/source-lock.py', 'tools/99-ponwrt-service-defaults', 'tools/build-lib.sh', 'tools/export-imagebuilder.py') }}
 
       - name: 导入指定运行的 Image Builder
         if: steps.bundle.outputs.cache-hit != 'true' && inputs.base_run != ''
@@ -206,7 +206,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/ponwrt-ccache
-          key: cc-v3-${{ runner.os }}-${{ matrix.soc }}-${{ inputs.pin_commit }}-${{ hashFiles('sources.lock.json', 'build-ponwrt.sh', 'tools/**', 'package/**', 'overlay/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: cc-v3-${{ runner.os }}-${{ matrix.soc }}-${{ inputs.pin_commit }}-${{ hashFiles('sources.lock.json', 'lucky-feed.json', 'tools/lucky/source.py', 'build-ponwrt.sh', 'tools/**', 'package/**', 'overlay/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             cc-v3-${{ runner.os }}-${{ matrix.soc }}-${{ inputs.pin_commit }}-
             cc-v3-${{ runner.os }}-${{ matrix.soc }}-
@@ -320,6 +320,7 @@ jobs:
       contents: write
     env:
       PONWRT_SOC: ${{ matrix.soc }}
+      LUCKY_APK_PUBLIC_KEY: ${{ vars.LUCKY_APK_PUBLIC_KEY }}
       PONWRT_DEVICE: ${{ matrix.device }}
       UPSTREAM_TIME: ${{ needs.plan.outputs.upstream_time }}
       PONWRT_PIN: ${{ inputs.pin_commit }}
@@ -363,6 +364,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
+      - name: Gate firmware release on the actual public signed feed
+        env:
+          PUB: ${{ vars.LUCKY_APK_PUBLIC_KEY }}
+        run: |
+          printf '%s\n' "${PUB:?Missing firmware trust anchor}" | openssl pkey -pubin -pubout > "$RUNNER_TEMP/lucky.pub"
+          bash tools/lucky/host-apk.sh
+          export APK=$(sed -n 's/^APK=//p' "$GITHUB_ENV" | tail -1)
+          bash tools/lucky/verify-http.sh "$(jq -r .base_url lucky-feed.json)/packages.adb" "$RUNNER_TEMP/lucky.pub" lucky-feed.json
       - name: 下载补跑前的机型产物
         if: inputs.retry_run != ''
         uses: actions/download-artifact@v4
@@ -398,6 +407,12 @@ jobs:
               test -f published/ponwrt-"$device-$soc-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"/version.json
             done < <(jq -r '.include[] | [.device,.soc] | @tsv' <<< "$RETRY_MATRIX")
           fi
+          # Do not republish artifacts from before the key was embedded, including retry_run.
+          for metadata in published/*/version.json; do
+            dir=${metadata%/*}
+            cmp "$RUNNER_TEMP/lucky.pub" "$dir/lucky-public.pem"
+            cmp lucky-feed.json "$dir/lucky-feed.json"
+          done
           python3 tools/prepare-release.py published release "$UPSTREAM_TIME" "${args[@]}"
           python3 -c 'import json,os; c=json.load(open("release/version.json")); e=json.loads(os.environ["EXPECTED_MATRIX"])["include"]; assert c["commit"] == os.environ["PIN"]; assert {(d["soc"],d["device"]) for d in e} == {(d["target"],d["device"]) for d in c["devices"].values()}'
           SOURCE_SHA=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" --jq .head_sha)

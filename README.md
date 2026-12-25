@@ -177,3 +177,13 @@ GitHub 代理和固件检查频率会在保留配置升级时保留。旧固件�
 - 上游：ImmortalWrt / OpenWrt（各自许可证）
 
 本仓库的 workflow 与构建脚本以 MIT 许可提供；固件本身遵循各上游组件的许可证。
+
+## Lucky 独立 APK 软件源（AN7581 / AN7583）
+
+打包源码使用锁定的 [Lucky 上游 LuCI 打包项目](https://github.com/gdy666/luci-app-lucky)，不是直接把上游 Release 当成 APK 仓库。核心使用上游发布的 ARM64 可执行文件（固定 SHA-256），不声称从 Go 源码重编。版本、运行时 URL 与 ABI 基准见 `lucky-feed.json`；`sources.lock.json` 记录打包仓库提交。首版核心 3.5.0 的下游包修订为 **r2**，以免与旧固件内容不同的 r1 共用版本号；LuCI 为 **3.0.0-r31**。默认保持 Lucky 关闭。只更新新包，不清空用户现有配置。
+
+- 新固件分开安装 `/etc/apk/repositories.d/ponwrt-lucky.list` 和 `/etc/apk/keys/ponwrt-lucky-v1.pem`；不再输出 ImmortalWrt 上不存在的 Lucky 源。核验新固件后可运行 `apk update`、`apk list --upgradable`，按需 `apk upgrade lucky luci-app-lucky luci-i18n-lucky-zh-cn`。不要用整机无参数 `apk upgrade`，也不要关闭验签。旧固件不应只改 URL；需先从可信途径核验并安装匹配公钥。
+- 固定地址为 `https://raw.githubusercontent.com/Snowail/PonWrt-Firmware-with-Autoupdater/lucky-apk-v1/aarch64_cortex-a53/packages.adb`。只有首次签名发布通过后才可用。专用分支保留历史二进制，不占用固件 Releases；单次非强制 Git push 同时切换三个包和索引。不覆盖相同版本但内容不同的包。
+- 维护者**一次性**在可信电脑打开 PowerShell，先确认 `gh auth status` 登录的是有此仓库权限的账号，并安装 OpenSSL，再运行本仓库 `tools/lucky/bootstrap.ps1`。本脚本在非 Git 私有目录创建 P-256 密钥，将私钥经标准输入写入仅此仓库的 `LUCKY_APK_SIGNING_KEY` Secret，公钥写入 `LUCKY_APK_PUBLIC_KEY` 变量；已存在任何一项时拒绝覆盖。私钥不能贴到聊天、Actions 日志、仓库、构建 Artifact 或固件。**请加密离线备份该目录**；轮换必须先向设备发放新公钥。
+- 初次部署：先在 `lucky-feed-integration` 独立构建真实 APK（无生产密钥，不影响 main）；密钥配置好后将通过检查的变更合入 main。Lucky 工作流从同一锁编译、独立签名，回环和公网分别用固件公钥执行真实 `apk update` 与三包按名下载验签。第一次成功自动触发两 SoC 全部机型构建；若首次公开验证因 CDN 延迟失败，手动重跑 Lucky workflow 并选 `release_firmware=true`。完整固件发布门禁再次访问公网源并核验每个机型的公钥证明、已装包版本和 SHA256，保留旧 Release。
+- 后续只发包：更新锁定提交、版本/制品哈希后运行 `Lucky signed APK feed`（`release_firmware=false`）。两种 SoC 必须继续共用该架构与 ABI；不兼容的 ABI 需开新源，不向旧设备推送。公开 feed 中只允许这三个包；任何其他依赖仍由正常系统源提供。

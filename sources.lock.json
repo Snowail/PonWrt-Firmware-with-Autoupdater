@@ -4,7 +4,7 @@
   "feeds": {
     "lucky": {
       "url": "https://github.com/gdy666/luci-app-lucky.git",
-      "commit": "91b506627c1d81fa323816e3aeafcbde493d03a9"
+      "commit": "6a45642e369c70d8eb4ecb7aba092e2787d42dfb"
     },
     "packages": {
       "url": "https://github.com/immortalwrt/packages.git",

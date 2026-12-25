@@ -1,0 +1,123 @@
+name: Lucky signed APK feed
+on:
+  push:
+    branches: [main, lucky-feed-integration]
+    paths: [lucky-feed.json, tools/lucky/source.py, .github/workflows/lucky-feed.yml]
+  workflow_dispatch:
+    inputs:
+      release_firmware:
+        description: '签名源实测通过后，为固定 ABI 创建全机型固件 Release'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: lucky-apk-v1
+  cancel-in-progress: false
+jobs:
+  compile:
+    if: github.repository == 'Snowail/PonWrt-Firmware-with-Autoupdater'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Build the pinned target packages without production secrets
+        env:
+          PONWRT_SOC: an7581
+          PONWRT_DEVICE: all
+          PONWRT_LUCKY_ONLY: '1'
+          PONWRT_JOBS: '4'
+        run: |
+          export PONWRT_PIN=$(jq -er .abi_pin lucky-feed.json)
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          bash build-ponwrt.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lucky-packages
+          path: ~/out/apks/*.apk
+          if-no-files-found: error
+          retention-days: 14
+  publish:
+    if: github.ref == 'refs/heads/main' && vars.LUCKY_APK_PUBLIC_KEY != ''
+    outputs:
+      bootstrap: ${{ steps.worktree.outputs.bootstrap }}
+    needs: compile
+    runs-on: ubuntu-24.04
+    permissions: {contents: write}
+    env:
+      PUB: ${{ vars.LUCKY_APK_PUBLIC_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@v4
+        with: {name: lucky-packages, path: incoming}
+      - name: Install independent trusted APK host tool
+        run: bash tools/lucky/host-apk.sh
+      - name: Regression with disposable keys only
+        run: bash tests/test-lucky-feed.sh
+      - name: Prepare feed-only worktree
+        id: worktree
+        run: |
+          set -eu
+          : "${PUB:?Set the public variable and its matching signing secret first}"
+          printf '%s\n' "$PUB" | openssl pkey -pubin -pubout > "$RUNNER_TEMP/lucky.pub"
+          git init -q -b lucky-apk-v1 feed
+          git -C feed remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          if git -C feed ls-remote --exit-code --heads origin refs/heads/lucky-apk-v1; then
+            git -C feed fetch -q --depth=1 origin refs/heads/lucky-apk-v1
+            git -C feed checkout -q -B lucky-apk-v1 FETCH_HEAD
+          else
+            test "$?" -eq 2
+            echo "bootstrap=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Sign allowlisted APKs and index
+        env:
+          KEY_PEM: ${{ secrets.LUCKY_APK_SIGNING_KEY }}
+        run: |
+          set +x
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/lucky-key.XXXXXX")
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "${KEY_PEM:?Missing signing secret}" > "$key"
+          unset KEY_PEM
+          bash tools/lucky/publish.sh "$PWD/feed" "$PWD/incoming" "$PWD/lucky-feed.json" "$key" "$RUNNER_TEMP/lucky.pub"
+      - name: Verify before switching index, then atomically publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          arch=$(jq -er .arch lucky-feed.json)
+          python3 -m http.server 16428 --bind 127.0.0.1 --directory feed > "$RUNNER_TEMP/http.log" 2>&1 &
+          pid=$!; trap 'kill "$pid" || true' EXIT
+          curl --retry 5 --retry-connrefused -fsS "http://127.0.0.1:16428/$arch/packages.adb" -o /dev/null
+          bash tools/lucky/verify-http.sh "http://127.0.0.1:16428/$arch/packages.adb" "$RUNNER_TEMP/lucky.pub" lucky-feed.json
+          gh auth setup-git
+          git -C feed config user.name 'github-actions[bot]'
+          git -C feed config user.email 'github-actions[bot]@users.noreply.github.com'
+          git -C feed add -- "$arch"
+          if ! git -C feed diff --cached --quiet; then
+            git -C feed commit -qm "Publish verified Lucky APKs for $GITHUB_SHA"
+            git -C feed push origin HEAD:refs/heads/lucky-apk-v1
+          fi
+      - name: Verify actual public HTTPS update and each relative APK URL
+        run: |
+          url="$(jq -r .base_url lucky-feed.json)/packages.adb"
+          for delay in 0 10 30 60 120 120; do
+            sleep "$delay"
+            bash tools/lucky/verify-http.sh "$url" "$RUNNER_TEMP/lucky.pub" lucky-feed.json && exit 0
+          done
+          exit 1
+  firmware:
+    needs: publish
+    if: inputs.release_firmware || needs.publish.outputs.bootstrap == 'true'
+    runs-on: ubuntu-24.04
+    permissions: {contents: read, actions: write}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Dispatch complete firmware build, retaining existing Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run build.yml --ref main -f pin_commit="$(jq -er .abi_pin lucky-feed.json)" -f jobs=4 -f make_release=true -f cleanup_old_releases=false

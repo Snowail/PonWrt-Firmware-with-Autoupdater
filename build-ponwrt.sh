@@ -165,9 +165,7 @@ git -C package/luci-theme-aurora remote add origin "$AURORA_FEED"
 git -C package/luci-theme-aurora fetch --depth=1 origin "$AURORA_PIN"
 git -C package/luci-theme-aurora checkout --detach FETCH_HEAD
 python3 "$REPO_DIR/tools/source-lock.py" verify "$REPO_DIR/sources.lock.json" "$SRC_DIR" > "$DIAG_DIR/sources-resolved.json"
-sed -i 's/^PKG_HASH:=skip$/PKG_HASH:=e79982e1733d51b3237838e251bbc606e65aad1904884fb65a427d57bb6f83e3/' feeds/lucky/lucky/Makefile
-grep -qx 'PKG_HASH:=e79982e1733d51b3237838e251bbc606e65aad1904884fb65a427d57bb6f83e3' feeds/lucky/lucky/Makefile
-sed -i "s/option enabled '1'/option enabled '0'/" feeds/lucky/lucky/files/luckyuci
+python3 "$REPO_DIR/tools/lucky/source.py" "$REPO_DIR/lucky-feed.json" feeds/lucky
 
 # HG5380A/HG5580A require paged BOSA, gated to AN7581 in the pinned feed.
 if [[ "$SOC" == an7583 ]]; then
@@ -213,6 +211,7 @@ echo "  OK   libffi 已改为串行编译"
 say "[4/7] 生成 .config 并叠加定制项"
 python3 "$REPO_DIR/tools/prepare-config.py" "configs/${SOC}.config" .config "$SOC" "$DEV" "${EXTRA_PACKAGES[@]}"
 logged_make defconfig defconfig
+grep -Fxq "# CONFIG_FEED_lucky is not set" .config
 grep -q 'config PACKAGE_luci-app-ponwrt-update' tmp/.config-package.in \
   || { echo '!! 包元数据中未发现更新插件'; exit 1; }
 
@@ -269,6 +268,17 @@ VER
 
 # ============================================================ 5. 下载
 say "[5/7] 预下载源码包"
+if [[ "${PONWRT_LUCKY_ONLY:-0}" == 1 ]]; then
+  # No kernel, image, Rust toolchain or unrelated feed targets in a feed refresh.
+  run_make tools tools/install
+  run_make toolchain toolchain/install
+  run_make apk package/system/apk/host/compile
+  run_make lucky package/feeds/lucky/lucky/compile package/feeds/lucky/luci-app-lucky/compile
+  mkdir -p "$OUT_DIR/apks"
+  python3 "$REPO_DIR/tools/lucky/packages.py" "$REPO_DIR/lucky-feed.json" bin/packages "$OUT_DIR/apks"
+  # Only these allowlisted packages leave this unprivileged job. No build keys.
+  exit 0
+fi
 run_make download download
 # Some upstream download recipes print a failure but still return zero.
 if grep -Eq 'build failed|ERROR: .*failed' "$DIAG_DIR/download-parallel.log" \
