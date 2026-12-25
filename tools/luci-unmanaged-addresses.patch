@@ -1,0 +1,49 @@
+--- interfaces.js.orig
++++ interfaces.js
+@@ -105,6 +105,35 @@
+ 	const cond01 = cond00 && macaddr;
+ 	const cond02 = cond00 && maindev;
+ 
++	let ip4 = changecount ? [] : ifc.getIPAddrs();
++	let ip6 = changecount ? [] : ifc.getIP6Addrs();
++
++	// Unmanaged devices can have kernel addresses without a netifd address.
++	// Reuse the Device snapshot from getNetworkDevices, not a second RPC.
++	if (!changecount && ifc.getProtocol() === 'none' && !ip4.length && !ip6.length && maindev) {
++		function deviceAddresses(addrs, v6) {
++			const result = new Set();
++			for (const entry of addrs) {
++				const [addr, mask] = entry.split('/');
++				if (!addr || (v6 && /^fe[89ab][0-9a-f]:/i.test(addr)))
++					continue; // IPv6 link-local unicast: fe80::/10
++
++				// rpcd supplies textual netmasks; retain an existing CIDR prefix too.
++				let bits = null;
++				if (mask && /^\d+$/.test(mask))
++					bits = +mask <= (v6 ? 128 : 32) ? +mask : null;
++				else if (mask)
++					bits = network.maskToPrefix(mask, v6);
++
++				result.add(bits == null ? addr : addr + '/' + bits);
++			}
++			return Array.from(result);
++		}
++
++		ip4 = deviceAddresses(maindev.getIPAddrs(), false);
++		ip6 = deviceAddresses(maindev.getIP6Addrs(), true);
++	}
++
+ 	function addEntries(label, array) {
+ 		return Array.isArray(array) ? array.flatMap((item) => [label, item]) : [label, null];
+ 	}
+@@ -117,8 +146,8 @@
+ 		_('MAC'), (cond01) ? macaddr : null,
+ 		_('RX'), (cond02) ? '%.2mB (%d %s)'.format(maindev.getRXBytes(), maindev.getRXPackets(), _('Pkts.')) : null,
+ 		_('TX'), (cond02) ? '%.2mB (%d %s)'.format(maindev.getTXBytes(), maindev.getTXPackets(), _('Pkts.')) : null,
+-		...addEntries(_('IPv4'), changecount ? [] : ifc.getIPAddrs()),
+-		...addEntries(_('IPv6'), changecount ? [] : ifc.getIP6Addrs()),
++		...addEntries(_('IPv4'), ip4),
++		...addEntries(_('IPv6'), ip6),
+ 		...addEntries(_('IPv6-PD'), changecount ? null : ifc.getIP6Prefixes?.()),
+ 		_('Information'), with_device ? null : (ifc.get('disabled') != '1' ? null : _('Interface disabled')),
+ 		_('Information'), with_device ? null : (ifc.get('auto') != '0' ? null : _('Not started on boot')),

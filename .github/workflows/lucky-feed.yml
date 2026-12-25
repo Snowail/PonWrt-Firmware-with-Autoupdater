@@ -19,10 +19,49 @@ jobs:
     if: github.repository == 'Snowail/PonWrt-Firmware-with-Autoupdater'
     runs-on: ubuntu-24.04
     timeout-minutes: 300
+    permissions: {contents: read, actions: read}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
+      - name: Select proven initial candidate only if build inputs are identical
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # The bootstrap artifact is optional, immutable, and short-lived.
+          # If its exact source inputs changed or it expired, rebuild normally.
+          id=51769436039
+          sha=7ce69718fcffb423aacc2420c118ca85a68df469
+          if ! gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" > "$RUNNER_TEMP/candidate.json"; then
+            echo "Initial candidate unavailable; compiling normally."
+            exit 0
+          fi
+          jq -e --arg repo "$GITHUB_REPOSITORY" --arg sha "$sha" '
+            .head_sha == $sha and .head_repository.full_name == $repo and
+            .repository.full_name == $repo and .head_branch == "lucky-feed-integration" and
+            .event == "push" and .path == ".github/workflows/lucky-feed.yml"
+          ' "$RUNNER_TEMP/candidate.json"
+          if ! jq -e '.conclusion == "success"' "$RUNNER_TEMP/candidate.json"; then exit 0; fi
+          git fetch -q --depth=1 origin "$sha"
+          if ! git diff --quiet "$sha" -- build-ponwrt.sh sources.lock.json lucky-feed.json public-packages.txt excluded-packages.txt package overlay tools/build-lib.sh tools/prepare-config.py tools/source-lock.py tools/lucky/source.py tools/lucky/packages.py; then
+            echo "Lucky build inputs changed; compiling again."
+            exit 0
+          fi
+          count=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts" --jq '[.artifacts[] | select(.name == "lucky-packages" and .expired == false)] | length')
+          if [[ "$count" == 1 ]]; then
+            echo "run=$id" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Recover proven build output
+        if: steps.candidate.outputs.run != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: lucky-packages
+          path: ~/out/apks
+          run-id: ${{ steps.candidate.outputs.run }}
+          github-token: ${{ github.token }}
       - name: Build the pinned target packages without production secrets
+        if: steps.candidate.outputs.run == ''
         env:
           PONWRT_SOC: an7581
           PONWRT_DEVICE: all

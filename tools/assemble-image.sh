@@ -34,6 +34,14 @@ python3 "$REPO_DIR/tools/patch-flash.py" "$page"
 cat "$REPO_DIR/tools/ponwrt-banner.ut" >> "$header"
 node --check "$page"
 node "$REPO_DIR/tests/test-flash-page.js" "$page"
+# Patch only the interface status view (not netifd or kernel address assignment).
+iface_rel="www/luci-static/resources/view/network/interfaces.js"
+iface_page="$WORK_DIR/source/files/$iface_rel"
+mkdir -p "$(dirname "$iface_page")"
+curl -fsSL --retry 3 "https://raw.githubusercontent.com/immortalwrt/luci/$luci_pin/modules/luci-mod-network/htdocs/luci-static/resources/view/network/interfaces.js" -o "$iface_page"
+patch --batch --forward --fuzz=0 "$iface_page" < "$REPO_DIR/tools/luci-unmanaged-addresses.patch"
+node --check "$iface_page"
+node "$REPO_DIR/tests/test-luci-unmanaged-addresses.js" "$iface_page"
 VERSION="$WORK_DIR/source/files/etc/ponwrt-version"
 printf 'commit=%s\ndevice=%s\ntarget=%s\nbuilt=%s\n' \
     "$PONWRT_PIN" "$PONWRT_DEVICE" "$PONWRT_SOC" "$(date -u +%Y%m%d-%H%M%S)" > "$VERSION"
@@ -57,6 +65,8 @@ mapfile -t keep_rules < <(find "$WORK_DIR/ib/build_dir" -path '*/root-*/lib/upgr
 cmp "$REPO_DIR/overlay/lib/upgrade/keep.d/ponwrt-update" "${keep_rules[0]}"
 rootfs="${keep_rules[0]%/lib/upgrade/keep.d/ponwrt-update}"
 bash "$REPO_DIR/tools/lucky/install.sh" check "$rootfs"
+cmp "$iface_page" "$rootfs/$iface_rel"
+node "$REPO_DIR/tests/test-luci-unmanaged-addresses.js" "$rootfs/$iface_rel"
 python3 "$REPO_DIR/tools/collect-artifacts.py" imagebuilder "$WORK_DIR/source" "$OUT_DIR" "$PONWRT_SOC" "$PONWRT_DEVICE"
 manifest=("$OUT_DIR"/*.manifest)
 while IFS= read -r pkg || [[ -n "$pkg" ]]; do
@@ -75,4 +85,5 @@ fi
 # Assembly attestation also required when publishing prior artifacts.
 cp "$rootfs/etc/apk/keys/ponwrt-lucky-v1.pem" "$OUT_DIR/lucky-public.pem"
 cp "$REPO_DIR/lucky-feed.json" "$OUT_DIR/lucky-feed.json"
-(cd "$OUT_DIR"; sha256sum lucky-feed.json lucky-public.pem >> sha256sums)
+cp "$REPO_DIR/tools/luci-unmanaged-addresses.patch" "$OUT_DIR/luci-unmanaged-addresses.patch"
+(cd "$OUT_DIR"; sha256sum lucky-feed.json lucky-public.pem luci-unmanaged-addresses.patch >> sha256sums)

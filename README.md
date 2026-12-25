@@ -187,3 +187,7 @@ GitHub 代理和固件检查频率会在保留配置升级时保留。旧固件�
 - 维护者**一次性**在可信电脑打开 PowerShell，先确认 `gh auth status` 登录的是有此仓库权限的账号，并安装 OpenSSL，再运行本仓库 `tools/lucky/bootstrap.ps1`。本脚本在非 Git 私有目录创建 P-256 密钥，将私钥经标准输入写入仅此仓库的 `LUCKY_APK_SIGNING_KEY` Secret，公钥写入 `LUCKY_APK_PUBLIC_KEY` 变量；已存在任何一项时拒绝覆盖。私钥不能贴到聊天、Actions 日志、仓库、构建 Artifact 或固件。**请加密离线备份该目录**；轮换必须先向设备发放新公钥。
 - 初次部署：先在 `lucky-feed-integration` 独立构建真实 APK（无生产密钥，不影响 main）；密钥配置好后将通过检查的变更合入 main。Lucky 工作流从同一锁编译、独立签名，回环和公网分别用固件公钥执行真实 `apk update` 与三包按名下载验签。第一次成功自动触发两 SoC 全部机型构建；若首次公开验证因 CDN 延迟失败，手动重跑 Lucky workflow 并选 `release_firmware=true`。完整固件发布门禁再次访问公网源并核验每个机型的公钥证明、已装包版本和 SHA256，保留旧 Release。
 - 后续只发包：更新锁定提交、版本/制品哈希后运行 `Lucky signed APK feed`（`release_firmware=false`）。两种 SoC 必须继续共用该架构与 ABI；不兼容的 ABI 需开新源，不向旧设备推送。公开 feed 中只允许这三个包；任何其他依赖仍由正常系统源提供。
+
+### LuCI 接口状态修复
+
+网络 → 接口（包括接口详情的实时状态）原本只读 netifd 的逻辑接口地址。对 `proto none` 的 unmanaged 接口（例如 ZeroTier 自动在设备上配置的地址），仅当两个地址列表都为空且底层设备存在时，才从已加载的设备状态回退显示实际 IPv4/IPv6，排除 IPv6 link-local（fe80::/10）。普通 DHCP、static、PPPoE 等协议和已有 netifd 地址完全不改，不更改网络配置、路由或防火墙。固件组装从锁定的 LuCI 源码应用 `tools/luci-unmanaged-addresses.patch`，真实页面回归在安装前和生成后的 rootfs 中各执行一次。

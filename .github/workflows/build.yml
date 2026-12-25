@@ -412,6 +412,7 @@ jobs:
             dir=${metadata%/*}
             cmp "$RUNNER_TEMP/lucky.pub" "$dir/lucky-public.pem"
             cmp lucky-feed.json "$dir/lucky-feed.json"
+            cmp tools/luci-unmanaged-addresses.patch "$dir/luci-unmanaged-addresses.patch"
           done
           python3 tools/prepare-release.py published release "$UPSTREAM_TIME" "${args[@]}"
           python3 -c 'import json,os; c=json.load(open("release/version.json")); e=json.loads(os.environ["EXPECTED_MATRIX"])["include"]; assert c["commit"] == os.environ["PIN"]; assert {(d["soc"],d["device"]) for d in e} == {(d["target"],d["device"]) for d in c["devices"].values()}'
@@ -422,6 +423,7 @@ jobs:
           TITLE=$(python3 -c 'import json; print("PonWrt " + json.load(open("version.json"))["display_version"] + " (UTC+8)")')
           printf '全部机型升级固件。\n\n上游提交 [%s](https://github.com/pbs05/ponwrt/commit/%s)\n\n上游提交时间 %s\n\n构建记录 [#%s](https://github.com/%s/actions/runs/%s)\n' \
             "$PIN" "$PIN" "$UPSTREAM_TIME" "$SOURCE_RUN" "$GITHUB_REPOSITORY" "$SOURCE_RUN" > ../release-notes.md
+          printf '\n包含独立签名 Lucky APK 软件源（核心 3.5.0-r2、LuCI 3.0.0-r31、中文翻译）和 LuCI unmanaged / ZeroTier 接口真实 IPv4/IPv6 状态显示修复。\n' >> ../release-notes.md
           if [[ -n "$RETRY_RUN" ]]; then
             printf '\n原始构建 [#%s](https://github.com/%s/actions/runs/%s)\n' "$RETRY_RUN" "$GITHUB_REPOSITORY" "$RETRY_RUN" >> ../release-notes.md
           fi
