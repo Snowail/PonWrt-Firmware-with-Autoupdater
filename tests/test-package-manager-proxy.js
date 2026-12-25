@@ -33,7 +33,7 @@ function page({apk=true,writable=true,zh=true}={}) {
 	const find=(p)=>walk(node,p);
 	const label=button=>Array.isArray(button.children)?button.children[0]:button.children;
 	const btn=find(n=>n.tag==='button'&&label(n)===(zh?'设置代理':'Set proxy'))[0];
-	const input=()=>walk(modal,n=>n.tag==='input'&&n.type==='password')[0];
+	const input=()=>walk(modal,n=>n.tag==='input'&&n.type==='text')[0];
 	const submit=()=>walk(modal,n=>n.tag==='button'&&label(n)===(zh?'保存':'Save'))[0].click();
 	const err=()=>walk(modal,n=>n.tag==='p').map(n=>n.textContent).filter(Boolean).join(' ');
 	return {btn,find,label,input,submit,err,closed:()=>closed,notification:()=>notification};

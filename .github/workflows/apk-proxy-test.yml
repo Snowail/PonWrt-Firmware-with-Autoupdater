@@ -2,7 +2,7 @@ name: Nokia APK proxy and disabled OpenClash TEST only
 on:
   push:
     branches: [apk-proxy-openclash-test]
-    paths: [tools/apk-proxy/**, build-ponwrt.sh, tools/assemble-image.sh, tools/luci-cache-version.py, tests/test_luci_cache_version.py, tests/test-luci-cache-loader.js, .github/workflows/apk-proxy-test.yml]
+    paths: [overlay/**, tools/patch-flash.py, tools/ponwrt-proxy-dialog.js, tests/test-flash-page.js, tests/test-package-manager-proxy.js, tests/test-package-restore.py, tools/apk-proxy/**, build-ponwrt.sh, tools/assemble-image.sh, tools/luci-cache-version.py, tests/test_luci_cache_version.py, tests/test-luci-cache-loader.js, .github/workflows/apk-proxy-test.yml]
 permissions:
   contents: read
   actions: read
@@ -37,7 +37,10 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" > candidate.json
           jq -e --arg repo "$GITHUB_REPOSITORY" --arg sha "$src" '.head_sha==$sha and .head_repository.full_name==$repo and .head_branch=="apk-proxy-openclash-test" and .path==".github/workflows/apk-proxy-test.yml" and .event=="push"' candidate.json
           git fetch -q --depth=1 origin "$src"
-          if git diff --quiet "$src" -- build-ponwrt.sh tools/apk-proxy/backend.inc tools/apk-proxy/prepare.py tools/apk-proxy/collect.py sources.lock.json public-packages.txt excluded-packages.txt package overlay tools/prepare-config.py tools/source-lock.py tools/build-lib.sh; then
+          # Test userspace compiles only apk, bash, Ruby and unzip; overlay
+          # and LuCI scripts are staged by ImageBuilder, never used by these
+          # compile targets. Keep all actual compile inputs strictly pinned.
+          if git diff --quiet "$src" -- build-ponwrt.sh tools/apk-proxy/backend.inc tools/apk-proxy/prepare.py tools/apk-proxy/collect.py sources.lock.json public-packages.txt excluded-packages.txt package tools/prepare-config.py tools/source-lock.py tools/build-lib.sh; then
             jq -e '.conclusion=="success"' candidate.json
             count=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts" --jq '[.artifacts[]|select(.name=="proxy-userspace" and .expired==false)]|length')
             [[ "$count" == 1 ]]
@@ -150,11 +153,15 @@ jobs:
           mkdir "$WORK_DIR/original-apk"
           "$host_apk" --allow-untrusted extract --no-chown --destination "$WORK_DIR/original-apk" "$original"
           sudo unshare --net -- python3 -u tools/apk-proxy/test-arm.py "$(cat "$WORK_DIR/test-rootfs-path")" "$WORK_DIR/lucky-reuse/feed" "$WORK_DIR/original-apk" | tee arm-validation.log
+      - name: Actual ARM64 opt-in online flash and signed package restoration regression
+        run: |
+          set -o pipefail
+          sudo unshare --net -- python3 -u tools/apk-proxy/test-restore-arm.py "$(cat "$WORK_DIR/test-rootfs-path")" "$WORK_DIR/ib/staging_dir/host/bin/apk" | tee restore-validation.log
       - name: Prepare downloadable test-only image
         run: |
           mkdir test-artifact
           cp "$HOME/out/"*.itb "$HOME/out/"*.manifest "$HOME/out/test-version.json" "$HOME/out/luci-resource-version.json" test-artifact/
-          cp arm-validation.log test-artifact/
+          cp arm-validation.log restore-validation.log test-artifact/
           (cd test-artifact; sha256sum -- * > sha256sums)
           echo "Nokia XG-040G-MD UBI TEST image only; no Release and no main/version.json publication." >> "$GITHUB_STEP_SUMMARY"
           cat test-artifact/sha256sums >> "$GITHUB_STEP_SUMMARY"
@@ -171,5 +178,6 @@ jobs:
           path: |
             imagebuilder.log
             arm-validation.log
+            restore-validation.log
           if-no-files-found: ignore
           retention-days: 7

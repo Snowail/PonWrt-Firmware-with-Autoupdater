@@ -1,0 +1,357 @@
+#!/bin/sh
+# Only restore explicit user-selected APK roots after a confirmed online upgrade.
+# The queue contains package names and image identity, never an old APK DB/world,
+# old packages, version pins, credentials, or third-party repository URLs.
+umask 077
+ROM=/rom
+WORLD=/etc/apk/world
+QUEUE=/etc/ponwrt-package-restore.state
+VERSION=/etc/ponwrt-version
+LOCK=/var/lock/ponwrt-package-restore.lock
+APK=/usr/bin/apk
+SLEEP=/bin/sleep
+
+valid_name() {
+    case "$1" in ''|[!a-zA-Z0-9]*|*[!a-zA-Z0-9+_.-]*) return 1;; esac
+    [ ${#1} -le 128 ]
+}
+valid_device() { case "$1" in ''|*[!a-z0-9_-]*) return 1;; esac; [ ${#1} -le 128 ]; }
+valid_built() { [ ${#1} = 15 ] && printf '%s\n' "$1" | grep -Eq '^[0-9]{8}-[0-9]{6}$'; }
+valid_commit() { [ ${#1} = 40 ] && printf '%s\n' "$1" | grep -Eq '^[0-9a-f]{40}$'; }
+# Extra roots must not reinstall/replace the firmware's system stack or kernel.
+# Existing baseline packages are excluded separately (including all ABI libs).
+protected() {
+    case "$1" in
+        kernel|kmod-*|base-files|busybox*|apk|apk-*|opkg*|libc|libc-*|musl*|libgcc*|libatomic*|libstdcpp*|libpthread*|librt*|libubox*|libubus*|libuci*|libustream*|libuclient*|libopenssl*|libcrypto*|libssl*|ca-bundle|ca-certificates|procd*|ubus*|ubox|uci|uci-*|ucode*|netifd*|firewall*|dnsmasq*|dropbear*|fstools*|mtd*|uboot-envtools*|urngd*|usign*|rpcd*|luci-base|luci-mod-*|luci-app-package-manager|luci-app-ponwrt-update|luci-lua-runtime|luci-lib-base|fwtool|uclient-fetch|odhcpd*|odhcp6c|ppp*) return 0;;
+        *) return 1;;
+    esac
+}
+# Read only validated data; never source a state file.
+field() { sed -n "s/^$1=//p" "$2" 2>/dev/null; }
+identity() {
+    # The immutable current firmware identity is the authority after sysupgrade.
+    v="$ROM/etc/ponwrt-version"
+    [ -r "$v" ] || v="$VERSION"
+    device=$(field device "$v"); built=$(field built "$v"); commit=$(field commit "$v")
+    valid_device "$device" && valid_built "$built" && valid_commit "$commit"
+}
+queue_ok() {
+    [ -f "$QUEUE" ] && [ ! -L "$QUEUE" ] &&
+    ls -ln "$QUEUE" 2>/dev/null | awk '$1=="-rw-------" && $3==0 {ok=1} END{exit !ok}' &&
+    [ "$(field schema "$QUEUE")" = 1 ] &&
+    valid_device "$(field device "$QUEUE")" &&
+    valid_built "$(field source_built "$QUEUE")" &&
+    valid_commit "$(field source_commit "$QUEUE")" &&
+    valid_built "$(field target_built "$QUEUE")" &&
+    valid_commit "$(field target_commit "$QUEUE")" &&
+    awk '
+      /^(schema|device|source_built|source_commit|target_built|target_commit|phase|reason)=/ {
+        k=$0; sub(/=.*/, "", k)
+        if (meta[k]++) exit 1
+        metacount++
+        if (k=="phase" && $0 !~ /^phase=(waiting|running|complete|failed|blocked)$/) exit 1
+        if (k=="reason" && $0 !~ /^reason=(upgrade|network|packages|interrupted|stale|done)$/) exit 1
+        next
+      }
+      /^[PFRM] [A-Za-z0-9][A-Za-z0-9+_.-]*$/ && length($2)<=128 {
+        if (seen[$2]++ || ++roots>512) exit 1; next
+      }
+      {exit 1}
+      END {if (metacount!=8) exit 1}
+    ' "$QUEUE"
+}
+target_matches() {
+    [ "$device" = "$(field device "$QUEUE")" ] &&
+    [ "$built" = "$(field target_built "$QUEUE")" ] &&
+    [ "$commit" = "$(field target_commit "$QUEUE")" ]
+}
+source_matches() {
+    [ "$device" = "$(field device "$QUEUE")" ] &&
+    [ "$built" = "$(field source_built "$QUEUE")" ] &&
+    [ "$commit" = "$(field source_commit "$QUEUE")" ]
+}
+lock_job() {
+    mkdir -p "${LOCK%/*}" || return 1
+    exec 9>"$LOCK"
+    flock -n 9
+}
+locked() { (exec 8>"$LOCK"; ! flock -n 8); }
+# Atomic state update. A crash leaves either the previous or the next complete
+# state. A root marked P/F is verified against the actual new APK DB on retry.
+state_change() {
+    local phase="$1" reason="$2" name="${3:-}" kind="${4:-}" temp
+    temp=$(mktemp "${QUEUE}.XXXXXX") || return 1
+    if awk -v phase="$phase" -v reason="$reason" -v name="$name" -v kind="$kind" '
+        /^phase=/ {$0="phase=" phase}
+        /^reason=/ {$0="reason=" reason}
+        name!="" && /^[PFRM] / && $2==name {$1=kind}
+        {print}
+    ' "$QUEUE" > "$temp" && chmod 600 "$temp" && mv -f "$temp" "$QUEUE"; then
+        return 0
+    fi
+    rm -f "$temp"
+    return 1
+}
+names() { awk -v flag="$1" '$1==flag && NF==2{print $2}' "$QUEUE"; }
+has_work() { grep -Eq '^[PF] ' "$QUEUE"; }
+# apk info without a name prints exact installed names, unlike apk info -e
+# (which matches virtual providers). Never treat the installed inventory as
+# explicit desired roots.
+installed_list() {
+    "$APK" info 2>/dev/null > "$1" &&
+    awk '!/^[A-Za-z0-9][A-Za-z0-9+_.-]*$/ {exit 1} END {if (NR<1) exit 1}' "$1"
+}
+normalize_world() {
+    # Preserve source/version pins only as a manual report, never install from
+    # them. Conflicts (!name) and virtual/provider names aren't requests to
+    # install a real package. Token syntax is from apk-world(5).
+    awk '
+      NF==0 {next}
+      NF!=1 {exit 1}
+      {
+        t=$1; conflict=(t ~ /^!/)
+        if (conflict) sub(/^!/, "", t)
+        n=t
+        sub(/[@<>=~].*$/, "", n)
+        if (n !~ /^[A-Za-z0-9_.+:-][A-Za-z0-9+_.:-]*$/ || length(n)>128) exit 1
+        if (conflict) next
+        if (n ~ /^[A-Za-z0-9][A-Za-z0-9+_.-]*$/)
+          print (n==t ? "P" : "M"), n
+      }
+    ' "$1"
+}
+prepare() {
+    dest_device="$1"; dest_built="$2"; dest_commit="$3"
+    lock_job && identity && valid_device "$dest_device" &&
+    valid_built "$dest_built" && valid_commit "$dest_commit" &&
+    [ "$dest_device" = "$device" ] &&
+    { [ "$dest_built" != "$built" ] || [ "$dest_commit" != "$commit" ]; } || return 1
+    [ -r "$WORLD" ] && [ -r "$ROM/etc/apk/world" ] &&
+    [ -d "$ROM/lib/apk/packages" ] || return 1
+    work=$(mktemp -d /tmp/ponwrt-restore-capture.XXXXXX) || return 1
+    trap 'rm -rf "$work"' EXIT
+    installed_list "$work/installed" || return 1
+    normalize_world "$WORLD" > "$work/desired" || return 1
+    normalize_world "$ROM/etc/apk/world" > "$work/rom-world" || return 1
+    awk '{print $2}' "$work/rom-world" > "$work/rom" || return 1
+    # OpenWrt's APK .list names are a complete immutable ROM inventory.
+    found=0
+    for f in "$ROM/lib/apk/packages/"*.list; do
+        [ -f "$f" ] || continue
+        n=${f##*/}; n=${n%.list}
+        valid_name "$n" || return 1
+        printf '%s\n' "$n" >> "$work/rom"
+        found=1
+    done
+    [ "$found" = 1 ] || return 1
+    # Refuse implausibly large/malformed queues rather than writing flash data
+    # or starting an unbounded installation loop.
+    awk 'NR>512{exit 1}' "$work/desired" || return 1
+    LC_ALL=C sort -u "$work/desired" > "$work/sorted" || return 1
+    : > "$work/selected"
+    while read -r kind name; do
+        valid_name "$name" || continue
+        # Old firmware defaults/dependencies and roots explicitly removed by
+        # the user must never be resurrected from the old ROM.
+        grep -Fxq -- "$name" "$work/rom" && continue
+        grep -Fxq -- "$name" "$work/installed" || continue
+        [ "$kind" != M ] && ! protected "$name" || kind=M
+        # Deduplicate by exact package name; manual-only wins if a pinned and
+        # plain constraint for one package both occur.
+        printf '%s %s\n' "$kind" "$name" >> "$work/selected"
+    done < "$work/sorted"
+    # No additional roots means no retained queue and no network activity.
+    [ -s "$work/selected" ] || { rm -f "$QUEUE"; return; }
+    temp=$(mktemp "${QUEUE}.XXXXXX") || return 1
+    {
+        printf 'schema=1\ndevice=%s\nsource_built=%s\nsource_commit=%s\ntarget_built=%s\ntarget_commit=%s\nphase=waiting\nreason=upgrade\n' \
+            "$device" "$built" "$commit" "$dest_built" "$dest_commit"
+        awk '{if($1=="M" || !($2 in seen)) seen[$2]=$1} END {for (n in seen) print seen[n],n}' "$work/selected" | LC_ALL=C sort -k2,2
+    } > "$temp" || { rm -f "$temp"; return 1; }
+    chmod 600 "$temp" && mv -f "$temp" "$QUEUE" || { rm -f "$temp"; return 1; }
+    return 0
+}
+# Cancel a prior queued opt-in before explicitly unchecked flashing. Never
+# mutate the package database or the current firmware's installed packages.
+cancel() {
+    lock_job || return 1
+    # The unchecked path need not parse a stale/corrupt optional queue.
+    # rm -f unlinks a symlink itself, never its destination.
+    rm -f "$QUEUE"
+}
+discard() {
+    # A sysupgrade that returns failure is still the source firmware.
+    lock_job && queue_ok && identity && source_matches || return 0
+    [ "$(field target_built "$QUEUE")" = "$1" ] && [ "$(field target_commit "$QUEUE")" = "$2" ] &&
+    [ "$(field phase "$QUEUE")" = waiting ] && rm -f "$QUEUE"
+    return 0
+}
+reason_text() {
+    case "$1" in
+        upgrade) printf 'Waiting for the confirmed new firmware';;
+        network) printf 'Repository refresh did not complete; check network and proxy, then retry';;
+        packages) printf 'Some packages were unavailable or not safely resolvable; retry or install manually';;
+        interrupted) printf 'Restore was interrupted; review and retry';;
+        stale) printf 'Queue belongs to a different firmware; not executed';;
+        done) printf 'Package restore completed';;
+        *) printf 'Package restore state';;
+    esac
+}
+json_names() {
+    names "$1" | awk 'BEGIN{printf "["} /^[A-Za-z0-9][A-Za-z0-9+_.-]*$/ {printf "%s\"%s\"", sep,$0;sep=","} END{printf "]"}'
+}
+status() {
+    if [ ! -e "$QUEUE" ]; then
+        printf '{"phase":"idle","pending":[],"failed":[],"restored":[],"manual":[],"message":"","retryable":false}\n'
+        return 0
+    fi
+    if ! queue_ok || ! identity; then
+        printf '{"phase":"blocked","pending":[],"failed":[],"restored":[],"manual":[],"message":"Invalid package restore state","retryable":false}\n'
+        return 0
+    fi
+    phase=$(field phase "$QUEUE"); reason=$(field reason "$QUEUE"); retry=false
+    case "$phase" in waiting|running|complete|failed|blocked) ;; *) phase=blocked;; esac
+    if ! target_matches; then
+        if source_matches && [ "$phase" = waiting ]; then reason=upgrade
+        else phase=blocked;reason=stale; fi
+    else
+        if [ "$phase" = running ] && ! locked; then phase=failed;reason=interrupted; fi
+        if has_work; then
+            case "$phase" in waiting|failed) retry=true;; esac
+        fi
+    fi
+    printf '{"phase":"%s","pending":' "$phase"; json_names P
+    printf ',"failed":'; json_names F
+    printf ',"restored":'; json_names R
+    printf ',"manual":'; json_names M
+    printf ',"message":"%s","retryable":%s}\n' "$(reason_text "$reason")" "$retry"
+}
+# Allow only new package installations from the new firmware's signed feeds;
+# refuse plans that remove, replace, downgrade, upgrade or reinstall existing
+# packages, or pull missing kernel/system packages. APK still independently
+# validates signatures/TLS at the actual install.
+world_has_root() {
+    local roots
+    roots=$(normalize_world "$WORLD") || return 1
+    printf '%s\n' "$roots" | awk -v n="$1" '$2==n{found=1} END{exit !found}'
+}
+root_satisfied() {
+    # The new immutable ROM is already shipped; no change to its world.
+    # If a different restored app merely pulled this explicit root as a
+    # dependency, it must still become an explicit root in the new world.
+    [ -f "$ROM/lib/apk/packages/$1.list" ] || world_has_root "$1"
+}
+safe_nochange_plan() {
+    # Adding a root already installed as a dependency may change world but
+    # must not perform ANY package transaction.
+    ! grep -Eq '^ *\(' "$1"
+}
+safe_plan() {
+    local plan="$1" requested="$2" actions pkg
+    actions=$(awk '
+       # apk pads the counter for 10+ actions: "( 1/10) ...".
+       # Refuse any malformed or unaccounted transaction action.
+       /^ *\(/ {
+          if ($0 !~ /^ *\( *[0-9]+\/[0-9]+\) +/) {bad=1;next}
+          counter=$0; sub(/^ *\( */, "", counter); sub(/\).*/, "", counter)
+          split(counter,c,"/")
+          if (c[1]+0!=++n || c[2]+0<1 || (n>1 && c[2]+0!=total)) bad=1
+          total=c[2]+0
+          sub(/^ *\( *[0-9]+\/[0-9]+\) +/, "")
+          if ($1!="Installing" || $2 !~ /^[A-Za-z0-9][A-Za-z0-9+_.-]*$/) bad=1
+          else print $2
+       }
+       END {if (bad || !n || n!=total) exit 1}
+    ' "$plan") || return 1
+    printf '%s\n' "$actions" | grep -Fxq -- "$requested" || return 1
+    for pkg in $actions; do
+        valid_name "$pkg" && ! protected "$pkg" || return 1
+    done
+}
+restore_work() {
+    # A queue may contain only manual constrained packages or no extra
+    # packages; do not even contact the network in this case.
+    if ! has_work; then state_change complete done; return; fi
+    work=$(mktemp -d /tmp/ponwrt-restore-run.XXXXXX) || { state_change failed interrupted; return 1; }
+    trap 'rm -rf "$work"' EXIT
+    trap 'state_change failed interrupted; exit 1' HUP INT TERM
+    # Newly shipped roots may already be installed by the new image. Resolve
+    # these without any network or world modification.
+    installed_list "$work/installed" || { state_change failed interrupted; return 1; }
+    awk '/^[PF] /{print $2}' "$QUEUE" > "$work/preflight"
+    while IFS= read -r name; do
+        if protected "$name"; then state_change running packages "$name" M || return 1
+        elif grep -Fxq -- "$name" "$work/installed" && root_satisfied "$name"; then state_change running packages "$name" R || return 1
+        fi
+    done < "$work/preflight"
+    if ! has_work; then state_change complete done; return; fi
+    # Bound repository attempts. Real traffic uses already-configured shared
+    # APK proxy; only APK's own signature-verifying command is used. Raw
+    # errors and curl logs are not persisted or exposed in status.
+    refreshed=0
+    for delay in 0 10 30; do
+        [ "$delay" = 0 ] || "$SLEEP" "$delay"
+        if "$APK" --timeout 20 update > "$work/update" 2>&1; then refreshed=1; break; fi
+    done
+    if [ "$refreshed" != 1 ]; then state_change failed network; return 1; fi
+    awk '/^[PF] /{print $2}' "$QUEUE" > "$work/todo"
+    while IFS= read -r name; do
+        valid_name "$name" || { state_change failed interrupted; return 1; }
+        if protected "$name"; then state_change running packages "$name" M || return 1; continue; fi
+        installed_list "$work/installed" || { state_change failed interrupted; return 1; }
+        if grep -Fxq -- "$name" "$work/installed"; then
+            if root_satisfied "$name"; then
+                state_change running packages "$name" R || return 1
+            elif LC_ALL=C "$APK" --timeout 20 --cache-max-age 1440 --no-progress --simulate add -- "$name" > "$work/plan" 2>&1 &&
+                 safe_nochange_plan "$work/plan" &&
+                 LC_ALL=C "$APK" --timeout 20 --cache-max-age 1440 --no-progress add -- "$name" > "$work/install" 2>&1 &&
+                 world_has_root "$name"; then
+                state_change running packages "$name" R || return 1
+            else
+                state_change running packages "$name" F || return 1
+            fi
+            continue
+        fi
+        # Resolve by plain name against the current repositories, NOT old
+        # package archives or constraints. Never set --allow-untrusted.
+        if LC_ALL=C "$APK" --timeout 20 --cache-max-age 1440 --no-progress --simulate add -- "$name" > "$work/plan" 2>&1 &&
+           safe_plan "$work/plan" "$name" &&
+           LC_ALL=C "$APK" --timeout 20 --cache-max-age 1440 --no-progress add -- "$name" > "$work/install" 2>&1 &&
+           installed_list "$work/installed" && grep -Fxq -- "$name" "$work/installed" && world_has_root "$name"; then
+            state_change running packages "$name" R || return 1
+        else
+            state_change running packages "$name" F || return 1
+        fi
+    done < "$work/todo"
+    if has_work; then state_change failed packages; return 1; fi
+    state_change complete done
+}
+boot_run() {
+    lock_job || return 0
+    [ -e "$QUEUE" ] || return 0
+    queue_ok && identity || return 1
+    if ! target_matches; then
+        source_matches || state_change blocked stale
+        return 0
+    fi
+    case "$(field phase "$QUEUE")" in
+        waiting) state_change running packages && restore_work;;
+        running) state_change failed interrupted;;
+        *) return 0;;
+    esac
+}
+retry() {
+    lock_job && queue_ok && identity && target_matches && has_work || return 1
+    case "$(field phase "$QUEUE")" in waiting|failed|running) ;; *) return 1;; esac
+    state_change running packages || return 1
+    (restore_work) </dev/null >/dev/null 2>&1 &
+}
+case "${1:-}" in
+    prepare) [ "$#" = 4 ] && prepare "$2" "$3" "$4";;
+    cancel) [ "$#" = 1 ] && cancel;;
+    discard) [ "$#" = 3 ] && discard "$2" "$3";;
+    status) [ "$#" = 1 ] && status;;
+    boot) [ "$#" = 1 ] && boot_run;;
+    retry) [ "$#" = 1 ] && retry;;
+    *) exit 2;;
+esac

@@ -36,7 +36,7 @@ function ponwrtProxyDialog(readonly, onSaved, chinese) {
 	return ponwrtProxyRead().then(function (original) {
 		var busy = false;
 		var inp = E('input', {
-			type: 'password', 'class': 'cbi-input-text',
+			type: 'text', 'class': 'cbi-input-text',
 			'style': 'width:100%', placeholder: 'http://10.0.0.5:7897',
 			value: original, autocomplete: 'off', spellcheck: false
 		});
@@ -74,9 +74,6 @@ function ponwrtProxyDialog(readonly, onSaved, chinese) {
 		ui.showModal(title, [
 			E('p', {}, t('Shares the firmware update and software package download proxy. Leave empty for direct access.', '固件更新和软件包下载共用此代理，留空表示直连。')),
 			inp,
-			E('label', {}, [ E('input', { type: 'checkbox', change: function (ev) {
-				inp.type = ev.target.checked ? 'text' : 'password';
-			} }), ' ', t('Show proxy URL', '显示代理地址') ]),
 			status,
 			E('div', { 'class': 'button-row' }, [ cancel, ' ', save ])
 		]);
@@ -84,4 +81,3 @@ function ponwrtProxyDialog(readonly, onSaved, chinese) {
 		ui.addNotification(null, E('p', {}, t('Unable to read proxy configuration. Check permissions and try again.', '读取代理失败，请检查权限后重试。')), 'error');
 	});
 }
-

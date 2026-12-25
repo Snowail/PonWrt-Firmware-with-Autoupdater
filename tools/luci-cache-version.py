@@ -12,7 +12,8 @@ TIMESTAMP = b"-{{ pkgs_update_time }}"
 # All LuCI-facing overlay resources, templates, rpc ACLs/menu data and UI backend.
 DIRS = ("www", "usr/share/ucode/luci", "usr/lib/lua/luci", "usr/share/luci",
         "usr/share/rpcd/acl.d")
-EXTRA = ("usr/bin/ponwrt-update-check",)
+EXTRA = ("usr/bin/ponwrt-update-check", "usr/libexec/ponwrt-package-restore",
+         "etc/init.d/ponwrt-package-restore", "lib/upgrade/keep.d/ponwrt-update")
 REQUIRED = (HEADER, "www/luci-static/resources/view/network/interfaces.js",
             "www/luci-static/resources/view/system/flash.js",
             "www/luci-static/resources/view/package-manager.js",
