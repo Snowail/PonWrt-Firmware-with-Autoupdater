@@ -51,6 +51,33 @@ cmp "selected/luci-app-lucky-$(jq -r .luci old-config.json).apk" "feed/$arch/luc
 cmp "selected/luci-i18n-lucky-zh-cn-1.0-r1.apk" "feed/$arch/luci-i18n-lucky-zh-cn-1.0-r1.apk"
 test ! -f selected/luci-i18n-lucky-zh-cn-2.0-r1.apk
 
+bash "$repo/tools/lucky/test-candidate.sh" new-config.json selected
+# Also test LuCI-only advancement: keep existing signed core, stage new UI
+# and translation. This is deliberately separate from the core-only plan.
+python3 - "$repo" <<'PY_LUCI'
+import sys,json
+from pathlib import Path
+sys.path.insert(0,sys.argv[1]+"/tools/lucky")
+from daily import plan_update
+c=json.load(open("old-config.json"));l=json.load(open("old-lock.json"))
+old={k:c[k] for k in ("core","source_release","luci")}
+old.update(core_tree="1"*40,luci_tree="2"*40)
+new=old.copy();new.update(luci=c["luci"].rsplit("-r",1)[0]+"-r"+str(int(c["luci"].rsplit("-r",1)[1])+1),luci_tree="5"*40)
+p=plan_update(c,l,old,new,dict(core=c["core"],digest=c["arm64_tar_sha256"],size=1,url="fixture"),"6"*40)
+Path("plan-luci.json").write_text(json.dumps(p))
+PY_LUCI
+cp old-config.json luci-config.json;cp old-lock.json luci-lock.json
+python3 "$repo/tools/lucky/daily.py" apply --config luci-config.json --lock luci-lock.json --plan plan-luci.json
+mkdir build-luci
+mk lucky "$(jq -r '.core+"-r"+(.package_release|tostring)' old-config.json)" "$arch" "different rebuilt core" build-luci
+mk luci-app-lucky "$(jq -r .luci luci-config.json)" noarch "new LuCI" build-luci
+mk luci-i18n-lucky-zh-cn 2.0-r1 noarch "new translation" build-luci
+python3 "$repo/tools/lucky/retain-unchanged.py" old-config.json old-lock.json plan-luci.json build-luci feed keys/lucky.pem selected-luci
+cmp "selected-luci/lucky-$(jq -r '.core+"-r"+(.package_release|tostring)' old-config.json).apk" "feed/$arch/lucky-$(jq -r '.core+"-r"+(.package_release|tostring)' old-config.json).apk"
+test -f "selected-luci/luci-app-lucky-$(jq -r .luci luci-config.json).apk"
+test -f selected-luci/luci-i18n-lucky-zh-cn-2.0-r1.apk
+bash "$repo/tools/lucky/test-candidate.sh" luci-config.json selected-luci
+
 # Prepare isolated local git repositories like production: base config on
 # main, original signed index on feed branch, separate feed git object store.
 git init -q --bare "$D/remote.git"

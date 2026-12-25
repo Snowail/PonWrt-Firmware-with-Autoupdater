@@ -143,6 +143,8 @@ jobs:
           cmp "$RUNNER_TEMP/lucky-keys/lucky.pem" "feed/$(jq -er .arch lucky-feed.json)/ponwrt-lucky-v1.pem"
           python3 tools/lucky/retain-unchanged.py "$RUNNER_TEMP/old-config.json" "$RUNNER_TEMP/old-lock.json" \
             "$RUNNER_TEMP/plan.json" incoming feed "$RUNNER_TEMP/lucky-keys/lucky.pem" selected-daily
+      - name: Test-sign actual selected APKs with disposable key and verify HTTP
+        run: bash tools/lucky/test-candidate.sh lucky-feed.json selected-daily
       - name: Sign only validated allowlisted APKs
         env:
           KEY_PEM: ${{ secrets.LUCKY_APK_SIGNING_KEY }}
