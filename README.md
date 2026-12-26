@@ -47,7 +47,7 @@
 
 ### 额外特性
 
-- **局域网扩展（源码候选，未组装）**：系统 → USB打印机共享、USB扩展 / 4G·5G（真实设备检测、禁用备用接口草稿）；服务 → 网络唤醒（LAN广播魔术包、DHCP/邻居记录与浏览器离线收藏）；系统 → 系统 → 时间同步（本地 NTP、指定 LAN/guest 区 UDP 123 IPv4/IPv6 重定向）。默认不启用打印、本地 NTP 服务、重定向或备用接口；保留已有配置。USB 打印机和 QMI/MBIM/ECM/RNDIS 需要匹配两套内核 ABI 的模块，待下一次授权构建及硬件测试。
+- **局域网扩展（源码候选，未组装）**：系统 → USB 扩展 → USB打印机共享、4G·5G / USB 设备（真实设备检测、禁用备用接口草稿）；服务 → 网络唤醒（LAN广播魔术包、DHCP/邻居记录与浏览器离线收藏）；系统 → 系统 → 时间同步（本地 NTP、指定 LAN/guest 区 UDP 123 IPv4/IPv6 重定向）。默认不启用打印、本地 NTP 服务、重定向或备用接口；保留已有配置。USB 打印机和 QMI/MBIM/ECM/RNDIS 需要匹配两套内核 ABI 的模块，待下一次授权构建及硬件测试。
 
 - **新版 Airoha NPU 面板（仅源码候选）**：基于 [Enceka 1.4.0-r1](https://github.com/Enceka/luci-app-airoha-npu/tree/6bfd3877bae156ce6376cedf307259eccd1693b2) 的 PonWrt 1.4.0-r3，保留动态拓扑、终端流量、PPE 单流、PSE 队列、CPU/NPU 与旧版 Wi-Fi Token 诊断。标准 governor、min/max 仅接受当前内核公布的频点及有效范围，显式操作只写 sysfs，保留既有 cpufreq UCI 与启动配置，不新增启动时写入。高级 PLL 实验默认折叠锁定，仅支持已验证设备树及芯片 ID 的 Nokia MD UBI / MF stock 与 MF UBI，须可靠 CPU 温度 10–65°C、stock 上限额外 50 MHz 且不超过 1600 MHz（无余量禁用）、短效一次性授权和二次确认，固定寄存器映射、读回及错误恢复；一次成功或不确定失败后须重启，不修改电压、不持久化。**读回不等于实际频率稳定；设备过热、冻结或掉线时软件回滚无法保证，可能需要物理断电。** 执行器只在实验条件满足时允许操作；其它已识别板型仍可使用只读监控和内核标准频率设置。当前仅源代码、隔离 Lua/JS/Shell 模拟及翻译数据验证，未实际超频、未重编译或组装固件；不加入 QoSify。
 
@@ -55,7 +55,7 @@
 
 - **IPTV 直播播放器、游戏机屏蔽（仅源码候选）**：网络下各自独立页面。播放器仅导入用户自有 UDP/RTP 组播 M3U，支持分组搜索、本地浏览器解码及私网 LAN 订阅/VLC、IINA、Kodi；不内置频道源或转码。游戏机屏蔽支持显式全本地 DNS 客户端 DNS-only 试行（保留 PPE），严格按 MAC 双栈 nftset 仅预览，另可导出 DAE MAC+域名规则；不自动修改 DAE/代理/加速，重启后 DNS-only 规则失效。详见 [使用范围与限制](docs-player-gameblock-test.md)。
 
-- **统一 IPTV 页面（仅源码候选）**：网络 → IPTV。基于 pbs05 的 [luci-app-iptv 0.1.0-r1](https://github.com/pbs05/openwrt-pon-userspace/tree/cce9d756742487b378749c606b30e13ee9b0f093/luci-app-iptv) 的 VLAN 网桥设计，三种互斥模式：机顶盒专用 LAN 口（分离 VLAN，可设置业务/组播/IGMP VLAN）、局域网原生 UDP/RTP（指定运营商源 CIDR 的 igmpproxy）、手机/电视 App（udpxy 转 HTTP、仅绑定现有 LAN IPv4，生成可复制的播放地址）。后两种须先建立实际已上线且具有 IPv4 的独立 IPTV 上联接口和防火墙区，并保留独立 LAN 区；不猜测运营商参数或认证。不预设 WAN 放行，系统默认关闭。每次变更须预览并明确确认；应用后 90 秒未确认自动回滚，保留原配置；机顶盒模式仅允许简单 br-lan 中的物理 LAN 口，必须保留至少一个其它管理 LAN 口，操作前请从其它端口或 Wi-Fi 登录。若用户另行修改受管配置或服务，管理器拒绝覆盖；私有备份保留于 `/etc/ponwrt-iptv-manager`，管理员需先解决冲突。旧 udpxy 高级页仍可用于手动管理，但与统一页互斥使用；不共装未经改造的上游 IPTV 启动脚本。当前仅源码、Lua/Node隔离测试已通过，尚未组装、验证实际路由器 nftables 或运营商线路；IPTV 本身只新增用户态包；本次整合另增 USB/打印/蜂窝驱动，须下一次授权时重建匹配的双 SoC 内核/模块，不能使用旧 IB。
+- **统一 IPTV 页面（仅源码候选）**：网络 → IPTV。基于 pbs05 的 [luci-app-iptv 0.1.0-r1](https://github.com/pbs05/openwrt-pon-userspace/tree/cce9d756742487b378749c606b30e13ee9b0f093/luci-app-iptv) 的 VLAN 网桥设计，三种互斥模式：机顶盒专用 LAN 口（分离 VLAN，可设置业务/组播/IGMP VLAN）、局域网原生 UDP/RTP（指定运营商源 CIDR 的 igmpproxy）、手机/电视 App（udpxy 转 HTTP、仅绑定现有 LAN IPv4，生成可复制的播放地址）。后两种须先建立实际已上线且具有 IPv4 的独立 IPTV 上联接口和防火墙区，并保留独立 LAN 区；不猜测运营商参数或认证。不预设 WAN 放行，系统默认关闭。每次变更须预览并明确确认；应用后 90 秒未确认自动回滚，保留原配置；机顶盒模式仅允许简单 br-lan 中的物理 LAN 口，必须保留至少一个其它管理 LAN 口，操作前请从其它端口或 Wi-Fi 登录。若用户另行修改受管配置或服务，管理器拒绝覆盖；私有备份保留于 `/etc/ponwrt-iptv-manager`，管理员需先解决冲突。网络 → IPTV → 高级 HTTP 转播（udpxy）保留原生页面及旧 URL，仍可用于手动管理，但与统一页互斥使用；不共装未经改造的上游 IPTV 启动脚本。当前仅源码、Lua/Node隔离测试已通过，尚未组装、验证实际路由器 nftables 或运营商线路；IPTV 本身只新增用户态包；本次整合另增 USB/打印/蜂窝驱动，须下一次授权时重建匹配的双 SoC 内核/模块，不能使用旧 IB。
 
 - **DAE 内核支持（测试分支，AN7581 / AN7583）**：开启内核 BTF（`/sys/kernel/btf/vmlinux`）、BPF/JIT、TC-BPF、cgroup、kprobe/trace、stream parser、NETKIT，并内置同一内核 ABI 编译的 `kmod-sched-core`、`kmod-sched-bpf`、`kmod-veth`、`kmod-xdp-sockets-diag` 和官方空的 `vmlinux-btf-builtin` 能力包；预装签名验证的[官方 DAE 2.1.3](https://github.com/daeuniverse/dae/tree/0d85246c7aec30ca02bf82fcae213587f162de5c)、LuCI DAE、共享库、中文及完整 GeoIP/GeoSite；使用[官方 DAE OpenWrt APK 软件源](https://daeuniverse.org/openwrt/)的 @daeuniverse 用户态分支，固定包身份、SHA256、签名索引及公钥见 [inputs.json](tools/dae-preinstall/inputs.json)。不添加官方 OpenWrt 6.12 kmods/BTF 源，也不安装 honk/daed。默认 enabled=0，无代理订阅、节点、LAN/WAN hook 或 DNS 监听，不修改 dnsmasq、DHCP、防火墙或路由；首次启用需明确配置。完整调试符号仅保留于 CI 构建产物，不放入固件。实际运行与性能需设备测试。
 
@@ -65,6 +65,8 @@
 - **可选恢复额外软件包（全部支持机型）**：在线更新刷写确认框新增「恢复额外安装的软件包」，默认不选；只记录用户额外主动安装的包名，与旧固件预装包及自动依赖区分，不复制旧 APK 数据库、world、包文件或版本固定。新固件启动后等待软件源可用，使用新软件源、共享代理及原有签名/TLS 校验逐包安装，已预装的包不重复安装。内核/核心系统包、来源或版本受限的包、需要替换现有系统组件的包不自动恢复；不可用的包留在失败清单，等待手动重试，自动尝试有限且不阻塞开机。手动上传/清空配置刷写不新增恢复行为。在线更新对 FIT/UBI 机型在刷写前读取实际可回收 FIT、rootfs_data 与空闲 UBI LEB 容量，排除校准及引导卷，并预留至少 16 MiB 写入区，容量不明或不足则阻止刷写。
 - **精简核心与迁移（仅源码候选，未组装或发布）**：DAE 代替默认 OpenClash/Mihomo、AdGuard Home；Tailscale、Lucky 改按需安装，ZeroTier、WireGuard、已验证的 DAE BTF 内核、现有软件包代理和更新功能保留。DAE 的 DNS 分流与 `reject` 可用于域名阻断，不等价 AdGuard Home 的查询日志、拦截统计、按客户端策略或过滤列表界面。保留 dnsmasq DHCP 和本地域名解析；需要 DAE 独立 DNS 监听时需用户调配、避免回环 DNS，默认不做。官方完整 Geo 数据只增加约 2.6 MiB，保留默认依赖，禁止伪造空包。可选示例（仅在已正确配置并启用 DAE DNS 时，在 `dns.routing.request` 的 fallback 之前添加确实希望屏蔽的域名，如 `qname(full: ads.example.org) -> reject`；也可用已核验的 `geosite:category-ads-all` 数据集按需配置，不默认采用）。配置和节点由用户自行提供，不含自带订阅。
 - **轻量公网连接（源码候选）**：DDNS 2.8.7-r5 + Cloudflare/通用服务、NATMap 20260214-r1、xfrpc 5.11.1004-r1（FRP 客户端，需自备兼容 frps，不是服务端），官方 A53 软件源共14包（含 LuCI、中文和 libevent 依赖），签名索引和 APK 校验值固定见 [inputs.json](tools/light-services/inputs.json)，因含安全修补保留精确 APK 版本固定，待审核再升级，不能全量升级覆盖修补。默认没有域名/凭据/STUN服务器/远端FRPS/示例SSH端口，不自动申请映射或改防火墙。DDNS 自定义服务下载强制 HTTPS/CA 验证及安全文件名，xfrpc 使用与实际 init 一致的启用和代理类型、私有配置文件，真实配置须验证后启动。NATMap 仅适合运营商 NAT/公网网络条件允许的端口映射，不能保证突破 CGNAT。三项仅覆盖 DDNS、NAT 映射与 FRP 客户端，不替代 Lucky 的 ACME 证书自动化、Web 反代、内网工具及所有协议能力；仍使用现有软件包页按需安装 Lucky。
+- **菜单整理（仅源码候选）**：新增顶级「光猫」集中原 PON 状态、配置、设备条件允许的硬件身份和诊断；系统 → USB 扩展集中 USB 蜂窝设备与打印机；网络 → IPTV 下保留原生 udpxy 高级页，播放器依然独立。保留原网络/系统/状态原生页面、旧 URL、ACL、可选包和设备条件，不创建尚未实现的向导。详细菜单树与两 SoC 验证范围见 [菜单说明](docs-menu-layout-test.md)。
+
 - **统一远程访问（源码候选）**：服务 → 远程访问，原生 LuCI 四个独立标签「DDNS 动态域名」「NATMap」「xfrpc」「ZeroTier」（ZeroTier 下保留配置及接口信息）。各标签保留原生页面、单独 UCI 表单、保存/重置及各自 ACL，不创建新的RPC或代理服务；原DDNS详情/编辑弹框及ZeroTier接口信息原样保留，不合并多份表单。标准 LuCI“保存并应用”仍使用系统原有全局待应用队列。旧路径继续通过无标题兼容路由访问，不同时显示重复菜单；缺少对应程序、页面或ACL时不出现该标签，其他可用标签不受影响。ZeroTier核心更新仍独立，菜单归属原LuCI包，精准固定已核验的 ZeroTier LuCI 版本，待更新审核后再换，避免直接升级覆盖导航。未修改此前无协议接口IPv4/IPv6地址显示修复、服务默认关闭或任何已有配置。本次仅源码与原生导航/表单模拟回归，未在实体设备或成品固件上验证。
 - **首次精简迁移必须人工确认**：旧版自动恢复特意排除旧 ROM/world 中预装的包，即使勾选“恢复额外安装的软件包”，也不会恢复旧预装 OpenClash、AdGuard Home、Tailscale、Lucky。不能把此候选直接发布到旧固件的在线更新目录；先从旧设备在本地 LAN 管理入口运行 [只读预检](tools/dae-preinstall/migration-check.sh)，确认旧服务已主动停止/禁用、正常 DNS 和有线管理均可用（仅靠已有 Tailscale 远程连接不可操作），确认私有配置已单独备份，再选择手动测试镜像。若仍使用任何旧服务，继续旧版直到迁移或自行重新安装可信兼容包；OpenClash 没有已核验可用于当前固件的独立签名 APK 源，不承诺自动安装/恢复旧核心。新镜像保留旧服务标准配置路径（含 /etc/config/lucky、/etc/config/lucky.daji/ 和 /etc/lucky/）、DAE配置目录和已有 package restore；用户自定义状态/目录需在旧设备另行私密备份，新的 keep 规则不能追溯覆盖第一次升级。不得清理用户配置或自动重启旧服务。需过渡方案得到实机验证以后才能改变正式自动更新目录。
 
@@ -121,7 +123,7 @@ Actions 每天北京时间早上 8 点检查 PonWrt 更新，发现新提交后�
 
 ### 刷机
 
-1. 首次迁移参考指南 [网页写入三样](https://loong1996.github.io/ImmortalWrt-Airoha/recovery-guide.html#web-migrate)，重建UBI，并写入固件，然后在「按卷写入」中写回bosa和ri分区，也可以在固件启动后在 LuCI → 网络 → PON → 配置 最下方上传写入
+1. 首次迁移参考指南 [网页写入三样](https://loong1996.github.io/ImmortalWrt-Airoha/recovery-guide.html#web-migrate)，重建UBI，并写入固件，然后在「按卷写入」中写回bosa和ri分区，也可以在固件启动后在 LuCI → 网络 → PON → 配置（源码候选调整为光猫 → PON 配置）最下方上传写入
 2. **救砖/更新**：U-Boot 恢复页 →「日常刷机」，上传 `*-squashfs-sysupgrade.itb`
    - 只写 `fit` 卷，`bosa`（光模块校准）与 `ri`（出厂 MAC）**不会**被清掉
    - **不要勾「重建 UBI」**，除非你确实要清空整片闪存
@@ -131,7 +133,7 @@ Actions 每天北京时间早上 8 点检查 PonWrt 更新，发现新提交后�
 
 ### PON 注册
 
- 网络 → PON → 配置：
+ 网络 → PON → 配置（源码候选调整为光猫 → PON 配置）：
 
 - 线路模式：默认或者你知道你在干嘛
 - 序列号（SN）：运营商光猫的 SN

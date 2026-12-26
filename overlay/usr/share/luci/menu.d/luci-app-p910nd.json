@@ -1,8 +1,41 @@
 {
-  "admin/system/p910nd": {
+  "admin/system/usb/printer": {
     "title": "USB 打印机共享",
-    "order": 71,
-    "action": { "type": "view", "path": "p910nd" },
-    "depends": { "acl": ["luci-app-p910nd"], "uci": { "p910nd": true } }
+    "order": 20,
+    "action": {
+      "type": "view",
+      "path": "p910nd"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-p910nd"
+      ],
+      "uci": {
+        "p910nd": true
+      },
+      "fs": {
+        "/etc/config/p910nd": "file",
+        "/www/luci-static/resources/view/p910nd.js": "file"
+      }
+    }
+  },
+  "admin/system/p910nd": {
+    "action": {
+      "type": "alias",
+      "path": "admin/system/usb/printer"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-p910nd"
+      ],
+      "uci": {
+        "p910nd": true
+      },
+      "fs": {
+        "/etc/config/p910nd": "file",
+        "/www/luci-static/resources/view/p910nd.js": "file"
+      }
+    },
+    "firstchild_ineligible": true
   }
 }

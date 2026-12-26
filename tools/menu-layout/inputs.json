@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "pon_source_pin": "cce9d756742487b378749c606b30e13ee9b0f093",
+  "packages": {
+    "luci-app-pon": {
+      "version": "0.1.0-r3",
+      "arch": "aarch64_cortex-a53",
+      "menu": "usr/share/luci/menu.d/luci-app-pon.json",
+      "sha256": "a62381166a8f25e840a45cb49e349eae75ab86b74bbd19a35acff185219a28d2"
+    },
+    "luci-app-udpxy": {
+      "version": "26.288.69563~17f97c0",
+      "arch": "noarch",
+      "menu": "usr/share/luci/menu.d/luci-app-udpxy.json",
+      "sha256": "966035855288095e0c75aa457e1685d66002b1c865f37ae0d6073ddb17ca807e"
+    }
+  },
+  "menu_sha256": {
+    "usr/share/luci/menu.d/luci-app-pon.json": "a405596e4c4ccf1fa3377a55eaed56a3668b974fea26cbbd27f6693cf94cde89",
+    "usr/share/luci/menu.d/luci-app-udpxy.json": "0295ad020fc9c25aff55eb8e207d603d22b3d1f6abacbb1b1a9b1cf28502d9c0",
+    "usr/share/luci/menu.d/luci-app-ponwrt-local.json": "45a16d93bc4162a22a25002baf020fef7fdad4a793797e72b1aa2f9166fadd2a",
+    "usr/share/luci/menu.d/luci-app-p910nd.json": "22fb51c0ca33759ccea304ead715111f6b80679cf4dac08ada99c36ca1faf56c",
+    "usr/share/luci/menu.d/luci-app-ponwrt-iptv.json": "d81baa5f9abda525942ad87ea217197726b47c95cf4249a00815865d4ab807a3"
+  }
+}

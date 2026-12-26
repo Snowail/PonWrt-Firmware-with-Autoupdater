@@ -123,10 +123,15 @@ if [[ "$proxy_enabled" == 1 && "$core_mode" == dae ]]; then
 fi
 # Source-pinned stock system/printer pages: NTP remains within system.js.
 bash "$REPO_DIR/tools/local-services/stage.sh" "$WORK_DIR/source/files" "$luci_pin"
+# Menu-only integration from exact reviewed native payloads.
+python3 "$REPO_DIR/tools/menu-layout/stage.py" "$WORK_DIR/ib/staging_dir/host/bin/apk" "$WORK_DIR/ib/packages" "$WORK_DIR/source/files" "$WORK_DIR/proxy-userspace/feed"
+PACKAGES="$(printf '%s\n' $PACKAGES | awk '$0!="luci-app-pon" && $0!="luci-app-udpxy" && $0!~/^luci-app-pon=/ && $0!~/^luci-app-udpxy=/' | xargs)"
+PACKAGES+=" $(jq -er '.packages|to_entries[]|.key+"="+.value.version' "$REPO_DIR/tools/menu-layout/inputs.json" | xargs)"
 # Apply the user-provided cache-busting fix only AFTER all overlay patches and
 # test-only packages are staged. LuCI derives every module's ?v= from luci.js.
 cache_manifest="$WORK_DIR/luci-resource-version.json"
 cache_args=(--lock "local-services-packages=$REPO_DIR/tools/local-services/packages.txt" --lock "local-services-kernel=$REPO_DIR/tools/local-services/kernel-packages.fragment" --lock "local-services-patch=$REPO_DIR/tools/local-services/patch-views.py" --pin "$luci_pin" --lock "sources.lock.json=$REPO_DIR/sources.lock.json" --lock "lucky-feed.json=$REPO_DIR/lucky-feed.json" --lock "public-source-fetch=$REPO_DIR/tools/fetch-pinned-github.sh")
+for f in inputs.json layout.py stage.py; do cache_args+=(--lock "menu-layout-$f=$REPO_DIR/tools/menu-layout/$f"); done
 if [[ "${PONWRT_LUCKY_IPTV_TEST:-0}" == 1 ]]; then
     cache_args+=(--lock "iptv-inputs.json=$REPO_DIR/tools/iptv/inputs.json")
     # Lucky optional package fixture is tested separately, not installed here.
@@ -213,6 +218,7 @@ while IFS= read -r pkg || [[ -n "$pkg" ]]; do
 done < "$REPO_DIR/public-packages.txt"
 python3 "$REPO_DIR/tools/light-services/verify-root.py" "$rootfs" "${manifest[0]}"
 python3 "$REPO_DIR/tools/remote-access/verify.py" "$rootfs" "${manifest[0]}"
+python3 "$REPO_DIR/tools/menu-layout/verify.py" "$rootfs" "${manifest[0]}"
 case "$PONWRT_DEVICE" in *hg5380a*|*hg5580a*) grep -q '^kmod-airoha-paged-bosa ' "${manifest[0]}";; esac
 if [[ "$PONWRT_DEVICE" == nokia_xg-040g-md-ubi ]]; then
     image_bytes=$(stat -c %s "$OUT_DIR"/*-squashfs-sysupgrade.itb)

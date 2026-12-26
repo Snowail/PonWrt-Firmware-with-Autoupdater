@@ -1,14 +1,64 @@
 {
-  "admin/system/ponwrt_usb": {
-    "title": "USB 扩展 / 4G·5G",
-    "order": 72,
-    "action": { "type": "view", "path": "system/ponwrt-usb" },
-    "depends": { "acl": ["luci-app-ponwrt-local"] }
-  },
   "admin/services/ponwrt_wol": {
     "title": "网络唤醒 (WoL)",
     "order": 90,
-    "action": { "type": "view", "path": "ponwrt/wol" },
-    "depends": { "acl": ["luci-app-ponwrt-local"] }
+    "action": {
+      "type": "view",
+      "path": "ponwrt/wol"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-ponwrt-local"
+      ]
+    }
+  },
+  "admin/system/usb/devices": {
+    "title": "4G·5G / USB 设备",
+    "order": 10,
+    "action": {
+      "type": "view",
+      "path": "system/ponwrt-usb"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-ponwrt-local"
+      ],
+      "fs": {
+        "/www/luci-static/resources/view/system/ponwrt-usb.js": "file"
+      }
+    }
+  },
+  "admin/system/ponwrt_usb": {
+    "action": {
+      "type": "alias",
+      "path": "admin/system/usb/devices"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-ponwrt-local"
+      ],
+      "fs": {
+        "/www/luci-static/resources/view/system/ponwrt-usb.js": "file"
+      }
+    },
+    "firstchild_ineligible": true
+  },
+  "admin/system/usb": {
+    "title": "USB 扩展",
+    "order": 71,
+    "action": {
+      "type": "firstchild"
+    },
+    "depends": {
+      "fs": [
+        {
+          "/www/luci-static/resources/view/system/ponwrt-usb.js": "file"
+        },
+        {
+          "/etc/config/p910nd": "file",
+          "/www/luci-static/resources/view/p910nd.js": "file"
+        }
+      ]
+    }
   }
 }

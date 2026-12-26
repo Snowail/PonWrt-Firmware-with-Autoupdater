@@ -3,13 +3,12 @@
     "title": "IPTV",
     "order": 86,
     "action": {
-      "type": "view",
-      "path": "iptv/config"
+      "type": "firstchild"
     },
     "depends": {
-      "acl": [
-        "luci-app-ponwrt-iptv"
-      ]
+      "fs": {
+        "/www/luci-static/resources/view/iptv/config.js": "file"
+      }
     }
   },
   "admin/network/iptv-player": {
@@ -23,6 +22,22 @@
       "acl": [
         "luci-app-ponwrt-iptv-player"
       ]
+    }
+  },
+  "admin/network/iptv/config": {
+    "title": "IPTV 配置",
+    "order": 10,
+    "action": {
+      "type": "view",
+      "path": "iptv/config"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-ponwrt-iptv"
+      ],
+      "fs": {
+        "/www/luci-static/resources/view/iptv/config.js": "file"
+      }
     }
   }
 }
