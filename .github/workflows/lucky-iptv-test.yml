@@ -1,0 +1,125 @@
+name: Lucky and IPTV test firmware (no release)
+on:
+  push:
+    branches: [lucky-iptv-dae-test]
+    paths: [.github/lucky-iptv-test-request.json]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: lucky-iptv-test
+  cancel-in-progress: false
+jobs:
+  assemble:
+    if: github.repository == 'Snowail/PonWrt-Firmware-with-Autoupdater' && github.ref == 'refs/heads/lucky-iptv-dae-test'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - soc: an7581
+            device: nokia_xg-040g-md-ubi
+            rid: '51287866322'
+          - soc: an7583
+            device: nokia_xg-040g-mf
+            rid: '51559521100' 
+    name: ${{ matrix.soc }} / ${{ matrix.device }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      PONWRT_SOC: ${{ matrix.soc }}
+      PONWRT_DEVICE: ${{ matrix.device }}
+      PONWRT_PIN: c2dec6dfb81255ba739eec13f186573318316fb8
+      UPSTREAM_TIME: '2026-12-22T12:32:36Z'
+      BASE_DIR: ${{ github.workspace }}/base
+      RID: ${{ matrix.rid }}
+      PONWRT_REUSE_LUCKY_BASE: '1'
+      PONWRT_APK_PROXY_ASSEMBLY: '1'
+      PONWRT_LUCKY_IPTV_TEST: '1'
+      PROXY_PACKAGES: ${{ github.workspace }}/incoming
+      LUCKY_APK_PUBLIC_KEY: ${{ vars.LUCKY_APK_PUBLIC_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Verify original base workflow and successful target job
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/51805339320" | jq -e --arg repo "$GITHUB_REPOSITORY" '.head_sha=="9821954be3053ed036e7a9dfd2810d38b1ad18b6" and .head_repository.full_name==$repo and .head_branch=="apk-proxy-openclash-test" and .path==".github/workflows/apk-proxy-test.yml" and .conclusion=="success"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RID" > original.json
+          SRC=$(jq -er .head_sha original.json)
+          [[ "$SRC" =~ ^[0-9a-f]{40}$ ]]
+          jq -e --arg repo "$GITHUB_REPOSITORY" '.head_branch=="main" and .head_repository.full_name==$repo and .path==".github/workflows/build.yml" and .event=="workflow_dispatch" and .status=="completed"' original.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RID/jobs?filter=latest&per_page=100" | jq -e --arg name "Base / $PONWRT_SOC" '[.jobs[]|select(.name==$name and .conclusion=="success")]|length==1'
+          git fetch --depth=1 origin "$SRC"
+          git diff --exit-code "$SRC" -- package tools/build-lib.sh tools/export-imagebuilder.py
+          git show "$SRC:excluded-packages.txt" > old-exclusions.txt
+          python3 -c 'from pathlib import Path; old=set(Path("old-exclusions.txt").read_text().split()); new=set(Path("excluded-packages.txt").read_text().split()); assert new-old=={"nlbwmon","luci-app-nlbwmon","luci-i18n-nlbwmon-*"} and not old-new'
+          echo "sha=$SRC" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          name: imagebuilder-${{ matrix.soc }}
+          path: base
+          run-id: ${{ env.RID }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: base-diagnostics-${{ matrix.soc }}
+          path: diagnostics-in
+          run-id: ${{ env.RID }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: proxy-userspace
+          path: incoming
+          run-id: '51805339320'
+          github-token: ${{ github.token }}
+      - name: Verify exact base/ABI and userspace artifact checksums
+        env:
+          SRC: ${{ steps.source.outputs.sha }}
+        run: |
+          (cd "$BASE_DIR"; sha256sum -c sha256sums)
+          python3 tools/verify-reused-base.py "$PWD" "$BASE_DIR" "$PWD/diagnostics-in/diagnostics" "$PONWRT_SOC" "$PONWRT_PIN" "$RID" "$SRC"
+          (cd incoming; sha256sum -c sha256sums)
+      - name: Install assembly and ARM64 QA dependencies only
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends build-essential libncurses-dev zlib1g-dev libssl-dev gawk gettext rsync unzip zstd file python3 patch jq qemu-user-static binfmt-support squashfs-tools
+          sudo update-binfmts --enable qemu-aarch64
+          cat /proc/sys/fs/binfmt_misc/qemu-aarch64
+      - name: Real Image Builder assembly (no toolchain or kernel compile)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          bash tools/assemble-image.sh 2>&1 | tee imagebuilder.log
+      - name: Per-model capacity, exact kernel/kmod parity and real ARM64 QA
+        id: qa
+        run: |
+          set -euo pipefail
+          bash tools/apk-proxy/qa-production.sh
+          sudo unshare --net -- python3 -u tools/iptv/test-image.py "$HOME/out" | tee "$HOME/out/iptv-validation.log"
+          (cd "$HOME/out"; sha256sum iptv-validation.log >> sha256sums; sha256sum -c sha256sums)
+          # Deliberately incompatible with any formal publication gate.
+          mv "$HOME/out/version.json" "$HOME/out/test-version.json"
+          sed -i 's/  version.json$/  test-version.json/' "$HOME/out/sha256sums"
+          (cd "$HOME/out"; sha256sum -c sha256sums)
+      - name: Collect only fully validated firmware; keep failed diagnostics separate
+        if: always()
+        run: |
+          mkdir -p artifact/diagnostics
+          if [[ "${{ steps.qa.outcome }}" == success ]]; then
+            test -f "$HOME/out/firmware-qa.json"
+            cp -a "$HOME/out/." artifact/
+          fi
+          for f in imagebuilder.log "$HOME/out/arm-validation.log" "$HOME/out/restore-validation.log" "$HOME/out/web-validation.log" "$HOME/out/iptv-validation.log"; do
+            if [[ -f "$f" ]]; then cp "$f" artifact/diagnostics/; fi
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: TEST-Lucky-IPTV-${{ matrix.device }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifact/
+          retention-days: 30
+          if-no-files-found: error

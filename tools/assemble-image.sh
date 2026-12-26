@@ -85,7 +85,11 @@ if [[ "${PONWRT_APK_PROXY_TEST_ASSEMBLY:-0}" == 1 ]]; then
     proxy_enabled=1
     incoming="${PROXY_TEST_PACKAGES:?}"
 elif [[ "${PONWRT_APK_PROXY_ASSEMBLY:-0}" == 1 ]]; then
-    [[ "${GITHUB_REF:-}" == refs/heads/main ]]
+    if [[ "${PONWRT_LUCKY_IPTV_TEST:-0}" == 1 ]]; then
+        [[ "${GITHUB_REF:-}" == refs/heads/lucky-iptv-dae-test ]]
+    else
+        [[ "${GITHUB_REF:-}" == refs/heads/main ]]
+    fi
     proxy_enabled=1
     incoming="${PROXY_PACKAGES:--}"
     if [[ "$incoming" != "-" ]]; then
@@ -96,6 +100,9 @@ if [[ "$proxy_enabled" == 1 ]]; then
     bash "$REPO_DIR/tools/apk-proxy/install-packages.sh" "$WORK_DIR/ib" "$WORK_DIR/source/files" "$WORK_DIR/proxy-userspace" "$incoming" bundle
     PACKAGES="$(printf '%s\n' $PACKAGES | awk '$0!="apk-openssl" && $0!="bash" && $0!="ruby" && $0!="ruby-yaml" && $0!="unzip"' | xargs)"
     PACKAGES+=" apk-openssl=3.0.5-r6 luci-app-openclash=0.48.002 bash ruby ruby-yaml unzip"
+    if [[ "${PONWRT_LUCKY_IPTV_TEST:-0}" == 1 ]]; then
+        PACKAGES+=" $(jq -er '.packages[]|.name+"="+.version' "$REPO_DIR/tools/iptv/inputs.json" | xargs)"
+    fi
     if [[ "${PONWRT_APK_PROXY_ASSEMBLY:-0}" == 1 ]]; then
         PACKAGES+=" luci-app-airoha-npu=$(jq -er .version "$REPO_DIR/tools/npu/inputs.json")"
     fi
@@ -104,6 +111,9 @@ fi
 # test-only packages are staged. LuCI derives every module's ?v= from luci.js.
 cache_manifest="$WORK_DIR/luci-resource-version.json"
 cache_args=(--pin "$luci_pin" --lock "sources.lock.json=$REPO_DIR/sources.lock.json" --lock "lucky-feed.json=$REPO_DIR/lucky-feed.json" --lock "public-source-fetch=$REPO_DIR/tools/fetch-pinned-github.sh")
+if [[ "${PONWRT_LUCKY_IPTV_TEST:-0}" == 1 ]]; then
+    cache_args+=(--lock "iptv-inputs.json=$REPO_DIR/tools/iptv/inputs.json")
+fi
 if [[ "$proxy_enabled" == 1 ]]; then
     cache_args+=(--lock "proxy-inputs.json=$REPO_DIR/tools/apk-proxy/test-inputs.json")
 fi
@@ -117,10 +127,12 @@ bash "$REPO_DIR/tools/fetch-pinned-github.sh" immortalwrt/luci "$luci_pin" "modu
 node "$REPO_DIR/tests/test-luci-cache-loader.js" "$WORK_DIR/luci-loader.js" "$header" "$cache_manifest"
 # Do not expose the read-only API credential to package install scripts.
 unset GH_TOKEN GITHUB_TOKEN
+disabled_services="tailscale"
+if [[ "${PONWRT_LUCKY_IPTV_TEST:-0}" == 1 ]]; then disabled_services+=" igmpproxy udpxy"; fi
 make -C "$WORK_DIR/ib" image PROFILE="$PONWRT_DEVICE" PACKAGES="$PACKAGES" \
     FILES="$WORK_DIR/source/files" BIN_DIR="$WORK_DIR/source/bin/targets/airoha/$PONWRT_SOC" \
     CONFIG_TARGET_ROOTFS_INITRAMFS= ROOTFS_FILESYSTEM=squashfs ADD_LOCAL_KEY=1 \
-    DISABLED_SERVICES="tailscale"
+    DISABLED_SERVICES="$disabled_services"
 # Check the assembled rootfs too, including builds that reuse an older base.
 mapfile -t keep_rules < <(find "$WORK_DIR/ib/build_dir" -path '*/root-*/lib/upgrade/keep.d/ponwrt-update' -type f)
 [[ ${#keep_rules[@]} == 1 ]] || { echo 'Missing or ambiguous updater backup rules in rootfs'; exit 1; }

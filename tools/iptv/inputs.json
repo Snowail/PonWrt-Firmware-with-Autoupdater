@@ -1,0 +1,49 @@
+{
+  "source": "https://downloads.immortalwrt.org/snapshots/packages/aarch64_cortex-a53",
+  "key_der_sha256": "9a6ac8ddd08548de264d57115c46850b0e41464df0f102eb382945bc4cef4cef",
+  "packages": [
+    {
+      "name": "igmpproxy",
+      "version": "0.4-r1",
+      "arch": "aarch64_cortex-a53",
+      "depends": [
+        "libc"
+      ],
+      "section": "packages",
+      "sha256": "87fce517ca87b1470f4ebb77174b802fa104e4b92ab794c3df4c2414a5b43f6b"
+    },
+    {
+      "name": "luci-app-udpxy",
+      "version": "26.288.69563~17f97c0",
+      "arch": "noarch",
+      "depends": [
+        "libc",
+        "luci-base",
+        "udpxy"
+      ],
+      "section": "luci",
+      "sha256": "bbb51e86c679380ac408fdf6eec98258acbb4cf5b90f6bc81b403aa06bfb9e0e"
+    },
+    {
+      "name": "luci-i18n-udpxy-zh-cn",
+      "version": "26.347.31868~dacb564",
+      "arch": "noarch",
+      "depends": [
+        "libc",
+        "luci-app-udpxy"
+      ],
+      "section": "luci",
+      "sha256": "132220f0110cc78bd783e4d59e77353d62dd72c464c1150e77398e94abd65596"
+    },
+    {
+      "name": "udpxy",
+      "version": "2024.03.03~23b43437-r1",
+      "arch": "aarch64_cortex-a53",
+      "depends": [
+        "libc"
+      ],
+      "section": "packages",
+      "sha256": "55369717f5dedba0407288f54cbf2bc89f429e0c3aad5270d8d93813c6351f7e"
+    }
+  ]
+}

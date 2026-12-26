@@ -42,6 +42,9 @@ chmod 0755 "$files/etc/init.d/openclash" "$files/etc/uci-defaults/luci-openclash
 if [[ "${PONWRT_APK_PROXY_ASSEMBLY:-0}" == 1 ]]; then
     bash "$repo/tools/npu/package.sh" "$ib" "$files" "$stage/npu" "$stage/feed"
 fi
+if [[ "${PONWRT_LUCKY_IPTV_TEST:-0}" == 1 ]]; then
+    bash "$repo/tools/iptv/install.sh" "$apk" "$files" "$stage/iptv" "$stage/feed"
+fi
 # Retain the normal image's signed package index; imported packages alone get a fresh
 # ephemeral assembly key whose public half is trusted ONLY by Image Builder.
 key="$stage/private.pem"; (umask 077; openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:prime256v1 -out "$key")
