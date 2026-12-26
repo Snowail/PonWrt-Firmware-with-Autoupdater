@@ -79,16 +79,23 @@ assert digest(root/"usr/lib/lua/luci/i18n/airoha-npu.zh-cn.lmo")==npu["translati
 assert (root/"usr/libexec/rpcd/luci.airoha_npu").is_file()
 assert "PASS actual ARM64 Airoha NPU gated RPC" in (out/"arm-validation.log").read_text()
 cache=json.loads((out/"luci-resource-version.json").read_text())
-core=digest(root/"etc/openclash/core/clash_meta")
-assert core==cfg["openclash"]["core_sha256"]
+if (root/"usr/bin/dae").is_file():
+    dl=json.loads((repo/"tools/dae-preinstall/inputs.json").read_text())
+    import subprocess
+    subprocess.run([sys.executable,str(repo/"tools/dae-preinstall/verify-root.py"),str(root),str(manifest)],check=True)
+    assert "PASS actual ARM64 DAE 2.1.3 validate" in (out/"arm-validation.log").read_text()
+    runtime=dict(dae_version=next(x["version"] for x in dl["packages"] if x["name"]=="dae"),dae_core_sha256=digest(root/"usr/bin/dae"),dae_inputs_sha256=digest(repo/"tools/dae-preinstall/inputs.json"))
+else:
+    core=digest(root/"etc/openclash/core/clash_meta")
+    assert core==cfg["openclash"]["core_sha256"]
+    runtime=dict(openclash_version=cfg["openclash"]["version"],mihomo_version=cfg["openclash"]["core_version"],core_sha256=core)
 kernel=kernel_manifest(manifest)
 if previous:
     assert kernel==kernel_manifest(work/"previous.manifest")
 files=[meta["file"],manifest.name,"capacity.json","luci-resource-version.json","arm-validation.log","restore-validation.log","web-validation.log"]
 doc=dict(schema=1,device=meta["device"],soc=meta["target"],pin=meta["commit"],source_sha=os.environ["GITHUB_SHA"],
          run_id=os.environ["GITHUB_RUN_ID"],run_attempt=os.environ["GITHUB_RUN_ATTEMPT"],
-         apk_version=cfg["apk_version"],openclash_version=cfg["openclash"]["version"],mihomo_version=cfg["openclash"]["core_version"],
-         core_sha256=core,npu_version=npu["version"],npu_commit=npu["commit"],npu_source_sha256=npu["source_sha256"],npu_translation_sha256=npu["translation_sha256"],luci_generation=cache["generation"],kernel_kmods_sha256=kernel,kernel_reused=bool(previous),
+         apk_version=cfg["apk_version"],**runtime,npu_version=npu["version"],npu_commit=npu["commit"],npu_source_sha256=npu["source_sha256"],npu_translation_sha256=npu["translation_sha256"],luci_generation=cache["generation"],kernel_kmods_sha256=kernel,kernel_reused=bool(previous),
          previous_kernel_kmods_sha256=kernel if previous else None,previous_manifest=previous or None,
          files={n:digest(out/n) for n in files})
 assert doc["files"][meta["file"]]==meta["sha256"]

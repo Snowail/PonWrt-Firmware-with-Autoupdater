@@ -18,3 +18,16 @@ samba4-server
 nlbwmon
 luci-app-nlbwmon
 luci-i18n-nlbwmon-*
+
+# Optional userspace, not included in core firmware. Normal APK feeds remain.
+adguardhome
+luci-app-adguardhome
+luci-i18n-adguardhome-*
+tailscale
+luci-app-tailscale-community
+luci-i18n-tailscale-community-*
+luci-app-openclash
+luci-i18n-openclash-*
+ruby
+ruby-*
+libruby*

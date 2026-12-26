@@ -1,0 +1,175 @@
+{
+  "schema": 1,
+  "arch": "aarch64_cortex-a53",
+  "pin": "c2dec6dfb81255ba739eec13f186573318316fb8",
+  "dae_source": "https://github.com/daeuniverse/dae/tree/0d85246c7aec30ca02bf82fcae213587f162de5c",
+  "package_source": "https://github.com/daeuniverse/openwrt-packages/tree/e28378fe188d5b4edfc1d4be2e5f933df3396789",
+  "keys": {
+    "dae": "5aae30568b7e08f86ea3e72a19fa281d835ba4eff8ab38849abcd2b0884c6cd5",
+    "openwrt": "27d61d827d64ccf2f46dce5f52aec6279404d4a00686dafb22f52f3b4ee675f8"
+  },
+  "repositories": {
+    "dae": {
+      "url": "https://openwrt.daeuniverse.org/25.12/packages/aarch64_cortex-a53",
+      "index_sha256": "c9e53af8a6b372764dfe9bcd462311f3881b7099d68dde07aff24cc392b1d081"
+    },
+    "packages": {
+      "url": "https://downloads.openwrt.org/releases/25.12.7/packages/aarch64_cortex-a53/packages",
+      "index_sha256": "dc9215bb81f357aa3ee309f1e5fd9ab5b6e47953ccf4a4094ec0a68efe5af6b1"
+    },
+    "base": {
+      "url": "https://downloads.openwrt.org/releases/25.12.7/packages/aarch64_cortex-a53/base",
+      "index_sha256": "4ce772d28b50ba6b3d29354dbb06f9c68b06459f53fe0c1935a4d8a3b2d18be2"
+    }
+  },
+  "packages": [
+    {
+      "name": "dae",
+      "version": "2.1.3-r1",
+      "arch": "aarch64_cortex-a53",
+      "repository": "dae",
+      "file": "dae-2.1.3-r1.apk",
+      "sha256": "22d123a27a48e225d3efd603b669f8af45f3e8a3fa2a42c5733b1e9b18774564",
+      "size": 12383450,
+      "index_hash": "0b025d16e931ce893132cbfe2f20df9d58f710eaebb4f93343649bd35f7eb27f",
+      "depends": [
+        "ca-bundle",
+        "kmod-sched-bpf",
+        "kmod-sched-core",
+        "kmod-veth",
+        "libc",
+        "v2ray-geoip",
+        "v2ray-geosite",
+        "vmlinux-btf"
+      ]
+    },
+    {
+      "name": "luci-app-dae",
+      "version": "26.321.09425~739e580",
+      "arch": "noarch",
+      "repository": "dae",
+      "file": "luci-app-dae-26.321.09425~739e580.apk",
+      "sha256": "a4f72ba05594b0a871584fe0c79abe34dce9da6d5d7784c7f51f6bb4a700ab1c",
+      "size": 1700,
+      "index_hash": "0642fdf6d8df03dc441855114534ed8b10d175c20b1f4a1405086a25a526e7a4",
+      "depends": [
+        "dae",
+        "libc",
+        "luci-lib-daeuniverse"
+      ]
+    },
+    {
+      "name": "luci-i18n-daeuniverse-zh-cn",
+      "version": "26.321.09425~739e580",
+      "arch": "noarch",
+      "repository": "dae",
+      "file": "luci-i18n-daeuniverse-zh-cn-26.321.09425~739e580.apk",
+      "sha256": "d85758e055a9fae15c56763e8583e6e155d1bc39dacea38312ac6c2d7b5ad434",
+      "size": 3035,
+      "index_hash": "cf5cc7063ab0ab7c9ac1cc570e70eca7a52decff1bcbdada31ec580b64728d67",
+      "depends": [
+        "libc",
+        "luci-lib-daeuniverse"
+      ]
+    },
+    {
+      "name": "luci-lib-daeuniverse",
+      "version": "26.321.09425~739e580",
+      "arch": "noarch",
+      "repository": "dae",
+      "file": "luci-lib-daeuniverse-26.321.09425~739e580.apk",
+      "sha256": "652aa56b169c7f11982d94b104e28d70a1532812440cd66c117d92ff642b653c",
+      "size": 12282,
+      "index_hash": "cff1f7ef53adae8df2a526e344f6386a38868563ef82e0c69594debd95bb57c4",
+      "depends": [
+        "coreutils-timeout",
+        "flock",
+        "jshn",
+        "libc",
+        "luci-base"
+      ]
+    },
+    {
+      "name": "v2ray-geoip",
+      "version": "202610050438-r1",
+      "arch": "noarch",
+      "repository": "packages",
+      "file": "v2ray-geoip-202610050438-r1.apk",
+      "sha256": "33a849f334feb3d9e54cff93b1c578fdf6795eb2459702fe697104ca59379380",
+      "size": 4527117,
+      "index_hash": "8ade761fd91a98e683f4255eb080dddee6cf622c09a0f32837b2e77dbad2cde9",
+      "depends": [
+        "libc"
+      ]
+    },
+    {
+      "name": "v2ray-geosite",
+      "version": "20261009101206-r1",
+      "arch": "noarch",
+      "repository": "packages",
+      "file": "v2ray-geosite-20261009101206-r1.apk",
+      "sha256": "32734a4e5c4ecbe2c05de3def3cb9df26340bdcf11b325ba79ae837e74cd5a68",
+      "size": 675199,
+      "index_hash": "2629ebffce0dc563f4ba608b314fd1b34d307fb093372ca6939435c2ed493272",
+      "depends": [
+        "libc"
+      ]
+    },
+    {
+      "name": "coreutils",
+      "version": "9.9-r2",
+      "arch": "aarch64_cortex-a53",
+      "repository": "packages",
+      "file": "coreutils-9.9-r2.apk",
+      "sha256": "76d24807c033bf9f0d9baeb304a80266c62de188dab5ab761bfda8db75948dbb",
+      "size": 732,
+      "index_hash": "29a8a1ba22c8a1d613a557ecc6086472de86f7c34b84202dcdd6a670204a8516",
+      "depends": [
+        "libc"
+      ]
+    },
+    {
+      "name": "coreutils-timeout",
+      "version": "9.9-r2",
+      "arch": "aarch64_cortex-a53",
+      "repository": "packages",
+      "file": "coreutils-timeout-9.9-r2.apk",
+      "sha256": "84443148b606ce5bda937244409dca3c465a7310b181d4f4a49ba58f0163ef90",
+      "size": 19645,
+      "index_hash": "edb9513d972f985b00d5d0dda9c2d4cfd7c66f6aa8adee2811545ec8b4d047ac",
+      "depends": [
+        "coreutils",
+        "libc",
+        "librt"
+      ]
+    },
+    {
+      "name": "flock",
+      "version": "2.41.5-r1",
+      "arch": "aarch64_cortex-a53",
+      "repository": "base",
+      "file": "flock-2.41.5-r1.apk",
+      "sha256": "09baeb293e12f7bbae97a431a5ebf0da623dbc62e1920f19cb5476a20414c474",
+      "size": 12673,
+      "index_hash": "cb0e7e64f232851053061ed8717bc65af444bb97b861d8333205c34a950d3e7e",
+      "depends": [
+        "libc",
+        "librt"
+      ]
+    }
+  ],
+  "payload_sha256": {
+    "usr/bin/dae": "7c4fae103dc357e4045bf354f6689487801eed119df7925c1fb7f0b3e89c782d",
+    "www/luci-static/resources/view/dae/main.js": "f814d980ecafeb3d2ef649dab143733b74c683eb1f1bc6565ed61950e34982a8",
+    "www/luci-static/resources/daeuniverse/service.js": "df9cf0dc436c348f972ff3039da0ec95e89968e814cd307ea8db165366a20515",
+    "usr/share/luci/menu.d/luci-app-dae.json": "281a1119f3fa970319b098c5f4547cd9293c827caed6840be44db09840b4c3a9",
+    "usr/share/rpcd/acl.d/luci-app-dae.json": "25762e0a33b27f6c6ce26ea558ad317b41e9279b2e38dafeeab7737ce3fdd51d",
+    "usr/lib/lua/luci/i18n/daeuniverse.zh-cn.lmo": "d5d9ba663d99d52babffe7ceb47c730f945313e9aa654398622784442abc9aef",
+    "usr/libexec/daeuniverse-pkg": "9bca8f83db7675e121cf6f006c6763c51b18ef715704f7237ac40c7d580937c3",
+    "etc/init.d/dae": "70e6615d7fab425d9dbe4f555a9948f8ba863cc317ece9080730e1666d952d61",
+    "usr/share/v2ray/geoip.dat": "4ff4b2ec242a9e87b296ba27ddb85f8311e8d3e071eaebac5be9231c60e408dd",
+    "usr/share/v2ray/geosite.dat": "51fcbfa2bf420e678a4c1f764ad8b2e668f99ac95fae147bb7aea7f75f96a641",
+    "usr/bin/util-linux-flock": "fe2adaf834d798db276b8bad95a1dafb764c9498bfd532e3e7a571aaf450525e",
+    "usr/libexec/timeout-coreutils": "75e3b875623c4343b06e6012784fc1577af094ef9df0d80263a7b1c4b77b0df0"
+  }
+}

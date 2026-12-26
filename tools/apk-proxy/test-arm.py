@@ -203,25 +203,40 @@ with tempfile.TemporaryDirectory(prefix="ponwrt-arm-test-") as td:
         apk(f"https://127.0.0.1:{untrusted.server_port}/packages.adb","bad-tls","update","--force-refresh",ok=False)
         assert not list((guest/"tmp").glob("ponwrt-apk-*")), "Leaked named downloader temporary files"
     print("PASS real ARM64 APK: proxy HTTPS CONNECT + HTTP GET, three production signature-verified APK downloads byte-identical, direct fallback, blank direct, tamper and invalid TLS refusal, no named tmp residue.")
-    # Core version check does not start a daemon or load subscriptions.
-    core=run("/etc/openclash/core/clash_meta","-v")
-    assert "v1.19.36" in core, "Unexpected stable core version"
-    watched=["firewall","network","dhcp","uhttpd","ucitrack","nginx"]
-    def hashes():
-        return {n:hashlib.sha256((guest/"etc/config"/n).read_bytes()).hexdigest() if (guest/"etc/config"/n).exists() else None for n in watched}
-    before=hashes()
-    # Execute first-boot config initialization and guarded service boot only in
-    # this disposable network namespace/chroot. Never print created credentials.
-    run("/bin/bash","/etc/uci-defaults/luci-openclash")
-    run("/bin/sh","/etc/rc.common","/etc/init.d/openclash","boot")
-    assert before==hashes(),"Disabled OpenClash modified unrelated configuration"
-    assert run("/sbin/uci","-q","get","openclash.config.enable").strip()=="0"
-    assert not (guest/"tmp/etc/openclash.include").exists()
-    assert not (guest/"lib/upgrade/keep.d/luci-app-openclash").exists()
-    keep=(guest/"lib/upgrade/keep.d/openclash-ponwrt").read_text().splitlines()
-    assert "/etc/openclash/config/" in keep and "/etc/config/openclash" in keep
-    assert "/etc/openclash/" not in keep and not any("/core/" in x for x in keep)
-    print("PASS actual ARM64 Mihomo v1.19.36, OpenClash first boot and disabled service guard, networking/firewall/DNS/web config unchanged.")
+    if (guest/"usr/bin/dae").is_file():
+        core=run("/usr/bin/dae","--version")
+        assert "dae version 2.1.3" in core
+        watched=["firewall","network","dhcp","uhttpd","ucitrack","nginx"]
+        def hashes():
+            return {n:hashlib.sha256((guest/"etc/config"/n).read_bytes()).hexdigest() if (guest/"etc/config"/n).exists() else None for n in watched}
+        before=hashes()
+        run("/usr/bin/dae","validate","-c","/etc/dae/config.dae")
+        run("/bin/sh","-c",". /etc/uci-defaults/90-dae-autostart")
+        run("/bin/sh","/etc/rc.common","/etc/init.d/dae","boot")
+        assert before==hashes(),"Disabled DAE modified unrelated network configuration"
+        assert run("/sbin/uci","-q","get","dae.config.enabled").strip()=="0"
+        assert not (guest/"etc/openclash/core/clash_meta").exists()
+        print("PASS actual ARM64 DAE 2.1.3 validate, disabled boot leaves networking/firewall/DNS/web unchanged")
+    else:
+        # Core version check does not start a daemon or load subscriptions.
+        core=run("/etc/openclash/core/clash_meta","-v")
+        assert "v1.19.36" in core, "Unexpected stable core version"
+        watched=["firewall","network","dhcp","uhttpd","ucitrack","nginx"]
+        def hashes():
+            return {n:hashlib.sha256((guest/"etc/config"/n).read_bytes()).hexdigest() if (guest/"etc/config"/n).exists() else None for n in watched}
+        before=hashes()
+        # Execute first-boot config initialization and guarded service boot only in
+        # this disposable network namespace/chroot. Never print created credentials.
+        run("/bin/bash","/etc/uci-defaults/luci-openclash")
+        run("/bin/sh","/etc/rc.common","/etc/init.d/openclash","boot")
+        assert before==hashes(),"Disabled OpenClash modified unrelated configuration"
+        assert run("/sbin/uci","-q","get","openclash.config.enable").strip()=="0"
+        assert not (guest/"tmp/etc/openclash.include").exists()
+        assert not (guest/"lib/upgrade/keep.d/luci-app-openclash").exists()
+        keep=(guest/"lib/upgrade/keep.d/openclash-ponwrt").read_text().splitlines()
+        assert "/etc/openclash/config/" in keep and "/etc/config/openclash" in keep
+        assert "/etc/openclash/" not in keep and not any("/core/" in x for x in keep)
+        print("PASS actual ARM64 Mihomo v1.19.36, OpenClash first boot and disabled service guard, networking/firewall/DNS/web config unchanged.")
 
     # Actual ARM64 NPU RPC in disposable non-hardware rootfs: monitoring
     # may be unavailable; all write methods must reject missing capability/input.

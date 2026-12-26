@@ -1,5 +1,3 @@
-adguardhome
-luci-app-adguardhome
 lucky
 luci-app-lucky
 luci-i18n-lucky-zh-cn
@@ -9,8 +7,6 @@ luci-proto-wireguard
 kmod-wireguard
 wireguard-tools
 openssh-sftp-server
-luci-app-tailscale-community
-tailscale
 bind-dig
 ethtool-full
 htop

@@ -2,7 +2,7 @@
 # Local assembly-only repo: no production signing key or public repo write.
 set -euo pipefail
 ib=${1:?}; files=${2:?}; stage=${3:?}; incoming=${4:?}; core_mode=${5:-bundle}
-[[ "$core_mode" == bundle || "$core_mode" == download ]]
+[[ "$core_mode" == bundle || "$core_mode" == download || "$core_mode" == dae ]]
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 cfg="$repo/tools/apk-proxy/test-inputs.json"
 apk="$ib/staging_dir/host/bin/apk"
@@ -10,6 +10,10 @@ mkdir -p "$stage/feed" "$stage/keys" "$stage/oc"
 if [[ "$incoming" != "-" ]]; then
   (cd "$incoming"; sha256sum -c sha256sums)
 fi
+if [[ "$core_mode" == dae ]]; then
+    python3 "$repo/tools/apk-proxy/select-packages.py" "$apk" "$ib/packages" "$incoming" "$stage/feed" -
+    python3 "$repo/tools/dae-preinstall/stage.py" "$apk" "$ib/packages" "$files" "$stage/feed" "$stage/dae"
+else
 url=$(jq -er .openclash.apk "$cfg")
 curl -fsSL --retry 5 --retry-all-errors "$url" -o "$stage/oc/luci-app-openclash-0.48.002.apk"
 printf '%s  %s\n' "$(jq -er .openclash.sha256 "$cfg")" "$stage/oc/luci-app-openclash-0.48.002.apk" | sha256sum -c -
@@ -39,6 +43,7 @@ cp "$payload/etc/init.d/openclash" "$files/etc/init.d/openclash"
 cp "$payload/etc/uci-defaults/luci-openclash" "$files/etc/uci-defaults/luci-openclash"
 cp "$repo/tools/apk-proxy/openclash-overlay/lib/upgrade/keep.d/openclash-ponwrt" "$files/lib/upgrade/keep.d/"
 chmod 0755 "$files/etc/init.d/openclash" "$files/etc/uci-defaults/luci-openclash"
+fi
 if [[ "${PONWRT_APK_PROXY_ASSEMBLY:-0}" == 1 ]]; then
     bash "$repo/tools/npu/package.sh" "$ib" "$files" "$stage/npu" "$stage/feed"
 fi

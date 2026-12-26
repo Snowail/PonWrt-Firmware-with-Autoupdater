@@ -38,7 +38,7 @@ if __name__ == "__main__":
     required = set(Path(sys.argv[3]).read_text().split()) | {"luci-app-ponwrt-update"}
     if os.environ.get("PONWRT_LUCKY_IPTV_TEST")=="1":
         assert (os.environ.get("GITHUB_REF")=="refs/heads/lucky-iptv-dae-test" or
-                (os.environ.get("GITHUB_REF")=="refs/heads/dae-kernel-support-test" and os.environ.get("PONWRT_DAE_KERNEL_TEST")=="1"))
+                (os.environ.get("GITHUB_REF") in ("refs/heads/dae-kernel-support-test","refs/heads/dae-core-preinstall-test") and os.environ.get("PONWRT_DAE_KERNEL_TEST")=="1"))
         external={p["name"] for p in json.loads((Path(__file__).resolve().parent/"iptv/inputs.json").read_text())["packages"]}
         required-=external
     if required - set(packages):

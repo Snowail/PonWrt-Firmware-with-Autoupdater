@@ -1,0 +1,13 @@
+/etc/config/openclash
+/etc/openclash/config/
+/etc/openclash/proxy_provider/
+/etc/openclash/rule_provider/
+/etc/openclash/custom/
+/etc/openclash/overwrite/
+/etc/openclash/history/
+/etc/config/adguardhome
+/etc/adguardhome/adguardhome.yaml
+/etc/config/tailscale
+/etc/tailscale/tailscaled.state
+/etc/config/dae
+/etc/dae/

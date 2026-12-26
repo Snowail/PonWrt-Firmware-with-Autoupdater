@@ -1,0 +1,12 @@
+# PonWrt safe starting point. DAE stays disabled on installation.
+# Add your own LAN/WAN interface selection, upstreams and nodes before enabling.
+global {
+  tproxy_port: 12345
+  tproxy_port_protect: true
+  auto_config_kernel_parameter: false
+  disable_waiting_network: true
+  pprof_port: 0
+}
+routing {
+  fallback: direct
+}

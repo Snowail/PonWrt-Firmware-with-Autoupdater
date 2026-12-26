@@ -85,13 +85,15 @@ if [[ "${PONWRT_REUSE_LUCKY_BASE:-0}" == 1 ]]; then
     done
 fi
 proxy_enabled=0
+core_mode=dae
 if [[ "${PONWRT_APK_PROXY_TEST_ASSEMBLY:-0}" == 1 ]]; then
     [[ "$PONWRT_DEVICE" == nokia_xg-040g-md-ubi && "$PONWRT_SOC" == an7581 && "${GITHUB_REF:-}" == refs/heads/apk-proxy-openclash-test ]]
     proxy_enabled=1
+    core_mode=bundle
     incoming="${PROXY_TEST_PACKAGES:?}"
 elif [[ "${PONWRT_APK_PROXY_ASSEMBLY:-0}" == 1 ]]; then
     if [[ "${PONWRT_LUCKY_IPTV_TEST:-0}" == 1 ]]; then
-        [[ "${GITHUB_REF:-}" == refs/heads/lucky-iptv-dae-test || ( "${GITHUB_REF:-}" == refs/heads/dae-kernel-support-test && "${PONWRT_DAE_KERNEL_TEST:-0}" == 1 ) ]]
+        [[ "${GITHUB_REF:-}" == refs/heads/lucky-iptv-dae-test || ( "${GITHUB_REF:-}" == refs/heads/dae-kernel-support-test && "${PONWRT_DAE_KERNEL_TEST:-0}" == 1 ) || ( "${GITHUB_REF:-}" == refs/heads/dae-core-preinstall-test && "${PONWRT_DAE_KERNEL_TEST:-0}" == 1 ) ]]
     else
         [[ "${GITHUB_REF:-}" == refs/heads/main ]]
     fi
@@ -102,9 +104,14 @@ elif [[ "${PONWRT_APK_PROXY_ASSEMBLY:-0}" == 1 ]]; then
     fi
 fi
 if [[ "$proxy_enabled" == 1 ]]; then
-    bash "$REPO_DIR/tools/apk-proxy/install-packages.sh" "$WORK_DIR/ib" "$WORK_DIR/source/files" "$WORK_DIR/proxy-userspace" "$incoming" bundle
-    PACKAGES="$(printf '%s\n' $PACKAGES | awk '$0!="apk-openssl" && $0!="bash" && $0!="ruby" && $0!="ruby-yaml" && $0!="unzip"' | xargs)"
-    PACKAGES+=" apk-openssl=3.0.5-r6 luci-app-openclash=0.48.002 bash ruby ruby-yaml unzip"
+    bash "$REPO_DIR/tools/apk-proxy/install-packages.sh" "$WORK_DIR/ib" "$WORK_DIR/source/files" "$WORK_DIR/proxy-userspace" "$incoming" "$core_mode"
+    if [[ "$core_mode" == dae ]]; then
+        PACKAGES="$(printf '%s\n' $PACKAGES | awk '$0!="apk-openssl" && $0!="dae" && $0!="luci-app-dae" && $0!="luci-lib-daeuniverse" && $0!="luci-i18n-daeuniverse-zh-cn" && $0!="v2ray-geoip" && $0!="v2ray-geosite" && $0!="coreutils" && $0!="coreutils-timeout" && $0!="flock"' | xargs)"
+        PACKAGES+=" apk-openssl=3.0.5-r6 $(jq -er '.packages[]|.name+"="+.version' "$REPO_DIR/tools/dae-preinstall/inputs.json" | xargs)"
+    else
+        PACKAGES="$(printf '%s\n' $PACKAGES | awk '$0!="apk-openssl" && $0!="bash" && $0!="ruby" && $0!="ruby-yaml" && $0!="unzip"' | xargs)"
+        PACKAGES+=" apk-openssl=3.0.5-r6 luci-app-openclash=0.48.002 bash ruby ruby-yaml unzip"
+    fi
     if [[ "${PONWRT_LUCKY_IPTV_TEST:-0}" == 1 ]]; then
         libver=$(jq -er .required_base_openssl "$REPO_DIR/tools/iptv/inputs.json")
         test -f "$WORK_DIR/ib/packages/libopenssl3-$libver.apk"
@@ -125,6 +132,11 @@ if [[ "${PONWRT_LUCKY_IPTV_TEST:-0}" == 1 ]]; then
 fi
 if [[ "$proxy_enabled" == 1 ]]; then
     cache_args+=(--lock "proxy-inputs.json=$REPO_DIR/tools/apk-proxy/test-inputs.json")
+    if [[ "$core_mode" == dae ]]; then
+        for f in inputs.json stage.py config.dae daeuniverse.pem openwrt-25.12.pem; do
+            cache_args+=(--lock "dae-$f=$REPO_DIR/tools/dae-preinstall/$f")
+        done
+    fi
 fi
 if [[ "${PONWRT_APK_PROXY_ASSEMBLY:-0}" == 1 ]]; then
     for f in inputs.json prepare.py safe-controls.patch advanced.sh zh_Hans.po package.sh; do
@@ -144,6 +156,8 @@ node "$REPO_DIR/tests/test-luci-cache-loader.js" "$WORK_DIR/luci-loader.js" "$he
 # Do not expose the read-only API credential to package install scripts.
 unset GH_TOKEN GITHUB_TOKEN
 disabled_services="tailscale"
+# DAE upstream boot guard reads enabled=0; retain boot link so future
+# explicit enablement works without UCI scripts touching network on fresh boot.
 if [[ "${PONWRT_LUCKY_IPTV_TEST:-0}" == 1 ]]; then disabled_services+=" igmpproxy udpxy"; fi
 make -C "$WORK_DIR/ib" image PROFILE="$PONWRT_DEVICE" PACKAGES="$PACKAGES" \
     FILES="$WORK_DIR/source/files" BIN_DIR="$WORK_DIR/source/bin/targets/airoha/$PONWRT_SOC" \
@@ -201,6 +215,9 @@ fi
 
 if [[ "$proxy_enabled" == 1 ]]; then
     grep -Fxq "apk-openssl - 3.0.5-r6" "${manifest[0]}"
+    if [[ "$core_mode" == dae ]]; then
+        python3 "$REPO_DIR/tools/dae-preinstall/verify-root.py" "$rootfs" "${manifest[0]}"
+    else
     grep -Fxq "luci-app-openclash - 0.48.002" "${manifest[0]}"
     for p in bash ruby ruby-yaml unzip; do grep -q "^$p " "${manifest[0]}"; done
     grep -Eq "^[[:space:]]*option enable '0'" "$rootfs/etc/config/openclash"
@@ -208,6 +225,7 @@ if [[ "$proxy_enabled" == 1 ]]; then
     cmp "$WORK_DIR/source/files/etc/init.d/openclash" "$rootfs/etc/init.d/openclash"
     cmp "$WORK_DIR/source/files/etc/uci-defaults/luci-openclash" "$rootfs/etc/uci-defaults/luci-openclash"
     cmp "$WORK_DIR/source/files/etc/openclash/core/clash_meta" "$rootfs/etc/openclash/core/clash_meta"
+    fi
     test ! -e "$rootfs/etc/apk/keys/ponwrt-proxy-test.pem"
     test ! -e "$rootfs/etc/apk/keys/ponwrt-proxy-assembly.pem"
     ! grep -R -E 'proxy-userspace|proxy-assembly|test-userspace' "$rootfs/etc/apk/repositories.d"

@@ -58,6 +58,7 @@ EXTRA_PACKAGES=(
   "CONFIG_PACKAGE_iperf3=y"
   "CONFIG_PACKAGE_curl=y"                    # 更新检查需要（支持代理）
   "CONFIG_PACKAGE_jsonfilter=y"
+  "CONFIG_PACKAGE_librt=y"                     # DAE LuCI userspace helpers share this exact base ABI
   "CONFIG_PACKAGE_ca-bundle=y"
   "CONFIG_PACKAGE_luci-app-ponwrt-update=y"   # 后端包，界面集成进备份/升级页
   "CONFIG_CCACHE_DIR=\"$HOME/ponwrt-ccache\""
@@ -70,7 +71,7 @@ while IFS= read -r pkg || [[ -n "$pkg" ]]; do
   fi
   EXTRA_PACKAGES+=("CONFIG_PACKAGE_${pkg}=y")
 done < "$REPO_DIR/public-packages.txt"
-# Both SoCs share the same reviewed kernel features; no DAE or geodata.
+# Both SoCs share the same reviewed kernel features; DAE userspace is staged separately.
 mapfile -t dae_config < "$REPO_DIR/tools/dae-kernel/config.fragment"
 EXTRA_PACKAGES+=("${dae_config[@]}")
 
@@ -231,7 +232,7 @@ if [[ "${PONWRT_APK_PROXY_TEST_ONLY:-0}" == 1 || "${PONWRT_APK_PROXY_ENABLED:-0}
   # The pinned APK recipe/source is checked in prepare.py. Future upstream
   # changes fail closed instead of silently dropping the proxy backend.
   python3 "$REPO_DIR/tools/apk-proxy/prepare.py" "$REPO_DIR" "$SRC_DIR"
-  for pkg in apk-openssl bash ruby ruby-yaml unzip; do EXTRA_PACKAGES+=("CONFIG_PACKAGE_${pkg}=y"); done
+  for pkg in apk-openssl; do EXTRA_PACKAGES+=("CONFIG_PACKAGE_${pkg}=y"); done
 fi
 say "[4/7] 生成 .config 并叠加定制项"
 python3 "$REPO_DIR/tools/prepare-config.py" "configs/${SOC}.config" .config "$SOC" "$DEV" "${EXTRA_PACKAGES[@]}"

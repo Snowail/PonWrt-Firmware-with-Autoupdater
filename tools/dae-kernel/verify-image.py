@@ -70,11 +70,17 @@ def main(base,ib,root,out):
     # Preserve every prior kernel module/package version incl PON r68.
     assert all(rows.get(k)==v for k,v in previous["kmods"].items()), [(k,v,rows.get(k)) for k,v in previous["kmods"].items() if rows.get(k)!=v]
     assert set(p["kmods"]+[p["btf_provider"]])<=names
-    assert not any(n in ("dae","luci-app-dae","v2ray-geoip","v2ray-geosite") or n.startswith(("dae-","luci-i18n-dae-")) for n in names)
-    for f in ("usr/bin/dae","etc/init.d/dae","etc/config/dae","etc/dae","usr/lib/debug/boot/vmlinux","usr/share/dae"):
-        assert not (root/f).exists(),f
+    # The kernel proof remains identical; the new core userspace is a separate
+    # verified layer. Never ship a detached mismatched debug vmlinux.
+    if "dae" in names:
+        import subprocess
+        subprocess.run([sys.executable,str(Path(__file__).resolve().parents[1]/"dae-preinstall/verify-root.py"),str(root),str(manifest)],check=True)
+    else:
+        assert not any(n in ("luci-app-dae","v2ray-geoip","v2ray-geosite") or n.startswith(("dae-","luci-i18n-dae-")) for n in names)
+        for f in ("usr/bin/dae","etc/init.d/dae","etc/config/dae","etc/dae","usr/share/dae"):
+            assert not (root/f).exists(),f
+        assert not list(root.glob("etc/rc.d/*dae"))
     assert not list(root.glob("usr/lib/debug/**/vmlinux*"))
-    assert not list(root.glob("etc/rc.d/*dae"))
     modules=root/"lib/modules"/p["kernel_release"]
     assert modules.is_dir(),modules
     for name in ("sch_ingress","cls_bpf","act_bpf","veth","xsk_diag"):
@@ -96,10 +102,10 @@ def main(base,ib,root,out):
     assert data in raw,"Final FIT lacks matching exact BTF"
     doc=dict(schema=1,soc=meta["target"],device=meta["device"],kernel_abi=version,kernel_compressed_bytes=compressed_bytes,
         image_bytes=image.stat().st_size,kernel_image_sha256=p["normal_image_sha256"],btf_sha256=p["btf_sha256"],
-        btf_bytes=len(data),matching_packages=p["kmods"],previous_kmods_retained=len(previous["kmods"]),btf_provider=p["btf_provider"],dae_preinstalled=False,
+        btf_bytes=len(data),matching_packages=p["kmods"],previous_kmods_retained=len(previous["kmods"]),btf_provider=p["btf_provider"],dae_preinstalled=("dae" in names),
         hardware_boot_tested=False)
     (out/"dae-image-qa.json").write_text(json.dumps(doc,indent=2,sort_keys=True)+"\n")
-    print("PASS final new kernel FIT exact BTF and matching APK/kernel ABI, no DAE runtime installed",json.dumps(doc,sort_keys=True))
+    print("PASS final new kernel FIT exact BTF and matching APK/kernel ABI and declared DAE runtime policy",json.dumps(doc,sort_keys=True))
 
 if __name__=="__main__":
     main(*map(Path,sys.argv[1:]))
