@@ -15,7 +15,7 @@ class CacheVersion(unittest.TestCase):
         self.pin="a"*40
     def root(self,name,change=None):
         root=self.base/name
-        resources=list(m.REQUIRED)+["www/luci-static/resources/ponwrt/notice.js","www/luci-static/resources/ponwrt/proxy.js","usr/bin/ponwrt-update-check"]
+        resources=list(m.REQUIRED)+["www/luci-static/resources/ponwrt/notice.js","www/luci-static/resources/ponwrt/proxy.js","usr/bin/ponwrt-update-check","usr/libexec/rpcd/ponwrt.local"]
         for n in resources:
             p=root/n;p.parent.mkdir(parents=True,exist_ok=True)
             data=(b'<script src="{{ resource }}/luci.js?v={# PKG_VERSION #}-{{ pkgs_update_time }}"></script>\n' if n==m.HEADER else n.encode()+b"\n")

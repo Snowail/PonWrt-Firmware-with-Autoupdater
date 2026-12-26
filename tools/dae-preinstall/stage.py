@@ -35,17 +35,24 @@ def stage(apk,base,files,out,work,offline=None):
     check(pin==LOCK["pin"],"DAE userspace lock is not approved for this PonWrt ABI pin")
     # Every kernel dependency comes from the existing verified PonWrt base.
     # Never download or install official OpenWrt 6.12 kmods/vmlinux on 6.18.
-    basepkgs={}
+    basepkgs={};basepaths={}
     for p in sorted(base.glob("*.apk")):
-        info=dump(apk,p)["info"];basepkgs[info["name"]]=info
+        info=dump(apk,p)["info"];basepkgs[info["name"]]=info;basepaths[info["name"]]=p
     for n in ("kernel","kmod-sched-core","kmod-sched-bpf","kmod-veth","vmlinux-btf-builtin","libc","librt","ca-bundle","jshn","luci-base"):
         check(n in basepkgs,"missing matching base dependency "+n)
     abi=basepkgs["kernel"]["version"]
     for n in ("kmod-sched-core","kmod-sched-bpf","kmod-veth"):
         check("kernel="+abi in basepkgs[n]["depends"],"kernel ABI mismatch "+n)
     check("vmlinux-btf" in basepkgs["vmlinux-btf-builtin"].get("provides",[]),"invalid builtin BTF provider")
-    # If existing exact base already supplies these helpers prefer it, but no
-    # other versions may accidentally replace the proven base system.
+    # Pure userland helpers built with the pinned PonWrt SDK are preferable.
+    # An older reused base missing all of these may use the exact audited
+    # official OpenWrt fallback; never replace existing base helpers.
+    helpers={"coreutils","coreutils-timeout","flock"}
+    present=helpers & set(basepkgs)
+    check(("coreutils" in present)==("coreutils-timeout" in present),"Incomplete coreutils pair in base")
+    if "coreutils" in present:
+        check(basepkgs["coreutils"]["version"]==basepkgs["coreutils-timeout"]["version"],"base coreutils version mismatch")
+    resolved={};actual_payload=dict(LOCK["payload_sha256"])
     for row in LOCK["packages"]:
         tag=row["repository"];p=work/row["file"];name=row["name"]
         i=published[tag].get(name,{})
@@ -65,19 +72,33 @@ def stage(apk,base,files,out,work,offline=None):
             run(apk,"mkndx","--allow-untrusted","--output",probe,p)
             d=dump(apk,probe)["packages"]
             check(len(d)==1 and d[0]["hashes"]==row["index_hash"],"package/index ADB mismatch "+name)
-        # No system ABI package imported. If the exact same helper exists in
-        # proven base, reuse it, otherwise stage only audited portable userspace.
-        if name in basepkgs and tag!="dae":
-            check(basepkgs[name]["version"]==row["version"],"existing helper differs: "+name)
+        # Select exact local same-ABI helper without silently replacing it.
+        # The entire standalone ImageBuilder archive is verified by the caller.
+        if name in present:
+            bi=basepkgs[name];bp=basepaths[name]
+            check(bi["arch"] in (LOCK["arch"],"noarch"),"bad base helper arch "+name)
+            check(set(bi.get("depends",[]))<=set(row["depends"]),"unexpected base helper dependency "+name)
+            resolved[name]={"version":bi["version"],"source":"ponwrt-base","archive_sha256":sha(bp)}
+            rel={"flock":"usr/bin/util-linux-flock","coreutils-timeout":"usr/libexec/timeout-coreutils"}.get(name)
+            if rel:
+                dest=work/("base-"+name);dest.mkdir(exist_ok=True)
+                run(apk,"--allow-untrusted","extract","--no-chown","--destination",dest,bp)
+                path=dest/rel;check(path.is_file() and not path.is_symlink(),"missing verified base helper "+rel)
+                actual_payload[rel]=sha(path)
         else:
+            check(name not in basepkgs or tag=="dae","existing data package version must be reviewed: "+name)
             check(not (out/p.name).exists(),"ambiguous package "+name)
             shutil.copyfile(p,out/p.name)
+            resolved[name]={"version":row["version"],"source":"pinned-official","archive_sha256":row["sha256"]}
     # Cache generation includes the actual verified LuCI bytes, not only
     # version numbers. Copy the upstream UI files unchanged; no core copy.
     for rel,h in LOCK["payload_sha256"].items():
         if not rel.startswith(("www/","usr/share/luci/","usr/share/rpcd/","usr/lib/lua/luci/i18n/","usr/libexec/daeuniverse-pkg")): continue
         src=work/"dae-payload"/rel;check(src.is_file() and not src.is_symlink() and sha(src)==h,"DAE UI payload mismatch "+rel)
         dst=files/rel;dst.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(src,dst);dst.chmod(0o755 if rel.startswith("usr/libexec/") else 0o644)
+    (work/"pins.txt").write_text("".join(n+"="+v["version"]+"\n" for n,v in sorted(resolved.items())))
+    att=files/"usr/share/ponwrt/dae-packages.json";att.parent.mkdir(parents=True,exist_ok=True)
+    att.write_text(json.dumps({"packages":resolved,"payload_sha256":actual_payload,"kernel_abi":abi},indent=2,sort_keys=True)+"\n");att.chmod(0o644)
     for dep,path in (("daeuniverse.pem","etc/apk/keys/daeuniverse.pem"),("config.dae","etc/dae/config.dae")):
         dst=files/path;dst.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(HERE/dep,dst);dst.chmod(0o600 if dep=="config.dae" else 0o644)
     cfg=files/"etc/config/dae";cfg.parent.mkdir(parents=True,exist_ok=True);cfg.write_text("config dae 'config'\n\toption enabled '0'\n\toption config_file '/etc/dae/config.dae'\n");cfg.chmod(0o600)

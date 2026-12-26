@@ -6,11 +6,25 @@ here=Path(__file__).resolve().parent
 root,manifest=map(Path,sys.argv[1:])
 lock=json.loads((here/"inputs.json").read_text())
 rows=dict(l.split(" - ",1) for l in manifest.read_text().splitlines())
-for rel,h in lock["payload_sha256"].items():
-    with (root/rel).open("rb") as f:
-        assert hashlib.file_digest(f,"sha256").hexdigest()==h,rel
+att=json.loads((root/"usr/share/ponwrt/dae-packages.json").read_text())
+helpers={"coreutils","coreutils-timeout","flock"}
+assert set(att["packages"])=={p["name"] for p in lock["packages"]}
+assert set(att["payload_sha256"])==set(lock["payload_sha256"])
+assert att["kernel_abi"]==rows["kernel"]
 for p in lock["packages"]:
-    assert rows.get(p["name"])==p["version"],p["name"]
+    name=p["name"];ap=att["packages"][name]
+    assert rows.get(name)==ap["version"],name
+    if ap["source"]=="ponwrt-base":
+        assert name in helpers and re.fullmatch("[0-9a-f]{64}",ap["archive_sha256"])
+    else:
+        assert ap=={"version":p["version"],"source":"pinned-official","archive_sha256":p["sha256"]},name
+for rel,h in lock["payload_sha256"].items():
+    helper={"usr/bin/util-linux-flock":"flock","usr/libexec/timeout-coreutils":"coreutils-timeout"}.get(rel)
+    actual=att["payload_sha256"][rel]
+    if not helper or att["packages"][helper]["source"]!="ponwrt-base":
+        assert actual==h,rel
+    with (root/rel).open("rb") as f:
+        assert hashlib.file_digest(f,"sha256").hexdigest()==actual,rel
 for n in ("kernel","kmod-sched-core","kmod-sched-bpf","kmod-veth","vmlinux-btf-builtin","lucky","luci-app-lucky","zerotier","luci-app-zerotier","luci-app-ponwrt-update"):
     assert n in rows,n
 for n in rows:

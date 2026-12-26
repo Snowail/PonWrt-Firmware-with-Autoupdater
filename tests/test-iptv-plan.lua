@@ -46,7 +46,7 @@ s=fixture();s.firewall.iptv.network={"iptvwan","wan"};no(reqdirect(),s)
 s=fixture();s.igmpproxy.phy={[".type"]="phyint",network="wan"};no(reqdirect(),s)
 s=fixture();s.services.igmpproxy.running=true;no(reqdirect(),s)
 p=okay(reqhttp(),fixture());assert(p.service=="udpxy");assert(find(p,"udpxy.cfg2.bind","10.0.0.1"));assert(find(p,"udpxy.cfg2.source","10.9.0.2"));assert(find(p,"firewall.ponwrt_iptv_http_reject.target","REJECT"))
-assert(p.nft:find("table inet ponwrt_iptv",1,true));assert(p.nft:find("hook input priority -5",1,true));assert(p.nft:find('ip daddr 10.0.0.1 tcp dport 4022 iifname != "br-lan" counter drop',1,true));assert(find(p,"firewall.ponwrt_iptv_http_guard.path","/etc/ponwrt-iptv.nft"))
+assert(p.nft:find("table inet ponwrt_iptv",1,true));assert(p.nft:find("hook input priority -5",1,true));assert(p.nft:find('ip daddr 10.0.0.1 tcp dport 4022 iifname != { "br-lan", "lo" } counter drop',1,true));assert(find(p,"firewall.ponwrt_iptv_http_guard.path","/etc/ponwrt-iptv.nft"))
 local f=fixture();f.firewall.prior_accept={[".type"]="rule",src="wan",target="ACCEPT",dest_port="4022"};local guarded=okay(reqhttp(),f);assert(guarded.nft:find("priority -5",1,true))
 
 for _,addr in ipairs({"0.0.0.0","10.9.0.2","127.0.0.1","10.0.0.2","10.0.0.01","::"}) do r=reqhttp();r.listen_addr=addr;no(r,fixture()) end

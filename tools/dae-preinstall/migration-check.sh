@@ -6,11 +6,13 @@ export PATH
 bad=0
 for spec in 'openclash:clash_meta:openclash.config.enable' 'adguardhome:AdGuardHome:adguardhome.config.enabled' 'tailscale:tailscaled:tailscale.settings.service_enabled'; do
     app=${spec%%:*}; rest=${spec#*:}; proc=${rest%%:*}; opt=${rest#*:}
-    [ -x "/etc/init.d/$app" ] || { printf '%s: absent\n' "$app"; continue; }
     value="$(uci -q get "$opt" 2>/dev/null)"
     running=no; pidof "$proc" >/dev/null 2>&1 && running=yes
     if [ "$app" = openclash ]; then
         for name in clash clash_meta mihomo; do pidof "$name" >/dev/null 2>&1 && running=yes; done
+    fi
+    if [ ! -x "/etc/init.d/$app" ] && [ "$running" = no ]; then
+        printf '%s: absent\n' "$app"; continue
     fi
     case "$value" in 0|off|false|disabled|no) enabled=no;; 1|on|true|enabled|yes) enabled=yes;; *) enabled=unknown;; esac
     # ubus procd state is a second signal; cannot claim a safe stopped state

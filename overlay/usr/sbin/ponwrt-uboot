@@ -1,0 +1,207 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# No MTD/UBI writes, environment writes or sysupgrade integration.
+set -eu
+umask 077
+BASE=/usr/share/ponwrt/uboot
+SYS=/sys/class
+DT=/proc/device-tree
+BOARD_FILE=/tmp/sysinfo/board_name
+DEV=/dev
+TMP=/tmp
+SOURCE=4686fb7f71d7a5f22a223b854fb0e5c291b48b48
+PROVIDER=Snowail/PonWrt-Firmware-with-Autoupdater
+LAYOUT=spi-nand-ubi-v1
+# The lock is fixed and never supplied by the caller. Future enrollment
+# requires a new audited firmware source revision and exact public key.
+LOCK="$BASE/trust.conf"
+num() { case "$1" in ''|*[!0-9]*) return 1;; esac; [ "${#1}" -le 10 ]; }
+read1() { [ -r "$1" ] && IFS= read -r VALUE < "$1" && printf '%s' "$VALUE"; }
+key() {
+ [ -f "$LOCK" ] && [ ! -L "$LOCK" ] || return 1
+ awk -F= -v key="$1" '$1==key{n++;v=substr($0,length(key)+2)}END{if(n!=1)exit 1;print v}' "$LOCK"
+}
+identity() {
+ BOARD=$(read1 "$BOARD_FILE" 2>/dev/null || true)
+ case "$BOARD" in ''|*[!a-zA-Z0-9,_.-]*) BOARD=unknown;; esac
+ [ "${#BOARD}" -le 80 ] || BOARD=unknown
+ SOC=unknown; BOARD_OK=false; BOOT=unknown; LAYOUT_OK=false
+ COMPAT=$(tr '\0' '\n' < "$DT/compatible" 2>/dev/null || true)
+ case "$BOARD" in
+ nokia,xg-040g-md-ubi)
+  SOC=an7581; ASSET=an7581-nokia-xg-040g-md-bl31-u-boot.fip
+  [ "$COMPAT" = 'nokia,xg-040g-md-ubi
+airoha,an7581
+airoha,en7581' ] && BOARD_OK=true ;;
+ nokia,xg-040g-mf-ubi)
+  SOC=an7583; ASSET=an7583-nokia-xg-040g-mf-bl31-u-boot.fip
+  [ "$COMPAT" = 'nokia,xg-040g-mf-ubi
+airoha,an7583
+airoha,en7583' ] && BOARD_OK=true ;;
+ esac
+ MARKER=$(test ! -r "$DT/chosen/ponwrt,uboot-source" || tr -d '\0' < "$DT/chosen/ponwrt,uboot-source")
+ ABI=$(test ! -r "$DT/chosen/ponwrt,oc-profile-abi" || tr -d '\0' < "$DT/chosen/ponwrt,oc-profile-abi")
+ if [ "$BOARD_OK" = true ] && [ "$MARKER" = "$SOURCE+ponwrt-oc-v1" ] && [ "$ABI" = 1 ]; then
+  BOOT=4686fb7f+ponwrt-oc-v1
+ fi
+}
+layout() {
+ [ "$BOARD_OK" = true ] || return 1
+ local m n size bl2="" ubi="" node x found="" v name type bytes reserved leb
+ for m in "$SYS"/mtd/mtd[0-9]*; do
+  [ -r "$m/name" ] || continue
+  n=$(read1 "$m/name") || return 1
+  case "$n" in
+  bl2) [ -z "$bl2" ] && [ "$(read1 "$m/size")" = 131072 ] && [ "$(read1 "$m/type")" = nand ] || return 1; bl2="$m";;
+  ubi) [ -z "$ubi" ] && [ "$(read1 "$m/size")" = 268304384 ] && [ "$(read1 "$m/type")" = nand ] || return 1; ubi="$m";;
+  esac
+ done
+ [ -n "$bl2" ] && [ -n "$ubi" ] || return 1
+ m=${ubi##*/mtd}; num "$m" || return 1
+ for node in "$SYS"/ubi/ubi[0-9]*; do
+  [ -r "$node/mtd_num" ] || continue
+  [ "$(read1 "$node/mtd_num")" = "$m" ] || continue
+  [ -z "$found" ] || return 1; found=$node
+ done
+ [ -n "$found" ] || return 1
+ x=${found##*/}; num "${x#ubi}" || return 1
+ FIP=""; ENV1=""; ENV2=""; FIP_BYTES=0
+ for v in "$SYS"/ubi/"${x}"_[0-9]*; do
+  [ -r "$v/name" ] || continue
+  name=$(read1 "$v/name") || return 1
+  case "$name" in fip|ubootenv|ubootenv2) ;; *) continue;; esac
+  type=$(read1 "$v/type") || return 1
+  bytes=$(read1 "$v/data_bytes") || return 1
+  reserved=$(read1 "$v/reserved_ebs") || return 1
+  leb=$(read1 "$v/usable_eb_size") || return 1
+  num "$bytes" && num "$reserved" && num "$leb" || return 1
+  [ "$leb" = 126976 ] && [ "$(read1 "$v/corrupted")" = 0 ] && [ "$(read1 "$v/upd_marker")" = 0 ] || return 1
+  case "$name" in
+  fip) [ -z "$FIP" ] && [ "$type" = static ] && [ "$reserved" = 9 ] && [ "$bytes" -gt 0 ] && [ "$bytes" -le 1048576 ] || return 1
+       FIP="$DEV/${v##*/}"; FIP_BYTES=$bytes ;;
+  ubootenv) [ -z "$ENV1" ] && [ "$type" = dynamic ] && [ "$reserved" = 1 ] && [ "$bytes" = 126976 ] || return 1; ENV1="$DEV/${v##*/}" ;;
+  ubootenv2) [ -z "$ENV2" ] && [ "$type" = dynamic ] && [ "$reserved" = 1 ] && [ "$bytes" = 126976 ] || return 1; ENV2="$DEV/${v##*/}" ;;
+  esac
+ done
+ [ -n "$FIP" ] && [ -n "$ENV1" ] && [ -n "$ENV2" ] || return 1
+ for v in "$FIP" "$ENV1" "$ENV2"; do [ -c "$v" ] && [ ! -L "$v" ] || return 1; done
+ LAYOUT_OK=true
+}
+status() {
+ identity; layout || true
+ diagnostic='"no_trusted_assets","write_disabled"'
+ [ "$BOARD_OK" = true ] || diagnostic='"unsupported_board",'"$diagnostic"
+ [ "$LAYOUT_OK" = true ] || diagnostic='"layout_unverified",'"$diagnostic"
+ [ "$BOOT" != unknown ] || diagnostic='"bootloader_unattested",'"$diagnostic"
+ display_layout=unknown; [ "$LAYOUT_OK" = false ] || display_layout=$LAYOUT
+ backup_ok=false; [ "$LAYOUT_OK" = true ] && command -v flock >/dev/null && backup_ok=true || true
+ printf '{"schema":1,"board":"%s","soc":"%s","layout":"%s","current_version":"%s","supported":%s,"asset_status":"unavailable","capabilities":{"verify":false,"backup":%s,"download":false,"flash":false},"diagnostic_codes":[%s]}\n' "$BOARD" "$SOC" "$display_layout" "$BOOT" "$LAYOUT_OK" "$backup_ok" "$diagnostic"
+}
+die() { printf '{"error":"%s"}\n' "$1"; exit 1; }
+root_only() { [ "$(id -u)" = 0 ] || die root_required; }
+private_lock() {
+ command -v flock >/dev/null || die lock_unavailable
+ state="$TMP/ponwrt-uboot-state"
+ if [ ! -e "$state" ] && [ ! -L "$state" ]; then mkdir -m 700 "$state" || die lock_unavailable; fi
+ [ -d "$state" ] && [ ! -L "$state" ] || die lock_unavailable
+ set -- $(ls -ldn "$state")
+ [ "$1" = drwx------ ] && [ "$3" = 0 ] || die lock_unavailable
+ lock="$state/operation.lock"
+ [ ! -L "$lock" ] && { [ ! -e "$lock" ] || [ -f "$lock" ]; } || die lock_unavailable
+ exec 9>"$lock" || die lock_unavailable
+ flock -n -x 9 || die operation_busy
+}
+sha() { sha256sum "$1" | awk '{print $1}'; }
+hex64() { printf '%s\n' "$1" | grep -Eq '^[0-9a-f]{64}$'; }
+lua_bin() { command -v lua5.1 2>/dev/null || command -v lua 2>/dev/null; }
+# Future signed asset review: no user-supplied URL or file names.
+# Current bundled trust.conf disables this before any network connection.
+verify() {
+ root_only
+ identity; layout || die layout_unverified
+ [ "$(key enabled || true)" = 1 ] || die no_trusted_assets
+ private_lock
+ tag=$(key tag) && pubhash=$(key pubkey_sha256) && patchhash=$(key patch_sha256) || die invalid_trust
+ printf '%s\n' "$tag" | grep -Eq '^uboot-[a-zA-Z0-9._-]{1,80}$' || die invalid_trust
+ hex64 "$pubhash" && hex64 "$patchhash" || die invalid_trust
+ pub="$BASE/ed25519-public.pem"
+ [ -f "$pub" ] && [ ! -L "$pub" ] && [ "$(sha "$pub")" = "$pubhash" ] || die invalid_trust
+ command -v curl >/dev/null && command -v openssl >/dev/null && lua=$(lua_bin) || die verifier_unavailable
+ work=$(mktemp -d "$TMP/ponwrt-uboot-verify.XXXXXX") || die stage_failed
+ trap 'rm -rf -- "$work"' EXIT
+ trap 'exit 1' HUP INT TERM
+ openssl pkey -pubin -in "$pub" -outform DER -out "$work/pub.der" >/dev/null 2>&1 || die invalid_trust
+ [ "$(wc -c < "$work/pub.der")" = 44 ] &&
+ [ "$(od -An -N12 -tx1 "$work/pub.der" | tr -d ' \n')" = 302a300506032b6570032100 ] || die invalid_trust
+ proxy=$(cat /etc/ponwrt-update.proxy 2>/dev/null || true)
+ if [ -n "$proxy" ]; then
+  case "$proxy" in http://*|https://*|socks4://*|socks4a://*|socks5://*|socks5h://*) ;; *) die proxy_invalid;; esac
+  if printf '%s' "$proxy" | LC_ALL=C grep -q '[[:space:][:cntrl:]"\\]'; then die proxy_invalid; fi
+  printf 'proxy="%s"\n' "$proxy" > "$work/curl.conf"
+ else
+  : > "$work/curl.conf"
+ fi
+ base="https://github.com/$PROVIDER/releases/download/$tag"
+ get() { curl -q --config "$work/curl.conf" --proto '=https' --proto-redir '=https' --fail --silent --location --max-redirs 3 --connect-timeout 10 --max-time 45 --max-filesize "$2" "$base/$1" -o "$work/$1" >/dev/null 2>&1 || die download_failed; }
+ get "$ASSET.manifest" 2048
+ get "$ASSET.manifest.sig" 64
+ manifest="$work/$ASSET.manifest"
+ sig="$work/$ASSET.manifest.sig"
+ [ "$(wc -c < "$sig")" = 64 ] || die signature_invalid
+ openssl pkeyutl -verify -pubin -inkey "$pub" -rawin -in "$manifest" -sigfile "$sig" >/dev/null 2>&1 || die signature_invalid
+ # Parse ONLY signed canonical bytes. Exact required field order and fixed
+ # board/source/asset/layout pins prevent a signed cross-device artifact.
+ size=$(sed -n '9s/^size=//p' "$manifest")
+ digest=$(sed -n '10s/^sha256=//p' "$manifest")
+ num "$size" && [ "$size" -gt 0 ] && [ "$size" -le 522240 ] && hex64 "$digest" || die manifest_invalid
+ printf 'schema=1\nprovider=%s\ntag=%s\nboard=%s\nsoc=%s\nlayout=%s\nsource=%s\npatch_sha256=%s\nsize=%s\nsha256=%s\nasset=%s\n' "$PROVIDER" "$tag" "$BOARD" "$SOC" "$LAYOUT" "$SOURCE" "$patchhash" "$size" "$digest" "$ASSET" > "$work/expected"
+ cmp -s "$manifest" "$work/expected" || die manifest_invalid
+ get "$ASSET" "$size"
+ [ "$(wc -c < "$work/$ASSET")" = "$size" ] && [ "$(sha "$work/$ASSET")" = "$digest" ] || die asset_invalid
+ "$lua" "$BASE/verify-fip.lua" "$work/$ASSET" >/dev/null 2>&1 || die fip_invalid
+ # No asset installation, no writable staging export, no kernel/firmware upgrade.
+ printf '{"verified":true,"board":"%s","size":%s,"sha256":"%s","flash":false}\n' "$BOARD" "$size" "$digest"
+}
+backup() {
+ root_only
+ identity; layout || die layout_unverified
+ # A root-only offline archive of the three relevant volumes. No identity/
+ # calibration, BL2, MTD, or UBI write; no HTTP/RPC download.
+ [ "$(df -Pk "$TMP" | awk 'END{print $4}')" -ge 16384 ] || die insufficient_space
+ private_lock
+ backups=0; for old in "$TMP"/ponwrt-uboot-backup.*; do [ ! -d "$old" ] || backups=$((backups+1)); done
+ [ "$backups" -lt 3 ] || die backup_limit
+ work=$(mktemp -d "$TMP/ponwrt-uboot-backup.XXXXXX") || die stage_failed
+ trap 'rm -rf -- "$work"' EXIT
+ trap 'exit 1' HUP INT TERM
+ copy() {
+  # Read at most the expected bytes plus one bounded block; no device input
+  # other than the three exact discovered character-volume paths.
+  dd if="$1" of="$work/$2" bs=4096 count="$((($3+4095)/4096))" 2>/dev/null || die read_failed
+  [ "$(wc -c < "$work/$2")" = "$3" ] || die read_size_mismatch
+ }
+ old_fip="$FIP"; old_env1="$ENV1"; old_env2="$ENV2"; old_size="$FIP_BYTES"
+ copy "$FIP" fip.bin "$FIP_BYTES"
+ copy "$ENV1" ubootenv.bin 126976
+ copy "$ENV2" ubootenv2.bin 126976
+ # Recheck layout and reread all three exactly; reject contemporaneous
+ # external environment/FIP updates. Never read calibration/identity.
+ layout || die layout_changed
+ [ "$FIP" = "$old_fip" ] && [ "$ENV1" = "$old_env1" ] && [ "$ENV2" = "$old_env2" ] && [ "$FIP_BYTES" = "$old_size" ] || die layout_changed
+ copy "$FIP" fip.again "$FIP_BYTES"
+ copy "$ENV1" env1.again 126976
+ copy "$ENV2" env2.again 126976
+ cmp -s "$work/fip.bin" "$work/fip.again" && cmp -s "$work/ubootenv.bin" "$work/env1.again" && cmp -s "$work/ubootenv2.bin" "$work/env2.again" || die backup_source_changed
+ rm -f "$work/fip.again" "$work/env1.again" "$work/env2.again"
+ (cd "$work"; sha256sum fip.bin ubootenv.bin ubootenv2.bin > SHA256SUMS; sha256sum -c SHA256SUMS >/dev/null)
+ printf 'board=%s\nsoc=%s\nlayout=%s\nfip_bytes=%s\n' "$BOARD" "$SOC" "$LAYOUT" "$FIP_BYTES" > "$work/layout.txt"
+ trap - EXIT HUP INT TERM
+ printf '{"backup":true,"private_path":"%s","files":3,"flash":false}\n' "$work"
+}
+[ "$#" = 1 ] || die invalid_arguments
+case "$1" in
+ --status) status ;;
+ --verify) verify ;;
+ --backup) backup ;;
+ *) die unsupported_command ;;
+esac

@@ -37,18 +37,25 @@
 | DDNS、FRP、网络唤醒与公网服务 | `lucky`、`luci-app-lucky` |
 | UPnP | `luci-app-upnp`、`miniupnpd-nftables` |
 | 远程组网 | `zerotier`、`luci-app-zerotier`、`wireguard-tools`、`kmod-wireguard`、`luci-proto-wireguard` |
-| NPU 与 SoC 监控 | `luci-app-airoha-npu`（测试候选 1.4.0-r2：拓扑、终端流量、PPE、PSE、CPU 状态与受限运行时控制） |
+| NPU 与 SoC 监控 | `luci-app-airoha-npu`（测试候选 1.4.0-r3：拓扑、终端流量、PPE、PSE、CPU 状态、受限运行时控制及限时烤机） |
 | 文件与存储 | `openssh-sftp-server`、`fdisk`、`e2fsprogs`、`resize2fs` |
 | IPTV（源码候选，尚未组装） | `luci-app-ponwrt-iptv`（网络 → IPTV，简体中文统一页面）、`igmpproxy`、`udpxy`、`luci-app-udpxy`（高级设置）；默认不开启 |
+| 局域网扩展（源码候选） | etherwake、p910nd、USB 打印与蜂窝 modem 驱动、原生 NTP |
 | 诊断 | `iperf3`、`bind-dig`、`ethtool-full`、`htop`、`openssl-util` |
 
 全新安装默认关闭 DAE、Lucky、UPnP 和 IPTV。由用户在 LuCI 中选择是否启用。OpenClash/Mihomo、AdGuard Home、Tailscale 及 OpenClash 专用 Ruby 依赖不再预装；仍可通过现有软件包页面或可信来源按需安装，保留已有配置，不新设功能商店。完整固件的实际依赖与版本见该次 Release 附带的 `.manifest`。
 
 ### 额外特性
 
-- **新版 Airoha NPU 面板（仅源码候选）**：基于 [Enceka 1.4.0-r1](https://github.com/Enceka/luci-app-airoha-npu/tree/6bfd3877bae156ce6376cedf307259eccd1693b2) 的 PonWrt 1.4.0-r2，保留动态拓扑、终端流量、PPE 单流、PSE 队列、CPU/NPU 与旧版 Wi-Fi Token 诊断。标准 governor、min/max 仅接受当前内核公布的频点及有效范围，显式操作只写 sysfs，保留既有 cpufreq UCI 与启动配置，不新增启动时写入。高级 PLL 实验默认折叠锁定，仅支持已验证设备树及芯片 ID 的 Nokia MD UBI / MF stock，须可靠 CPU 温度 10–65°C、stock 上限额外 50 MHz 且不超过 1600 MHz（无余量禁用）、短效一次性授权和二次确认，固定寄存器映射、读回及错误恢复；一次成功或不确定失败后须重启，不修改电压、不持久化。**读回不等于实际频率稳定；设备过热、冻结或掉线时软件回滚无法保证，可能需要物理断电。** 执行器只在实验条件满足时允许操作；其它已识别板型仍可使用只读监控和内核标准频率设置。当前仅源代码、隔离 Lua/JS/Shell 模拟及翻译数据验证，未实际超频、未重编译或组装固件；不加入 QoSify。
+- **局域网扩展（源码候选，未组装）**：系统 → USB打印机共享、USB扩展 / 4G·5G（真实设备检测、禁用备用接口草稿）；服务 → 网络唤醒（LAN广播魔术包、DHCP/邻居记录与浏览器离线收藏）；系统 → 系统 → 时间同步（本地 NTP、指定 LAN/guest 区 UDP 123 IPv4/IPv6 重定向）。默认不启用打印、本地 NTP 服务、重定向或备用接口；保留已有配置。USB 打印机和 QMI/MBIM/ECM/RNDIS 需要匹配两套内核 ABI 的模块，待下一次授权构建及硬件测试。
 
-- **统一 IPTV 页面（仅源码候选）**：网络 → IPTV。基于 pbs05 的 [luci-app-iptv 0.1.0-r1](https://github.com/pbs05/openwrt-pon-userspace/tree/cce9d756742487b378749c606b30e13ee9b0f093/luci-app-iptv) 的 VLAN 网桥设计，三种互斥模式：机顶盒专用 LAN 口（分离 VLAN，可设置业务/组播/IGMP VLAN）、局域网原生 UDP/RTP（指定运营商源 CIDR 的 igmpproxy）、手机/电视 App（udpxy 转 HTTP、仅绑定现有 LAN IPv4，生成可复制的播放地址）。后两种须先建立实际已上线且具有 IPv4 的独立 IPTV 上联接口和防火墙区，并保留独立 LAN 区；不猜测运营商参数或认证。不预设 WAN 放行，系统默认关闭。每次变更须预览并明确确认；应用后 90 秒未确认自动回滚，保留原配置；机顶盒模式仅允许简单 br-lan 中的物理 LAN 口，必须保留至少一个其它管理 LAN 口，操作前请从其它端口或 Wi-Fi 登录。若用户另行修改受管配置或服务，管理器拒绝覆盖；私有备份保留于 `/etc/ponwrt-iptv-manager`，管理员需先解决冲突。旧 udpxy 高级页仍可用于手动管理，但与统一页互斥使用；不共装未经改造的上游 IPTV 启动脚本。当前仅源码、Lua/Node隔离测试已通过，尚未组装、验证实际路由器 nftables 或运营商线路；下一次可使用已编译匹配内核，新增用户态包即可。
+- **新版 Airoha NPU 面板（仅源码候选）**：基于 [Enceka 1.4.0-r1](https://github.com/Enceka/luci-app-airoha-npu/tree/6bfd3877bae156ce6376cedf307259eccd1693b2) 的 PonWrt 1.4.0-r3，保留动态拓扑、终端流量、PPE 单流、PSE 队列、CPU/NPU 与旧版 Wi-Fi Token 诊断。标准 governor、min/max 仅接受当前内核公布的频点及有效范围，显式操作只写 sysfs，保留既有 cpufreq UCI 与启动配置，不新增启动时写入。高级 PLL 实验默认折叠锁定，仅支持已验证设备树及芯片 ID 的 Nokia MD UBI / MF stock 与 MF UBI，须可靠 CPU 温度 10–65°C、stock 上限额外 50 MHz 且不超过 1600 MHz（无余量禁用）、短效一次性授权和二次确认，固定寄存器映射、读回及错误恢复；一次成功或不确定失败后须重启，不修改电压、不持久化。**读回不等于实际频率稳定；设备过热、冻结或掉线时软件回滚无法保证，可能需要物理断电。** 执行器只在实验条件满足时允许操作；其它已识别板型仍可使用只读监控和内核标准频率设置。当前仅源代码、隔离 Lua/JS/Shell 模拟及翻译数据验证，未实际超频、未重编译或组装固件；不加入 QoSify。
+
+- **U-Boot 联动与限时 CPU 测试（仅源码候选）**：基于 [pbs05/uboot-an758x](https://github.com/pbs05/uboot-an758x/tree/4686fb7f71d7a5f22a223b854fb0e5c291b48b48) 的独立 [源码补丁及安全设计](tools/uboot/README.md)，仅精确 MD/MF UBI 布局；U-Boot 始终以原厂频率启动，冗余环境先消费单次请求再交接 Linux，失败或重启不自动重试。NPU 页增加 8 秒 SHA256 正确性/温度/频率采样、曲线及停止，设备有响应时恢复原厂频率和调速器；本地确认仅在内存中记录，**未启用持久超频**。在「系统 → 备份与更新」独立 U-Boot 高级卡显示机型、布局、报告的引导版本及签名资产状态，匹配布局可确认只读备份 FIP/双环境并校验；备份含敏感配置，须通过 SSH 安全取回。已实现固定可信源、Ed25519 签名、SHA256 和 FIP 结构校验候选代码，当前未登记生产签名资产，禁止在线下载/刷写，不在普通固件升级时修改引导器。未实际超频、编译、组装或刷写，单 FIP 分区断电风险尚须实机恢复验证。
+
+- **IPTV 直播播放器、游戏机屏蔽（仅源码候选）**：网络下各自独立页面。播放器仅导入用户自有 UDP/RTP 组播 M3U，支持分组搜索、本地浏览器解码及私网 LAN 订阅/VLC、IINA、Kodi；不内置频道源或转码。游戏机屏蔽支持显式全本地 DNS 客户端 DNS-only 试行（保留 PPE），严格按 MAC 双栈 nftset 仅预览，另可导出 DAE MAC+域名规则；不自动修改 DAE/代理/加速，重启后 DNS-only 规则失效。详见 [使用范围与限制](docs-player-gameblock-test.md)。
+
+- **统一 IPTV 页面（仅源码候选）**：网络 → IPTV。基于 pbs05 的 [luci-app-iptv 0.1.0-r1](https://github.com/pbs05/openwrt-pon-userspace/tree/cce9d756742487b378749c606b30e13ee9b0f093/luci-app-iptv) 的 VLAN 网桥设计，三种互斥模式：机顶盒专用 LAN 口（分离 VLAN，可设置业务/组播/IGMP VLAN）、局域网原生 UDP/RTP（指定运营商源 CIDR 的 igmpproxy）、手机/电视 App（udpxy 转 HTTP、仅绑定现有 LAN IPv4，生成可复制的播放地址）。后两种须先建立实际已上线且具有 IPv4 的独立 IPTV 上联接口和防火墙区，并保留独立 LAN 区；不猜测运营商参数或认证。不预设 WAN 放行，系统默认关闭。每次变更须预览并明确确认；应用后 90 秒未确认自动回滚，保留原配置；机顶盒模式仅允许简单 br-lan 中的物理 LAN 口，必须保留至少一个其它管理 LAN 口，操作前请从其它端口或 Wi-Fi 登录。若用户另行修改受管配置或服务，管理器拒绝覆盖；私有备份保留于 `/etc/ponwrt-iptv-manager`，管理员需先解决冲突。旧 udpxy 高级页仍可用于手动管理，但与统一页互斥使用；不共装未经改造的上游 IPTV 启动脚本。当前仅源码、Lua/Node隔离测试已通过，尚未组装、验证实际路由器 nftables 或运营商线路；IPTV 本身只新增用户态包；本次整合另增 USB/打印/蜂窝驱动，须下一次授权时重建匹配的双 SoC 内核/模块，不能使用旧 IB。
 
 - **DAE 内核支持（测试分支，AN7581 / AN7583）**：开启内核 BTF（`/sys/kernel/btf/vmlinux`）、BPF/JIT、TC-BPF、cgroup、kprobe/trace、stream parser、NETKIT，并内置同一内核 ABI 编译的 `kmod-sched-core`、`kmod-sched-bpf`、`kmod-veth`、`kmod-xdp-sockets-diag` 和官方空的 `vmlinux-btf-builtin` 能力包；预装签名验证的[官方 DAE 2.1.3](https://github.com/daeuniverse/dae/tree/0d85246c7aec30ca02bf82fcae213587f162de5c)、LuCI DAE、共享库、中文及完整 GeoIP/GeoSite；使用[官方 DAE OpenWrt APK 软件源](https://daeuniverse.org/openwrt/)的 @daeuniverse 用户态分支，固定包身份、SHA256、签名索引及公钥见 [inputs.json](tools/dae-preinstall/inputs.json)。不添加官方 OpenWrt 6.12 kmods/BTF 源，也不安装 honk/daed。默认 enabled=0，无代理订阅、节点、LAN/WAN hook 或 DNS 监听，不修改 dnsmasq、DHCP、防火墙或路由；首次启用需明确配置。完整调试符号仅保留于 CI 构建产物，不放入固件。实际运行与性能需设备测试。
 
@@ -57,7 +64,7 @@
 - **统一 APK 代理（全部支持机型）**：系统 → 软件包，在「配置 apk」后选择「设置代理」，与系统 → 备份与更新共用 `/etc/ponwrt-update.proxy`。两页均直接显示代理输入框，无需切换显示/隐藏。配置后，LuCI 和 SSH 的所有 HTTP(S) APK 请求优先走该代理；留空沿用原网络后端，代理下载失败时尝试直连。HTTPS 证书与 APK 签名均保持校验。该下载层使用经过定制的 apk-openssl 3.0.5-r6，后续升级系统 apk 包可能覆盖此定制。
 - **可选恢复额外软件包（全部支持机型）**：在线更新刷写确认框新增「恢复额外安装的软件包」，默认不选；只记录用户额外主动安装的包名，与旧固件预装包及自动依赖区分，不复制旧 APK 数据库、world、包文件或版本固定。新固件启动后等待软件源可用，使用新软件源、共享代理及原有签名/TLS 校验逐包安装，已预装的包不重复安装。内核/核心系统包、来源或版本受限的包、需要替换现有系统组件的包不自动恢复；不可用的包留在失败清单，等待手动重试，自动尝试有限且不阻塞开机。手动上传/清空配置刷写不新增恢复行为。在线更新对 FIT/UBI 机型在刷写前读取实际可回收 FIT、rootfs_data 与空闲 UBI LEB 容量，排除校准及引导卷，并预留至少 16 MiB 写入区，容量不明或不足则阻止刷写。
 - **精简核心与迁移（仅源码候选，未组装或发布）**：DAE 代替默认 OpenClash/Mihomo、AdGuard Home；Tailscale 改按需安装，Lucky、ZeroTier、WireGuard、已验证的 DAE BTF 内核、现有软件包代理和更新功能保留。DAE 的 DNS 分流与 `reject` 可用于域名阻断，不等价 AdGuard Home 的查询日志、拦截统计、按客户端策略或过滤列表界面。保留 dnsmasq DHCP 和本地域名解析；需要 DAE 独立 DNS 监听时需用户调配、避免回环 DNS，默认不做。官方完整 Geo 数据只增加约 2.6 MiB，保留默认依赖，禁止伪造空包。可选示例（仅在已正确配置并启用 DAE DNS 时，在 `dns.routing.request` 的 fallback 之前添加确实希望屏蔽的域名，如 `qname(full: ads.example.org) -> reject`；也可用已核验的 `geosite:category-ads-all` 数据集按需配置，不默认采用）。配置和节点由用户自行提供，不含自带订阅。
-- **首次精简迁移必须人工确认**：旧版自动恢复特意排除旧 ROM/world 中预装的包，即使勾选“恢复额外安装的软件包”，也不会恢复旧预装 OpenClash、AdGuard Home、Tailscale。不能把此候选直接发布到旧固件的在线更新目录；先从旧设备在本地 LAN 管理入口运行 [只读预检](tools/dae-preinstall/migration-check.sh)，确认旧服务已主动停止/禁用、正常 DNS 和有线管理均可用（仅靠已有 Tailscale 远程连接不可操作），确认私有配置已单独备份，再选择手动测试镜像。若仍使用任何旧服务，继续旧版直到迁移或自行重新安装可信兼容包；OpenClash 没有维护中的独立签名 APK 源，不承诺自动安装/恢复旧核心。新镜像保留旧服务标准配置路径、DAE配置目录和已有 package restore；用户自定义状态/目录需在旧设备另行私密备份，新的 keep 规则不能追溯覆盖第一次升级。不得清理用户配置或自动重启旧服务。需过渡方案得到实机验证以后才能改变正式自动更新目录。
+- **首次精简迁移必须人工确认**：旧版自动恢复特意排除旧 ROM/world 中预装的包，即使勾选“恢复额外安装的软件包”，也不会恢复旧预装 OpenClash、AdGuard Home、Tailscale。不能把此候选直接发布到旧固件的在线更新目录；先从旧设备在本地 LAN 管理入口运行 [只读预检](tools/dae-preinstall/migration-check.sh)，确认旧服务已主动停止/禁用、正常 DNS 和有线管理均可用（仅靠已有 Tailscale 远程连接不可操作），确认私有配置已单独备份，再选择手动测试镜像。若仍使用任何旧服务，继续旧版直到迁移或自行重新安装可信兼容包；OpenClash 没有已核验可用于当前固件的独立签名 APK 源，不承诺自动安装/恢复旧核心。新镜像保留旧服务标准配置路径、DAE配置目录和已有 package restore；用户自定义状态/目录需在旧设备另行私密备份，新的 keep 规则不能追溯覆盖第一次升级。不得清理用户配置或自动重启旧服务。需过渡方案得到实机验证以后才能改变正式自动更新目录。
 
 ## 三、设备支持列表
 

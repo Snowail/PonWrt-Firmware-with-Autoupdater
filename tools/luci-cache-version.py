@@ -14,7 +14,11 @@ DIRS = ("www", "usr/share/ucode/luci", "usr/lib/lua/luci", "usr/share/luci",
         "usr/share/rpcd/acl.d")
 EXTRA = ("usr/bin/ponwrt-update-check", "usr/libexec/ponwrt-package-restore",
          "etc/init.d/ponwrt-package-restore", "lib/upgrade/keep.d/ponwrt-update",
-         "usr/libexec/rpcd/luci.airoha_npu")
+         "usr/libexec/rpcd/luci.airoha_npu", "usr/libexec/rpcd/ponwrt.local",
+         "usr/libexec/rpcd/ponwrt.gameblock", "usr/libexec/ponwrt-gameblock.lua",
+         "usr/libexec/daeuniverse-pkg", "usr/share/ponwrt/dae-packages.json",
+         "usr/sbin/ponwrt-uboot", "usr/share/ponwrt/uboot/trust.conf",
+         "usr/share/ponwrt/uboot/verify-fip.lua")
 REQUIRED = (HEADER, "www/luci-static/resources/view/network/interfaces.js",
             "www/luci-static/resources/view/system/flash.js",
             "www/luci-static/resources/view/package-manager.js",

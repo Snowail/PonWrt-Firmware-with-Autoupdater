@@ -26,3 +26,21 @@ Tests: `lua5.1 tests/test-iptv-plan.lua`, `lua5.1 tests/test-iptv-txn.lua .`,
 `node package/ponwrt-iptv-ui/tests/test-ui.js`. The original upstream license is
 included as LICENSE. This source candidate has not been assembled or run on a
 real router.
+
+## Independent viewer addition
+
+The optional independent browser viewer includes [mpegts.js 1.8.0](https://github.com/xqq/mpegts.js/tree/v1.8.0), Apache-2.0 (upstream license adjacent to the bundled JavaScript). NPM upstream tarball: https://registry.npmjs.org/mpegts.js/-/mpegts.js-1.8.0.tgz, SHA512 in base64:
+`ZtujqtmTjWgcDDkoOnLvrOKUTO/MKgLHM432zGDI8oPaJ0S+ebPxg1nEpDpLw6I7KmV/GZgUIrfbWi3qqEircg==`.
+Bundled `mpegts-1.8.0.js` SHA256 `e998f7a6cec5fcab56ac14e8c22d61a42565c1ebf7174b3fda078343eda6cab0`.
+It is loaded locally, only when starting playback. No remote library, channel database,
+operator credentials, HLS instructions, EPG/logo requests, or channel sources are
+included. The private LAN playlist accepts IPv4 UDP/RTP multicast records only.
+The download URL requires a random rotating token and an IPv4 peer in the
+configured private LAN subnet, with the matching LAN host header. Playback uses
+the same-origin CGI solely for a saved multicast channel at the confirmed local
+udpxy endpoint, with no redirect or user-supplied HTTP destination. The HTTP guard
+permits local loopback in addition to br-lan; WAN and other ingress stay denied.
+The relay does not transcode; it has a ten-minute upper bound, and uhttpd may
+enforce shorter CGI timeouts, so VLC/Kodi/IINA are preferred for uninterrupted
+viewing. Actual carrier streams, browser MSE codecs and uhttpd CGI lifetime must
+be verified on hardware.

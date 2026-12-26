@@ -1,0 +1,7 @@
+{
+  "luci-app-ponwrt-local": {
+    "description": "PonWrt USB, LAN Wake-on-LAN and local NTP",
+    "read": { "ubus": { "ponwrt.local": ["usb_status", "ntp_status"], "luci-rpc": ["getHostHints"] } },
+    "write": { "ubus": { "ponwrt.local": ["draft", "wol", "ntp_set"] } }
+  }
+}

@@ -233,7 +233,7 @@ local function build(req,s)
  -- A separate early input hook enforces LAN-only HTTP even if an
  -- existing firewall4 rule ACCEPTs traffic before our appended UCI rules.
  local f="firewall.ponwrt_iptv_http_guard";set(f,"include");set(f..".type","nftables");set(f..".position","ruleset-append");set(f..".path","/etc/ponwrt-iptv.nft");set(f..".enabled","1")
- local nft=string.format('table inet ponwrt_iptv\nflush table inet ponwrt_iptv\ntable inet ponwrt_iptv {\n chain http_input { type filter hook input priority -5; policy accept; ip daddr %s tcp dport %s iifname != "%s" counter drop; }\n}\n',bind,port,di.device)
+ local nft=string.format('table inet ponwrt_iptv\nflush table inet ponwrt_iptv\ntable inet ponwrt_iptv {\n chain http_input { type filter hook input priority -5; policy accept; ip daddr %s tcp dport %s iifname != { "%s", "lo" } counter drop; }\n}\n',bind,port,di.device)
  state.port=port;state.listen_addr=bind;changes={"仅启动 udpxy，使用 "..u.." 的 IPv4 组播源地址","HTTP 仅绑定 LAN "..bind..":"..port.."；非 LAN 接口数据包在常规防火墙前拒绝"}
  return result("udpxy",nft)
 end

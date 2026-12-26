@@ -242,8 +242,8 @@ with tempfile.TemporaryDirectory(prefix="ponwrt-arm-test-") as td:
     # may be unavailable; all write methods must reject missing capability/input.
     npu=guest/"usr/libexec/rpcd/luci.airoha_npu"
     if npu.is_file():
-        read={"getStatus","getPpeEntries","getFrameEngine","getTokenInfo"}
-        write={"setGovernor","setMinFreq","setMaxFreq","resetCpuFreq","armOverclock","setOverclock"}
+        read={"getStatus","getPpeEntries","getFrameEngine","getTokenInfo","getStressStatus","getBootProfile"}
+        write={"setGovernor","setMinFreq","setMaxFreq","resetCpuFreq","armOverclock","setOverclock","testOverclock","stopStressTest","confirmBootProfile"}
         acl=json.loads((guest/"usr/share/rpcd/acl.d/luci-app-airoha-npu.json").read_text())["luci-app-airoha-npu"]
         assert set(acl["read"]["ubus"]["luci.airoha_npu"])==read
         assert set(acl["write"]["ubus"]["luci.airoha_npu"])==write

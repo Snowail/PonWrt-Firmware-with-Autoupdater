@@ -11,6 +11,14 @@ async function test(metadata, expected, readonly = false) {
 	let failSave = false, modalClosed = false, proxyStatus, restoreInput;
 	let restoreState = { phase: 'idle', pending: [], failed: [], restored: [], retryable: false };
 	let flashCalls = [], retryCalls = 0, retryFail = false;
+	const disabledUboot = { verify:false, backup:false, download:false, flash:false };
+	let ubootData = {schema:1, board:'nokia,xg-040g-md-ubi', soc:'AN7581', layout:'NAND/UBI', current_version:'unknown',
+		supported:true, asset_status:'unavailable', capabilities:disabledUboot,
+		diagnostic_codes:['layout_unverified','bootloader_unattested','no_trusted_assets','write_disabled']};
+	let ubootCalls = 0, ubootError = false, ubootDeferred, sections = [];
+	let ubootBackupCalls = 0, ubootBackupError = false, ubootBackupDeferred;
+	let ubootBackupResult = {backup:true,private_path:'/tmp/ponwrt-uboot-backup.ABC123',files:3,flash:false};
+
 	function E(tag, attrs, children) {
 		const element = { isConnected: true, textContent: typeof children === 'string' ? children : '', ...attrs };
 		if (tag === 'td') element.content = children;
@@ -25,7 +33,7 @@ async function test(metadata, expected, readonly = false) {
 	const section = { option: () => ({ subsection: section }) };
 	class JSONMap {
 		section() { return section; }
-		render() { return Promise.resolve({ appendChild(box) { assert.equal(box.id, 'ponwrt-update'); } }); }
+		render() { return Promise.resolve({ appendChild(box) { sections.push(box.id); } }); }
 	}
 	let calls = 0;
 	let phase = 'idle';
@@ -51,6 +59,20 @@ async function test(metadata, expected, readonly = false) {
 			saved = value;
 		},
 		exec: async (cmd, args) => {
+			if (cmd === '/usr/sbin/ponwrt-uboot') {
+				if (args[0] === '--backup') {
+					assert.deepEqual(args,['--backup']);
+					ubootBackupCalls++;
+					if (ubootBackupDeferred) await ubootBackupDeferred;
+					if (ubootBackupError) return {code:1,stderr:'password-secret'};
+					return {code:0,stdout:JSON.stringify(ubootBackupResult)};
+				}
+				assert.deepEqual(args, ['--status']);
+				ubootCalls++;
+				if (ubootDeferred) await ubootDeferred;
+				if (ubootError) throw new Error('secret-credentials');
+				return { code: 0, stdout: typeof ubootData === 'string' ? ubootData : JSON.stringify(ubootData) };
+			}
 			if (args[0] === '--status') return { code: 0, stdout: JSON.stringify({phase, bytes: 1048576, total: 2097152, attempt: 2, max_attempts: 4, error: phase === 'failed' ? '连接超时（curl 28）' : ''}) };
 			if (args[0] === '--restore-status') return { code: 0, stdout: JSON.stringify(restoreState) };
 			if (args[0] === '--restore-retry') {
@@ -83,6 +105,94 @@ async function test(metadata, expected, readonly = false) {
 	await view.render(await view.load());
 	await new Promise(resolve => setImmediate(resolve));
 	const value = key => rows.get(key).textContent;
+	assert.deepEqual(sections, ['ponwrt-update','ponwrt-uboot']);
+	assert.equal(ubootCalls,1);
+	assert.equal(value('设备机型'),'nokia,xg-040g-md-ubi');
+	assert.equal(value('SoC'),'AN7581');
+	assert.equal(value('分区布局'),'NAND/UBI');
+	assert.match(value('当前 U-Boot 版本'),/未知/);
+	assert.match(value('支持状态'),/仅支持只读/);
+	assert.match(value('可信镜像签名状态'),/无已审查/);
+	assert.match(value('诊断'),/布局尚未验证.*无法独立证明.*此版本不提供任何写入/);
+	for(const label of ['验证镜像','下载引导程序']){
+		assert.equal(buttons.get(label).disabled,true);
+		assert.equal(buttons.get(label).click,undefined);
+	}
+	const backupUboot=buttons.get('备份引导程序');
+	assert.equal(backupUboot.disabled,true);
+	await backupUboot.click(); assert.equal(ubootBackupCalls,0);
+	const checkUboot=buttons.get('检查 U-Boot 本机状态');
+	assert.equal(checkUboot.disabled,false);
+	const original=ubootData;
+	ubootData={...original,supported:false,board:'unverified-board',asset_status:'unverified',diagnostic_codes:['unsupported_board','private=secret?']};
+	await checkUboot.click();
+	assert.match(value('支持状态'),/禁止更新/);
+	assert.match(value('可信镜像签名状态'),/镜像未验证/);
+	assert.match(value('诊断'),/未识别/);
+	assert.doesNotMatch(value('诊断'),/private|secret/);
+	ubootData={...original,asset_status:'verified',capabilities:{...disabledUboot,flash:true}};
+	await checkUboot.click();
+	assert.match(value('支持状态'),/无法确认/);
+	assert.match(value('可信镜像签名状态'),/未验证/);
+	ubootData='incomplete';
+	await checkUboot.click(); assert.match(value('诊断'),/检查失败/);
+	ubootError=true;
+	await checkUboot.click(); assert.doesNotMatch(value('诊断'),/secret/);
+	ubootError=false;
+	ubootData={...original,board:'https://user:secret@evil',current_version:'v2026.07.01'};
+	await checkUboot.click();
+	assert.match(value('设备机型'),/未知/); assert.match(value('支持状态'),/禁止更新/);
+	assert.equal(value('当前 U-Boot 版本'),'v2026.07.01');
+	ubootData={...original};
+	let resume; ubootDeferred=new Promise(r=>resume=r);
+	let before=ubootCalls;
+	const pending=checkUboot.click();
+	await checkUboot.click(); assert.equal(checkUboot.disabled,true); assert.equal(ubootCalls,before+1);
+	resume();await pending;ubootDeferred=null;
+	assert.equal(checkUboot.disabled,false);
+	const eligible={...original,supported:true, capabilities:{...disabledUboot,backup:true},diagnostic_codes:['bootloader_unattested','write_disabled','no_trusted_assets']};
+	ubootData={...eligible,supported:false};
+	await checkUboot.click();
+	assert.equal(backupUboot.disabled,true);await backupUboot.click();assert.equal(ubootBackupCalls,0);
+	ubootData={...eligible,diagnostic_codes:['layout_unverified']};
+	await checkUboot.click();assert.equal(backupUboot.disabled,true);
+	ubootData=eligible;await checkUboot.click();
+	assert.equal(backupUboot.disabled,readonly);
+	if (readonly) {
+		await backupUboot.click();assert.equal(ubootBackupCalls,0);
+	} else {
+		assert.match(value('支持状态'),/可生成本机私有备份/);
+		// Canceling or refreshing the underlying status invalidates the confirmation.
+		await backupUboot.click();
+		assert.equal(ubootBackupCalls,0);
+		await buttons.get('取消 U-Boot 备份').click();
+		await buttons.get('确认创建 U-Boot 备份').click();assert.equal(ubootBackupCalls,0);
+		await backupUboot.click();await checkUboot.click();
+		await buttons.get('确认创建 U-Boot 备份').click();assert.equal(ubootBackupCalls,0);
+		await backupUboot.click();
+		let resolveBackup;ubootBackupDeferred=new Promise(r=>resolveBackup=r);
+		const started=buttons.get('确认创建 U-Boot 备份').click();
+		await buttons.get('确认创建 U-Boot 备份').click();
+		await backupUboot.click();assert.equal(ubootBackupCalls,1);
+		assert.equal(backupUboot.disabled,true);assert.equal(checkUboot.disabled,true);
+		resolveBackup();await started;ubootBackupDeferred=null;
+		assert.match(value('备份状态'),/已生成本机私有临时备份.*\/tmp\/ponwrt-uboot-backup\.ABC123.*SSH.*敏感/);
+		assert.equal(backupUboot.disabled,false);
+		for (const private_path of ['/tmp/ponwrt-uboot-backup.X/../secret','/tmp/ponwrt-uboot-backup.A?password=secret','/etc/passwd','https://user:secret@evil']) {
+			ubootBackupResult={backup:true,private_path,files:3,flash:false};
+			await backupUboot.click();await buttons.get('确认创建 U-Boot 备份').click();
+			assert.match(value('备份状态'),/备份未获确认/);assert.doesNotMatch(value('备份状态'),/secret|passwd/);
+		}
+		ubootBackupResult={backup:true,private_path:'/tmp/ponwrt-uboot-backup.ABC123',files:2,flash:false};
+		await backupUboot.click();await buttons.get('确认创建 U-Boot 备份').click();
+		assert.match(value('备份状态'),/备份未获确认/);
+		ubootBackupError=true;
+		await backupUboot.click();await buttons.get('确认创建 U-Boot 备份').click();
+		assert.match(value('备份状态'),/备份未获确认/);assert.doesNotMatch(value('备份状态'),/secret/);
+	}
+	assert.equal(calls,0);
+	assert.equal(flashCalls.length,0);
+	assert.equal(retryCalls,0);
 	assert.equal(calls, 0);
 	if (readonly) {
 		phase = 'ready';

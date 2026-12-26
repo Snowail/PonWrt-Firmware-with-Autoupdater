@@ -19,6 +19,8 @@ assert sys.argv[3] in data['devices']
 PY
 mkdir -p "$WORK_DIR/ib" "$WORK_DIR/source/bin/targets/airoha/$PONWRT_SOC"
 tar --zstd -xf "$BASE_DIR/imagebuilder.tar.zst" -C "$WORK_DIR/ib" --strip-components=1
+# New USB/mobile/printer modules need a matching new base, never mix old kmods.
+python3 "$REPO_DIR/tools/local-services/verify-ib.py" "$WORK_DIR/ib"
 cp -a "$BASE_DIR/files" "$WORK_DIR/source/files"
 chmod +x "$WORK_DIR/source/files/etc/uci-defaults/"*
 # Runtime files are assembled fresh so UI/backend changes can reuse the kernel base.
@@ -107,7 +109,7 @@ if [[ "$proxy_enabled" == 1 ]]; then
     bash "$REPO_DIR/tools/apk-proxy/install-packages.sh" "$WORK_DIR/ib" "$WORK_DIR/source/files" "$WORK_DIR/proxy-userspace" "$incoming" "$core_mode"
     if [[ "$core_mode" == dae ]]; then
         PACKAGES="$(printf '%s\n' $PACKAGES | awk '$0!="apk-openssl" && $0!="dae" && $0!="luci-app-dae" && $0!="luci-lib-daeuniverse" && $0!="luci-i18n-daeuniverse-zh-cn" && $0!="v2ray-geoip" && $0!="v2ray-geosite" && $0!="coreutils" && $0!="coreutils-timeout" && $0!="flock"' | xargs)"
-        PACKAGES+=" apk-openssl=3.0.5-r6 $(jq -er '.packages[]|.name+"="+.version' "$REPO_DIR/tools/dae-preinstall/inputs.json" | xargs)"
+        PACKAGES+=" apk-openssl=3.0.5-r6 $(xargs < "$WORK_DIR/proxy-userspace/dae/pins.txt")"
     else
         PACKAGES="$(printf '%s\n' $PACKAGES | awk '$0!="apk-openssl" && $0!="bash" && $0!="ruby" && $0!="ruby-yaml" && $0!="unzip"' | xargs)"
         PACKAGES+=" apk-openssl=3.0.5-r6 luci-app-openclash=0.48.002 bash ruby ruby-yaml unzip"
@@ -122,10 +124,12 @@ if [[ "$proxy_enabled" == 1 ]]; then
         PACKAGES+=" luci-app-airoha-npu=$(jq -er .version "$REPO_DIR/tools/npu/inputs.json")"
     fi
 fi
+# Source-pinned stock system/printer pages: NTP remains within system.js.
+bash "$REPO_DIR/tools/local-services/stage.sh" "$WORK_DIR/source/files" "$luci_pin"
 # Apply the user-provided cache-busting fix only AFTER all overlay patches and
 # test-only packages are staged. LuCI derives every module's ?v= from luci.js.
 cache_manifest="$WORK_DIR/luci-resource-version.json"
-cache_args=(--pin "$luci_pin" --lock "sources.lock.json=$REPO_DIR/sources.lock.json" --lock "lucky-feed.json=$REPO_DIR/lucky-feed.json" --lock "public-source-fetch=$REPO_DIR/tools/fetch-pinned-github.sh")
+cache_args=(--lock "local-services-packages=$REPO_DIR/tools/local-services/packages.txt" --lock "local-services-kernel=$REPO_DIR/tools/local-services/kernel-packages.fragment" --lock "local-services-patch=$REPO_DIR/tools/local-services/patch-views.py" --pin "$luci_pin" --lock "sources.lock.json=$REPO_DIR/sources.lock.json" --lock "lucky-feed.json=$REPO_DIR/lucky-feed.json" --lock "public-source-fetch=$REPO_DIR/tools/fetch-pinned-github.sh")
 if [[ "${PONWRT_LUCKY_IPTV_TEST:-0}" == 1 ]]; then
     cache_args+=(--lock "iptv-inputs.json=$REPO_DIR/tools/iptv/inputs.json")
     cache_args+=(--lock "lucky-test-inputs.json=$REPO_DIR/tools/lucky-test/inputs.json")
@@ -139,7 +143,7 @@ if [[ "$proxy_enabled" == 1 ]]; then
     fi
 fi
 if [[ "${PONWRT_APK_PROXY_ASSEMBLY:-0}" == 1 ]]; then
-    for f in inputs.json prepare.py safe-controls.patch advanced.sh zh_Hans.po package.sh; do
+    for f in inputs.json prepare.py safe-controls.patch advanced.sh stress.sh stress-integrate.py stress-view.js zh_Hans.po package.sh; do
         cache_args+=(--lock "npu-$f=$REPO_DIR/tools/npu/$f")
     done
 fi
@@ -176,6 +180,11 @@ bash "$REPO_DIR/tools/lucky/install.sh" check "$rootfs"
 cmp "$iface_page" "$rootfs/$iface_rel"
 cmp "$pkg_page" "$rootfs/$pkg_rel"
 cmp "$page" "$rootfs/www/luci-static/resources/view/system/flash.js"
+for rel in usr/sbin/ponwrt-uboot usr/share/ponwrt/uboot/trust.conf usr/share/ponwrt/uboot/verify-fip.lua; do
+    cmp "$REPO_DIR/overlay/$rel" "$rootfs/$rel"
+done
+test -x "$rootfs/usr/sbin/ponwrt-uboot"
+sh -n "$rootfs/usr/sbin/ponwrt-uboot"
 cmp "$REPO_DIR/overlay/usr/libexec/ponwrt-package-restore" "$rootfs/usr/libexec/ponwrt-package-restore"
 cmp "$REPO_DIR/overlay/etc/init.d/ponwrt-package-restore" "$rootfs/etc/init.d/ponwrt-package-restore"
 test -x "$rootfs/usr/libexec/ponwrt-package-restore"

@@ -36,8 +36,9 @@ test -s "$payload/usr/lib/lua/luci/i18n/airoha-npu.zh-cn.lmo"
 printf '%s  %s\n' "$(jq -er .translation_sha256 "$cfg")" "$payload/usr/lib/lua/luci/i18n/airoha-npu.zh-cn.lmo" | sha256sum -c -
 python3 "$repo/tests/test-airoha-npu.py" "$payload"
 python3 "$repo/tests/test-npu-advanced.py"
+python3 "$repo/tests/test-npu-stress.py" "$rpc"
 node "$repo/tests/test-airoha-npu-view.js" "$js"
-jq -e '."luci-app-airoha-npu".read.ubus."luci.airoha_npu"==["getStatus","getPpeEntries","getFrameEngine","getTokenInfo"] and (."luci-app-airoha-npu".write.ubus."luci.airoha_npu"==["setGovernor","setMinFreq","setMaxFreq","resetCpuFreq","armOverclock","setOverclock"])' "$payload/usr/share/rpcd/acl.d/luci-app-airoha-npu.json"
+jq -e '."luci-app-airoha-npu".read.ubus."luci.airoha_npu"==["getStatus","getPpeEntries","getFrameEngine","getTokenInfo","getStressStatus","getBootProfile"] and (."luci-app-airoha-npu".write.ubus."luci.airoha_npu"==["setGovernor","setMinFreq","setMaxFreq","resetCpuFreq","armOverclock","setOverclock","testOverclock","stopStressTest","confirmBootProfile"])' "$payload/usr/share/rpcd/acl.d/luci-app-airoha-npu.json"
 # Copies are identical to the installed package; staging UI resources also
 # makes LuCI cache version hash cover the exact NPU frontend and RPC files.
 cp -a "$payload/." "$files/"

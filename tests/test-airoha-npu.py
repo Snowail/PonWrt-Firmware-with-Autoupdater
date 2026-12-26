@@ -5,8 +5,8 @@ from pathlib import Path
 root=Path(sys.argv[1])
 rpc=root/'usr/libexec/rpcd/luci.airoha_npu'
 acl=json.loads((root/'usr/share/rpcd/acl.d/luci-app-airoha-npu.json').read_text())['luci-app-airoha-npu']
-read={"getStatus","getPpeEntries","getFrameEngine","getTokenInfo"}
-write={"setGovernor","setMinFreq","setMaxFreq","resetCpuFreq","armOverclock","setOverclock"}
+read={"getStatus","getPpeEntries","getFrameEngine","getTokenInfo","getStressStatus","getBootProfile"}
+write={"setGovernor","setMinFreq","setMaxFreq","resetCpuFreq","armOverclock","setOverclock","testOverclock","stopStressTest","confirmBootProfile"}
 assert set(acl['read']['ubus']['luci.airoha_npu'])==read
 assert set(acl['write']['ubus']['luci.airoha_npu'])==write
 source=rpc.read_text()

@@ -85,6 +85,7 @@ function renderView(st) {
 	];
 	var root = E('div', { 'class': 'cbi-map' }, [
 		E('h2', {}, [_('IPTV')]),
+		E('p', {}, [E('a', { 'href': L.url('admin/network/iptv-player') }, ['打开 IPTV 直播播放器（独立页面）'])]),
 		E('div', { 'class': 'cbi-map-descr' }, [_('Choose one IPTV mode. No operator VLAN or authentication is assumed. Preview all changes before applying. Unconfirmed changes are rolled back automatically.')])
 	]);
 	var errorBox = E('div', { 'class': 'alert-message warning' });

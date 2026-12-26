@@ -35,7 +35,7 @@ function rpcCall(method,args) {
 	}
 }
 const ctx = {
-	_,E,view:{extend:x=>x},
+	_,E,L:{url:x=>'/cgi-bin/luci/'+x},view:{extend:x=>x},
 	rpc:{declare:opts=> (...args)=>Promise.resolve(rpcCall(opts.method,args))},
 	ui:{addNotification:(title,body)=>messages.push(body.children.join('')),showModal:(title,children)=>modal=E('modal',{},children),hideModal:()=>modal=null},
 	navigator:{},setInterval:()=>1,clearInterval:()=>{},Date

@@ -1,0 +1,8 @@
+#!/bin/sh
+umask 077
+case "$1:$2" in
+ list:) exec /usr/bin/lua5.1 /usr/libexec/ponwrt-iptv-playlist.lua list;;
+ call:status|call:save|call:clear)
+   exec flock -x -o /var/lock/ponwrt-iptv-playlist.lock /usr/bin/lua5.1 /usr/libexec/ponwrt-iptv-playlist.lua "$2";;
+ *) exit 1;;
+esac

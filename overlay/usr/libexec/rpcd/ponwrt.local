@@ -1,0 +1,255 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Restricted LAN utilities. Never execute client-supplied commands.
+. /usr/share/libubox/jshn.sh
+umask 077
+
+reply() { json_init; json_add_boolean ok "$1"; json_add_string message "$2"; json_dump; exit; }
+valid_id() { case "$1" in *[!A-Za-z0-9_.-]*) return 1;; esac; printf '%s\n' "$1" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,14}$'; }
+valid_mac() {
+    case "$1" in *[!A-Fa-f0-9:]*) return 1;; esac
+    printf '%s\n' "$1" | grep -Eiq '^[0-9a-f][02468ace](:[0-9a-f]{2}){5}$' || return 1
+    [ "$1" != 00:00:00:00:00:00 ]
+}
+get_sections() { uci -q show "$1" | sed -n "s/^$1\.\([^.=]*\)=$2$/\1/p"; }
+net_status() { ubus call "network.interface.$1" status 2>/dev/null; }
+# Strict local-zone policy: exactly one logical LAN/guest network, no raw wildcard
+# interfaces/subnet matches, no WAN alias, no duplicate device in another zone.
+# Nonstandard topologies remain editable via native firewall pages.
+local_zone() {
+    valid_id "$1" || return 1
+    case "$1" in lan|guest|guest_*) ;; *) return 1;; esac
+    local z n found= count=0 data dev other od
+    for z in $(get_sections firewall zone); do
+        [ "$(uci -q get "firewall.$z.name")" = "$1" ] || continue
+        [ -z "$(uci -q get "firewall.$z.device")$(uci -q get "firewall.$z.subnet")" ] || return 1
+        n="$(uci -q get "firewall.$z.network")"
+        valid_id "$n" || return 1
+        found="$n"; count=$((count+1))
+    done
+    [ "$count" -eq 1 ] || return 1
+    case "$found" in wan*|pon*|wwan*|cellular*) return 1;; esac
+    data="$(net_status "$found")" || return 1
+    [ "$(printf '%s' "$data" | jsonfilter -e '@.up')" = true ] || return 1
+    dev="$(printf '%s' "$data" | jsonfilter -e '@.l3_device')"
+    valid_id "$dev" || return 1
+    # Reject an interface with a default route (including source-specific v6).
+    local r4 r6
+    r4="$(ip -4 route show default dev "$dev")" || return 1
+    r6="$(ip -6 route show default dev "$dev")" || return 1
+    [ -z "$r4$r6" ] || return 1
+    for z in $(get_sections firewall zone); do
+        [ "$(uci -q get "firewall.$z.name")" = "$1" ] && continue
+        for other in $(uci -q get "firewall.$z.network"); do
+            valid_id "$other" || return 1
+            [ "$other" != "$found" ] || return 1
+            od="$(net_status "$other" | jsonfilter -e '@.l3_device')"
+            [ "$od" != "$dev" ] || return 1
+        done
+    done
+    printf '%s\n' "$found,$dev"
+}
+driver() { basename "$(readlink -f "$1/driver" 2>/dev/null)" 2>/dev/null; }
+modem_type() {
+    local p="$1" c d
+    case "$p" in /dev/cdc-wdm*)
+        c=${p##*/}; printf '%s\n' "$c" | grep -Eq '^cdc-wdm[0-9]+$' || return 1
+        [ -c "$p" ] || return 1
+        d="$(driver "/sys/class/usbmisc/$c/device")"
+        case "$d" in qmi_wwan) echo qmi;; cdc_mbim) echo mbim;; *) return 1;; esac;;
+    *) valid_id "$p" || return 1
+        [ -e "/sys/class/net/$p/device" ] || return 1
+        case "$(readlink -f "/sys/class/net/$p/device")" in */usb[0-9]/*) ;; *) return 1;; esac
+        d="$(driver "/sys/class/net/$p/device")"
+        case "$d" in cdc_ether|rndis_host|cdc_ncm) echo dhcp;; *) return 1;; esac;;
+    esac
+}
+mode_available() {
+    case "$1" in qmi) [ -x /usr/bin/uqmi ] && [ -f /lib/netifd/proto/qmi.sh ];; mbim) [ -x /usr/bin/umbim ] && [ -f /lib/netifd/proto/mbim.sh ];; dhcp) [ -f /lib/netifd/proto/dhcp.sh ]; esac
+}
+usb_status() {
+    local p m n t
+    json_init
+    json_add_array usb
+    for p in /sys/bus/usb/devices/*; do
+        [ -r "$p/idVendor" ] && [ -r "$p/idProduct" ] || continue
+        json_add_object ''
+        json_add_string path "${p##*/}"
+        json_add_string id "$(cat "$p/idVendor"):$(cat "$p/idProduct")"
+        json_add_string product "$(head -c 160 "$p/product" 2>/dev/null)"
+        json_close_object
+    done
+    json_close_array
+    json_add_array printers
+    for p in /dev/usb/lp*; do [ -c "$p" ] && json_add_string '' "$p"; done
+    json_close_array
+    json_add_array serial
+    for p in /dev/ttyUSB* /dev/ttyACM*; do [ -c "$p" ] && json_add_string '' "$p"; done
+    json_close_array
+    json_add_array modems
+    for p in /dev/cdc-wdm* /sys/class/net/*; do
+        case "$p" in /sys/*) p=${p##*/};; esac
+        t="$(modem_type "$p")" || continue
+        json_add_object ''
+        json_add_string device "$p"
+        json_add_string proto "$t"
+        if mode_available "$t"; then json_add_boolean available 1; else json_add_boolean available 0; fi
+        json_close_object
+    done
+    json_close_array
+    json_add_boolean draft "$(uci -q get network.ponwrt_cellular >/dev/null && echo 1 || echo 0)"
+    json_dump
+}
+# Use isolated UCI delta path, leave all pending browser changes alone.
+# Named interface cannot replace an existing network. It is disabled, not a WAN
+# until the admin configures firewall/metric/default route explicitly.
+draft() {
+    local device proto apn t tmp
+    json_get_var device device; json_get_var proto proto; json_get_var apn apn
+    t="$(modem_type "$device")" || reply 0 "未检测到受支持的 USB 网络设备"
+    [ "$t" = "$proto" ] && mode_available "$proto" || reply 0 "当前驱动或协议包缺失"
+    case "$proto" in
+        qmi|mbim) case "$apn" in *[!A-Za-z0-9._-]*) reply 0 "APN 格式无效";; esac; printf '%s\n' "$apn" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$' || reply 0 "APN 格式无效";;
+        dhcp) [ -z "$apn" ] || reply 0 "请在网卡自身配置 APN";;
+        *) reply 0 "协议无效";;
+    esac
+    [ -z "$(uci changes network)" ] || reply 0 "网络有未保存修改"
+    ! uci -q get network.ponwrt_cellular >/dev/null || reply 0 "备用接口已存在，请在网络页面编辑"
+    tmp="$(mktemp -d /tmp/ponwrt-cellular.XXXXXX)" || reply 0 "无法建立暂存目录"
+    (
+        set -e
+        uci -t "$tmp" set network.ponwrt_cellular=interface
+        uci -t "$tmp" set "network.ponwrt_cellular.proto=$proto"
+        uci -t "$tmp" set "network.ponwrt_cellular.device=$device"
+        uci -t "$tmp" set network.ponwrt_cellular.auto=0
+        uci -t "$tmp" set network.ponwrt_cellular.defaultroute=0
+        uci -t "$tmp" set network.ponwrt_cellular.peerdns=0
+        uci -t "$tmp" set network.ponwrt_cellular.metric=500
+        if [ "$proto" != dhcp ]; then
+            uci -t "$tmp" set "network.ponwrt_cellular.apn=$apn"
+            uci -t "$tmp" set network.ponwrt_cellular.pdptype=ipv4
+        fi
+        uci -t "$tmp" commit network
+    ); rc=$?
+    rm -rf "$tmp"
+    [ "$rc" -eq 0 ] || reply 0 "未能保存接口配置"
+    reply 1 "已保存禁用的备用接口，不重载网络。请在网络 → 接口中核对配置后再启用"
+}
+wol() {
+    local mac zone data dev
+    json_get_var mac mac; json_get_var zone zone
+    mac="$(printf '%s' "$mac" | tr A-F a-f)"
+    valid_mac "$mac" || reply 0 "MAC 地址无效（只允许单播目标）"
+    [ "$zone" = lan ] || reply 0 "仅支持 LAN"
+    data="$(local_zone lan)" || reply 0 "无法验证 LAN 防火墙区"
+    dev=${data#*,}
+    [ -x /usr/bin/etherwake ] || reply 0 "缺少 etherwake"
+    /usr/bin/etherwake -i "$dev" -b "$mac" >/dev/null 2>&1 || reply 0 "唤醒报文发送失败"
+    reply 1 "已向 LAN 广播唤醒包，不代表设备一定已开机"
+}
+ntp_status() {
+    local z data server enabled bound running
+    server="$(uci -q get system.ntp.enable_server)"
+    enabled="$(uci -q get system.ntp.enabled)"
+    bound="$(uci -q get system.ntp.interface)"
+    running="$(ubus call service list '{"name":"sysntpd"}' 2>/dev/null | jsonfilter -e '@.sysntpd.instances.*.running' | head -1)"
+    json_init
+    json_add_boolean running "$([ "$running" = true ] && echo 1 || echo 0)"
+    json_add_boolean server "$([ "$enabled" != 0 ] && [ "$server" = 1 ] && echo 1 || echo 0)"
+    json_add_string bound "$bound"
+    json_add_string upstream "$(uci -q get system.ntp.server)"
+    local active=''
+    if [ "$(uci -q get firewall.ponwrt_ntp_redirect.name)" = 'PonWrt local NTP redirect' ]; then
+        active="$(uci -q get firewall.ponwrt_ntp_redirect.src)"
+    fi
+    json_add_string active "$active"
+    json_add_array zones
+    for z in $(get_sections firewall zone); do
+        z="$(uci -q get "firewall.$z.name")"
+        data="$(local_zone "$z")" || continue
+        [ "${data%,*}" = "$bound" ] || continue
+        json_add_string '' "$z"
+    done
+    json_close_array
+    json_add_array interfaces
+    for z in $(get_sections firewall zone); do
+        z="$(uci -q get "firewall.$z.name")"
+        data="$(local_zone "$z")" || continue
+        json_add_string '' "${data%,*}"
+    done
+    json_close_array
+    json_dump
+}
+# Own one named redirect only. Native fw4 generates both inet families.
+# Avoid replacing any section not bearing our exact ownership marker.
+ntp_set() {
+    local zone enable data tmp rc own expected
+    json_get_var zone zone; json_get_var enable enable
+    [ "$enable" = 0 ] || [ "$enable" = 1 ] || reply 0 "操作无效"
+    [ -z "$(uci changes firewall)" ] || reply 0 "防火墙有未保存修改"
+    own="$(uci -q get firewall.ponwrt_ntp_redirect)"
+    if [ -n "$own" ]; then
+        [ "$own" = redirect ] && [ "$(uci -q get firewall.ponwrt_ntp_redirect.name)" = 'PonWrt local NTP redirect' ] &&
+        [ "$(uci -q get firewall.ponwrt_ntp_redirect.proto)" = udp ] &&
+        [ "$(uci -q get firewall.ponwrt_ntp_redirect.src_dport)" = 123 ] &&
+        [ "$(uci -q get firewall.ponwrt_ntp_redirect.dest_port)" = 123 ] &&
+        [ "$(uci -q get firewall.ponwrt_ntp_redirect.target)" = DNAT ] &&
+        [ "$(uci -q get firewall.ponwrt_ntp_redirect.family)" = any ] &&
+        [ -z "$(uci -q get firewall.ponwrt_ntp_redirect.dest)$(uci -q get firewall.ponwrt_ntp_redirect.dest_ip)" ] ||
+        reply 0 "发现同名自定义规则，拒绝覆盖"
+        # Exact option set prevents discarding a user's extra/narrower rules.
+        [ "$(uci show firewall.ponwrt_ntp_redirect | wc -l)" -eq 8 ] || reply 0 "该规则已被手动修改，拒绝覆盖"
+    fi
+    if [ "$enable" = 1 ]; then
+        data="$(local_zone "$zone")" || reply 0 "无法验证 LAN/guest 区"
+        [ "$(uci -q get system.ntp.enabled)" != 0 ] &&
+        [ "$(uci -q get system.ntp.enable_server)" = 1 ] &&
+        [ "$(uci -q get system.ntp.interface)" = "${data%,*}" ] ||
+        reply 0 "请先启用本地 NTP，绑定相同的 LAN/guest 接口并保存应用"
+        ubus call service list '{"name":"sysntpd"}' | jsonfilter -e '@.sysntpd.instances.*.running' | grep -qx true ||
+        reply 0 "NTP 服务未运行"
+    fi
+    [ -n "$own" ] || [ "$enable" = 1 ] || reply 1 "未启用重定向"
+    tmp="$(mktemp -d /tmp/ponwrt-ntp.XXXXXX)" || reply 0 "无法建立暂存目录"
+    cp -p /etc/config/firewall "$tmp/original" || { rm -rf "$tmp"; reply 0 "无法备份配置"; }
+    (
+        set -e
+        if [ -n "$own" ]; then uci -t "$tmp" delete firewall.ponwrt_ntp_redirect; fi
+        if [ "$enable" = 1 ]; then
+            uci -t "$tmp" set firewall.ponwrt_ntp_redirect=redirect
+            uci -t "$tmp" set 'firewall.ponwrt_ntp_redirect.name=PonWrt local NTP redirect'
+            uci -t "$tmp" set "firewall.ponwrt_ntp_redirect.src=$zone"
+            uci -t "$tmp" set firewall.ponwrt_ntp_redirect.proto=udp
+            uci -t "$tmp" set firewall.ponwrt_ntp_redirect.src_dport=123
+            uci -t "$tmp" set firewall.ponwrt_ntp_redirect.dest_port=123
+            uci -t "$tmp" set firewall.ponwrt_ntp_redirect.target=DNAT
+            uci -t "$tmp" set firewall.ponwrt_ntp_redirect.family=any
+        fi
+        uci -t "$tmp" commit firewall
+    ); rc=$?
+    [ "$rc" = 0 ] || { rm -rf "$tmp"; reply 0 "未能保存防火墙配置"; }
+    expected="$(sha256sum /etc/config/firewall)"
+    if ! fw4 check >/dev/null 2>&1 || ! /etc/init.d/firewall reload >/dev/null 2>&1; then
+        if [ "$expected" != "$(sha256sum /etc/config/firewall)" ]; then
+            rm -rf "$tmp"; reply 0 "校验期间检测到其他防火墙修改，拒绝覆盖，请检查当前配置"
+        fi
+        cp -p "$tmp/original" /etc/config/firewall
+        if /etc/init.d/firewall reload >/dev/null 2>&1; then
+            rm -rf "$tmp"; reply 0 "防火墙校验或应用失败，已恢复原配置"
+        fi
+        rm -rf "$tmp"; reply 0 "已恢复原配置文件，但防火墙重载失败，请检查日志"
+    fi
+    rm -rf "$tmp"
+    reply 1 "已应用局域网 NTP 重定向设置"
+}
+case "$1:$2" in
+    list:) echo '{"usb_status":{},"draft":{"device":"String","proto":"String","apn":"String"},"wol":{"mac":"String","zone":"String"},"ntp_status":{},"ntp_set":{"zone":"String","enable":"String"}}';;
+    call:usb_status) usb_status;;
+    call:ntp_status) ntp_status;;
+    call:draft|call:ntp_set)
+        exec flock -x -o /var/lock/ponwrt-local.lock "$0" private "$2";;
+    private:draft|call:wol|private:ntp_set)
+        json_load "$(cat)" || reply 0 "无效参数"
+        case "$2" in draft) draft;; wol) wol;; ntp_set) ntp_set;; esac;;
+    *) exit 1;;
+esac

@@ -10,7 +10,6 @@ luci-i18n-frps-*
 frps
 luci-app-wol
 luci-i18n-wol-*
-etherwake
 wakeonlan
 luci-app-samba4
 luci-i18n-samba4-*

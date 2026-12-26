@@ -1,0 +1,14 @@
+{
+  "admin/system/ponwrt_usb": {
+    "title": "USB 扩展 / 4G·5G",
+    "order": 72,
+    "action": { "type": "view", "path": "system/ponwrt-usb" },
+    "depends": { "acl": ["luci-app-ponwrt-local"] }
+  },
+  "admin/services/ponwrt_wol": {
+    "title": "网络唤醒 (WoL)",
+    "order": 90,
+    "action": { "type": "view", "path": "ponwrt/wol" },
+    "depends": { "acl": ["luci-app-ponwrt-local"] }
+  }
+}

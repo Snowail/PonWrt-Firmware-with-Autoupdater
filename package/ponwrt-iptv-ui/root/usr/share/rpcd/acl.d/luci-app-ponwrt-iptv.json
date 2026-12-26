@@ -1,7 +1,40 @@
 {
   "luci-app-ponwrt-iptv": {
     "description": "IPTV status and confirmed configuration changes",
-    "read": {"ubus": {"ponwrt.iptv": ["status"]}},
-    "write": {"ubus": {"ponwrt.iptv": ["preview", "apply", "confirm", "rollback"]}}
+    "read": {
+      "ubus": {
+        "ponwrt.iptv": [
+          "status"
+        ]
+      }
+    },
+    "write": {
+      "ubus": {
+        "ponwrt.iptv": [
+          "preview",
+          "apply",
+          "confirm",
+          "rollback"
+        ]
+      }
+    }
+  },
+  "luci-app-ponwrt-iptv-player": {
+    "description": "Private IPTV user playlist",
+    "read": {
+      "ubus": {
+        "ponwrt.iptv-playlist": [
+          "status"
+        ]
+      }
+    },
+    "write": {
+      "ubus": {
+        "ponwrt.iptv-playlist": [
+          "save",
+          "clear"
+        ]
+      }
+    }
   }
 }

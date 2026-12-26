@@ -2,7 +2,27 @@
   "admin/network/iptv": {
     "title": "IPTV",
     "order": 86,
-    "action": {"type": "view", "path": "iptv/config"},
-    "depends": {"acl": ["luci-app-ponwrt-iptv"]}
+    "action": {
+      "type": "view",
+      "path": "iptv/config"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-ponwrt-iptv"
+      ]
+    }
+  },
+  "admin/network/iptv-player": {
+    "title": "IPTV 播放器",
+    "order": 87,
+    "action": {
+      "type": "view",
+      "path": "iptv/player"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-ponwrt-iptv-player"
+      ]
+    }
   }
 }

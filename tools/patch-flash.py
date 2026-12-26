@@ -18,7 +18,7 @@ from pathlib import Path
 BEGIN = '/* ponwrt updater ==== 由 tools/patch-flash.py 注入，勿手改 ==== */'
 END = '/* ponwrt updater ==== end ==== */'
 
-BLOCK = BEGIN + '\n' + (Path(__file__).parent / 'ponwrt-proxy-dialog.js').read_text(encoding='utf-8') + r"""
+BLOCK = BEGIN + '\n' + (Path(__file__).parent / 'ponwrt-proxy-dialog.js').read_text(encoding='utf-8') + '\n' + (Path(__file__).parent / 'ponwrt-uboot-card.js').read_text(encoding='utf-8') + r"""
 var _ponwrtOrigRender = m.render.bind(m);
 m.render = function () {
 	var current = E('span', {}, '读取中…');
@@ -197,6 +197,9 @@ m.render = function () {
 	]);
 	var attach = function (node) {
 		node.appendChild(box);
+		var uboot = ponwrtUbootCard();
+		node.appendChild(uboot.node);
+		uboot.refresh();
 		refreshJob();
 		fs.read('/etc/ponwrt-update.interval').then(function (text) {
 			savedInterval = text.trim();

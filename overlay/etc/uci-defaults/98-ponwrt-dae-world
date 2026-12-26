@@ -12,9 +12,9 @@ awk '
   $0=="luci-i18n-daeuniverse-zh-cn=26.321.09425~739e580" {$0="luci-i18n-daeuniverse-zh-cn@daeuniverse"; d++}
   $0=="v2ray-geoip=202610050438-r1" {$0="v2ray-geoip"}
   $0=="v2ray-geosite=20261009101206-r1" {$0="v2ray-geosite"}
-  $0=="coreutils=9.9-r2" {$0="coreutils"}
-  $0=="coreutils-timeout=9.9-r2" {$0="coreutils-timeout"}
-  $0=="flock=2.41.5-r1" {$0="flock"}
+  $0 ~ /^coreutils=[0-9A-Za-z.~+_-]+$/ {$0="coreutils"}
+  $0 ~ /^coreutils-timeout=[0-9A-Za-z.~+_-]+$/ {$0="coreutils-timeout"}
+  $0 ~ /^flock=[0-9A-Za-z.~+_-]+$/ {$0="flock"}
   {print}
   END {if (a!=1 || b!=1 || c!=1 || d!=1) exit 1}
 ' "$world" > "$tmp" || exit 0

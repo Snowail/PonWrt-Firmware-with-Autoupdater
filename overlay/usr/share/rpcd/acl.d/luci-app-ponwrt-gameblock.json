@@ -1,0 +1,7 @@
+{
+ "luci-app-ponwrt-gameblock": {
+  "description":"Manage scoped gaming-device trial restrictions",
+  "read":{"ubus":{"ponwrt.gameblock":["status"]}},
+  "write":{"ubus":{"ponwrt.gameblock":["preview","apply","rollback"]}}
+ }
+}

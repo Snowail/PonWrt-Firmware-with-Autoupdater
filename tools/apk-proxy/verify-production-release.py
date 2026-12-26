@@ -15,6 +15,12 @@ def module(name,path):
 
 def verify(repo, artifacts, expected, runs, output):
     repo,artifacts=Path(repo),Path(artifacts)
+    # This source candidate removes former ROM-default services; already
+    # deployed updaters cannot see a migration gate on their first hop.
+    # Deliberately forbid formal promotion until a separately approved and
+    # hardware-tested migration/release policy replaces this guard.
+    if (repo/"tools/dae-preinstall/inputs.json").is_file():
+        raise RuntimeError("DAE core migration is source-only; automatic formal release is not authorized")
     cfg=json.loads((repo/"tools/apk-proxy/test-inputs.json").read_text())
     npu=json.loads((repo/"tools/npu/inputs.json").read_text())
     policy=json.loads((repo/"tools/apk-proxy/capacity-policy.json").read_text())
@@ -22,7 +28,7 @@ def verify(repo, artifacts, expected, runs, output):
     cachelib=module("cache",repo/"tools/luci-cache-version.py")
     caplib=module("capacity",repo/"tools/apk-proxy/capacity-check.py")
     locks={"sources.lock.json":digest(repo/"sources.lock.json"),"lucky-feed.json":digest(repo/"lucky-feed.json"),"proxy-inputs.json":digest(repo/"tools/apk-proxy/test-inputs.json"),"public-source-fetch":digest(repo/"tools/fetch-pinned-github.sh")}
-    locks.update({f"npu-{f}":digest(repo/"tools/npu"/f) for f in ("inputs.json","prepare.py","safe-controls.patch","advanced.sh","zh_Hans.po","package.sh")})
+    locks.update({f"npu-{f}":digest(repo/"tools/npu"/f) for f in ("inputs.json","prepare.py","safe-controls.patch","advanced.sh","stress.sh","stress-integrate.py","stress-view.js","zh_Hans.po","package.sh")})
     expected_pairs={(x["soc"],x["device"]) for x in expected["include"]}
     assert len(expected_pairs)==len(expected["include"])
     records={}

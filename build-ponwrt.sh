@@ -58,6 +58,9 @@ EXTRA_PACKAGES=(
   "CONFIG_PACKAGE_iperf3=y"
   "CONFIG_PACKAGE_curl=y"                    # 更新检查需要（支持代理）
   "CONFIG_PACKAGE_jsonfilter=y"
+  "CONFIG_PACKAGE_coreutils=y"                 # Use exact matching-base DAE helpers
+  "CONFIG_PACKAGE_coreutils-timeout=y"
+  "CONFIG_PACKAGE_flock=y"
   "CONFIG_PACKAGE_librt=y"                     # DAE LuCI userspace helpers share this exact base ABI
   "CONFIG_PACKAGE_ca-bundle=y"
   "CONFIG_PACKAGE_luci-app-ponwrt-update=y"   # 后端包，界面集成进备份/升级页
@@ -74,6 +77,9 @@ done < "$REPO_DIR/public-packages.txt"
 # Both SoCs share the same reviewed kernel features; DAE userspace is staged separately.
 mapfile -t dae_config < "$REPO_DIR/tools/dae-kernel/config.fragment"
 EXTRA_PACKAGES+=("${dae_config[@]}")
+# Optional functions require matching driver modules in each SoC build.
+mapfile -t local_config < "$REPO_DIR/tools/local-services/kernel-packages.fragment"
+EXTRA_PACKAGES+=("${local_config[@]}")
 
 exec > >(tee -a "$LOG") 2>&1
 say() { printf '\n==> %s\n' "$*"; }

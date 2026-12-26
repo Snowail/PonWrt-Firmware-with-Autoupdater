@@ -17,6 +17,9 @@ const ctx={E,_:s=>s,view:{extend:x=>x},poll:{add(){},remove(){}},rpc:{declare:o=
  if(o.method==='getTokenInfo')return Promise.resolve({token_available:true,token_count:1,token_size:16,npu_active:true,tx_queues:[{band:0,count:1}],station_counts:[{band:0,sta:1}]});
  if(o.method==='armOverclock')return Promise.resolve({result:'ok',token:'only-token',expires_in:armTtl});
  if(o.method==='setOverclock')return Promise.resolve({result:'ok',actual_mhz:args[0]});
+ if(o.method==='testOverclock')return Promise.resolve({result:'passed',target_mhz:args[0],rollback_verified:true,persistent:false,samples:[{second:1,temp_c:45,freq_mhz:args[0]}]});
+ if(o.method==='getBootProfile')return Promise.resolve({candidate:true,target_mhz:1250,tested:true,confirmed:false,persistent:false});
+ if(o.method==='confirmBootProfile')return Promise.resolve({result:'confirmed',persistent:false});
  return Promise.resolve({result:'ok'});
 }},L:{hasViewPermission:()=>write,resolveDefault:(p,d)=>p.catch(()=>d)},ui:{showModal:(t,c)=>modal=E('modal',{},c),hideModal:()=>modal=null,addNotification:(t,e)=>messages.push(e)},document:{getElementById:()=>null,querySelectorAll:()=>[],querySelector:()=>null,hidden:false},requestAnimationFrame(){},window:{addEventListener(){}},Date:{now:()=>now}};
 vm.createContext(ctx);
@@ -46,6 +49,18 @@ async function run(){
  armTtl=60;unlock.checked=true;unlock.trigger('change');inp.value='1300';inp.trigger('input');arm.trigger('click');await wait();
  api.setStatus({...status,oc_available:false});btn(modal,'Confirm and apply PLL change').trigger('click');await wait();
  assert.equal(calls.filter(c=>c[0]==='setOverclock').length,1,'changed capability cannot apply');
+ api.setStatus(status);unlock.checked=true;unlock.trigger('change');inp.value='1250';inp.trigger('input');arm.trigger('click');await wait();
+ btn(modal,'Confirm and run bounded CPU test').trigger('click');await wait();
+ assert.deepEqual(calls.find(c=>c[0]==='testOverclock'),['testOverclock',1250,'only-token']);
+ const stress=id(oc,'ponwrt-oc-stress');
+ btn(stress,'Check U-Boot profile').trigger('click');await wait();
+ assert.equal(btn(stress,'Confirm local boot test').disabled,false);
+ btn(stress,'Confirm local boot test').trigger('click');await wait();assert.ok(modal);
+ btn(modal,'Cancel').trigger('click');await wait();
+ assert.ok(!calls.find(c=>c[0]==='confirmBootProfile'));
+ btn(stress,'Confirm local boot test').trigger('click');await wait();
+ btn(modal,'Confirm local test only').trigger('click');await wait();
+ assert.deepEqual(calls.find(c=>c[0]==='confirmBootProfile'),['confirmBootProfile',true]);
  api.setStatus(status);api.renderCpuReset(status).trigger('click');await wait();
  assert.equal(calls.filter(c=>c[0]==='resetCpuFreq').length,1,'reset invokes standard only');
  assert.equal(calls.filter(c=>c[0]==='setOverclock').length,1);

@@ -702,3 +702,114 @@ msgstr "Wi-Fi Token 诊断"
 msgid "Write permission is required."
 msgstr "需要写入权限。"
 
+
+msgid "Optional eight-second CPU correctness test; no persistent clock change."
+msgstr "可选的 8 秒 CPU 正确性测试，不持久化频率。"
+
+msgid "Stop request not acknowledged."
+msgstr "停止请求未获确认。"
+
+msgid "Stop requested; waiting for stock clock restoration."
+msgstr "已请求停止，等待恢复原厂频率。"
+
+msgid "Stop CPU test"
+msgstr "停止 CPU 测试"
+
+msgid "Testing CPU correctness and temperature; stop if necessary."
+msgstr "正在测试 CPU 正确性及温度，必要时停止。"
+
+msgid "CPU test result unavailable."
+msgstr "无法获得 CPU 测试结果。"
+
+msgid "Light CPU test passed; stock clock and governor restored."
+msgstr "轻量 CPU 测试通过，已恢复原厂频率和调速器。"
+
+msgid "CPU test stopped."
+msgstr "CPU 测试已停止。"
+
+msgid "CPU test stopped: temperature or sensor unavailable."
+msgstr "CPU 测试停止：温度越界或传感器不可用。"
+
+msgid "CPU test stopped: frequency changed."
+msgstr "CPU 测试停止：频率发生变化。"
+
+msgid "CPU test stopped: correctness check failed."
+msgstr "CPU 测试停止：正确性校验失败。"
+
+msgid "CPU test incomplete."
+msgstr "CPU 测试未完成。"
+
+msgid "Stock clock restoration could not be verified; reboot."
+msgstr "无法确认恢复原厂频率，请重启。"
+
+msgid "Clock unavailable."
+msgstr "时钟不可用。"
+
+msgid "Test deadline invalid."
+msgstr "测试期限无效。"
+
+msgid "Sensor sampling delayed; test stopped."
+msgstr "传感器采样延迟，测试已停止。"
+
+msgid "Test evidence unavailable."
+msgstr "测试证据不可用。"
+
+msgid "CPU test did not complete."
+msgstr "CPU 测试未完成。"
+
+msgid "Stock restoration verified."
+msgstr "已确认恢复原厂设置。"
+
+msgid "Stock restoration unverified; reboot before any further CPU control."
+msgstr "无法确认已恢复原厂设置，继续 CPU 操作前请重启。"
+
+msgid "Temperature (red) and frequency (blue). This short test is not proof of long-term stability."
+msgstr "温度（红线）与频率（蓝线）。短时测试不能证明长期稳定性。"
+
+msgid "Confirm and run bounded CPU test"
+msgstr "确认并运行限时 CPU 测试"
+
+msgid "Stress test stopped or failed; inspect the result and reboot if rollback is unverified."
+msgstr "压力测试已停止或失败，请检查结果；若无法确认回滚，请重启。"
+
+msgid "Requested CPU frequency: %d MHz. This is a direct hardware PLL change. A freeze or reboot may occur immediately; software cannot guarantee rollback. No voltage change is made. The optional eight-second correctness and temperature test restores stock clocks when responsive; no setting is saved for reboot."
+msgstr "请求 CPU 频率：%d MHz。此操作直接调整硬件 PLL，可能立即冻结或重启，无法保证软件回滚。不修改电压。可选的 8 秒正确性及温控测试在设备仍有响应时恢复原厂频率，不保存到重启。"
+
+msgid "U-Boot profile: check local boot handoff. Persistence is not enabled."
+msgstr "U-Boot 频率配置：检查本地启动交接。尚未启用持久化。"
+
+msgid "Confirm this boot profile test"
+msgstr "确认本次启动频率测试"
+
+msgid "Confirm the successful local test after stock clock restoration. This records a RAM-only acknowledgement; no U-Boot environment is written and clocks will not be replayed."
+msgstr "确认已恢复原厂频率且本地测试通过。本次只在内存中记录确认，不写入 U-Boot 环境，重启后不会重放频率。"
+
+msgid "Boot confirmation failed."
+msgstr "启动测试确认失败。"
+
+msgid "Confirm local test only"
+msgstr "仅确认本地测试"
+
+msgid "Confirm local boot test"
+msgstr "确认本次启动测试"
+
+msgid "Boot profile unavailable."
+msgstr "启动频率配置不可用。"
+
+msgid "No supported U-Boot trial request. Runtime controls only."
+msgstr "没有支持的 U-Boot 试验请求，仅支持运行时控制。"
+
+msgid "Candidate: %d MHz."
+msgstr "候选频率：%d MHz。"
+
+msgid "Local test acknowledged in RAM."
+msgstr "本地测试已在内存中确认。"
+
+msgid "Verified local test available for confirmation."
+msgstr "本地测试已通过，可确认。"
+
+msgid "Matching local test required."
+msgstr "需要匹配的本地测试。"
+
+msgid "Check U-Boot profile"
+msgstr "检查 U-Boot 频率配置"

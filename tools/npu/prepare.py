@@ -31,6 +31,7 @@ def prepare(archive, output, po2lmo=None):
     with (THIS/'safe-controls.patch').open("rb") as patch:
         subprocess.run(["patch", "--batch", "--forward", "--fuzz=0", "-p1"], cwd=source, stdin=patch, check=True)
     assert (THIS/'advanced.sh').read_bytes() in (source/'root/usr/libexec/rpcd/luci.airoha_npu').read_bytes(), 'Advanced test fragment differs from installed implementation'
+    subprocess.run(["python3", str(THIS/"stress-integrate.py"),str(source)], check=True)
     for name in FILES:
         if name.startswith("htdocs/"):
             rel = "www/" + name[len("htdocs/"):]
@@ -45,7 +46,7 @@ def prepare(archive, output, po2lmo=None):
         shutil.copyfile(source/name, target)
         target.chmod(0o755 if rel.startswith('usr/libexec/') else 0o644)
     lic=payload/'usr/share/licenses/luci-app-airoha-npu'
-    (lic/'PONWRT-NOTICE').write_text(f"Based on Enceka/luci-app-airoha-npu {PIN} (Apache-2.0). Retains read-only TokenInfo compatibility from 561263eb624912cd427f3f4a09f3994a76f2ec6a.\nModified by PonWrt: fixed-address read-only monitoring, guarded runtime-only standard CPU settings, explicit board/temperature-gated experimental PLL, no upstream boot/uci-defaults scripts.\n")
+    (lic/'PONWRT-NOTICE').write_text(f"Based on Enceka/luci-app-airoha-npu {PIN} (Apache-2.0). Retains read-only TokenInfo compatibility from 561263eb624912cd427f3f4a09f3994a76f2ec6a.\nModified by PonWrt: fixed-address read-only monitoring, guarded runtime-only standard CPU settings, explicit board/temperature-gated experimental PLL, bounded CPU correctness/temperature test and volatile boot trial acknowledgement; no upstream boot/uci-defaults scripts or persistent CPU settings.\n")
     (lic/'PONWRT-NOTICE').chmod(0o644)
     if po2lmo:
         dest = payload / 'usr/lib/lua/luci/i18n'

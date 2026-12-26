@@ -100,8 +100,16 @@ def main(out):
         header=check_resource(root,'usr/share/ucode/luci/template/header.ut',exact=True)
         assert f'luci.js?v={generation}-{{{{ pkgs_update_time }}}}' in header.read_text()
         names=['www/luci-static/resources/luci.js','www/luci-static/resources/view/network/interfaces.js','www/luci-static/resources/view/system/flash.js','www/luci-static/resources/view/package-manager.js','www/luci-static/resources/view/airoha_npu/status.js']
+        # The new IPTV package's public assets are bound via source locks;
+        # overlay-backed DAE/local services/game UI via exact byte cache entries.
+        names += ['www/luci-static/resources/view/iptv/config.js','www/luci-static/resources/view/iptv/player.js',
+                  'www/luci-static/resources/iptv/mpegts-1.8.0.js','www/luci-static/resources/view/network/gameblock.js',
+                  'www/luci-static/resources/view/system/system.js','www/luci-static/resources/ponwrt/ntp.js',
+                  'www/luci-static/resources/view/p910nd.js','www/luci-static/resources/view/ponwrt/wol.js',
+                  'www/luci-static/resources/view/system/ponwrt-usb.js',
+                  'www/luci-static/resources/view/dae/main.js','www/luci-static/resources/daeuniverse/service.js']
         for name in set(names)|{x for x in cache['files'] if x.startswith('www/luci-static/')}:
-            p=check_resource(root,name,exact=name in names[1:4])
+            p=check_resource(root,name,exact=name != names[0])
             if name in cache['files']: assert hashlib.sha256(p.read_bytes()).hexdigest()==cache['files'][name],name
         for name in ('tmp','dev'): (root/name).mkdir(exist_ok=True)
         for name,minor in (('null',3),('urandom',9)):
