@@ -18,8 +18,13 @@ def derive(pon,udp):
     check(set(pon)==expected,'unreviewed PON routing')
     parent=copy.deepcopy(pon[PON]); gate=parent['depends']
     check(parent['action']=={'type':'firstchild'} and gate=={'acl':['luci-app-pon'],'uci':{'pon':True}},'unexpected PON parent')
-    parent.update(title='光猫',order=15)
-    p={OPTICAL:parent,PON:alias(OPTICAL,gate)}
+    # Structural optical category also contains an independent read-only setup
+    # guide, whose ACL must not depend on PON configuration permissions.
+    # Every native child retains the original ACL/UCI gate below; the old
+    # PON root still opens its original status page, not the setup guide.
+    parent.update(title='光猫',order=15,depends={'fs':[{'/etc/config/pon':'file'},
+        {'/www/luci-static/resources/view/system/ponwrt-setup.js':'file','/usr/libexec/rpcd/ponwrt.setup':'executable'}]})
+    p={OPTICAL:parent,PON:alias(OPTICAL+'/status',gate)}
     for tab,label in [('status','光猫状态'),('config','PON 配置'),('hardware','硬件身份'),('diagnostics','光猫诊断')]:
         orig=copy.deepcopy(pon[PON+'/'+tab]);check(orig['action']=={'type':'view','path':'pon/'+tab},'unexpected PON view '+tab)
         dep=copy.deepcopy(gate);dep.update(orig.get('depends',{}));orig.update(title=label,depends=dep)

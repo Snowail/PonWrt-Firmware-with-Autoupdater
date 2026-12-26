@@ -219,6 +219,16 @@ done < "$REPO_DIR/public-packages.txt"
 python3 "$REPO_DIR/tools/light-services/verify-root.py" "$rootfs" "${manifest[0]}"
 python3 "$REPO_DIR/tools/remote-access/verify.py" "$rootfs" "${manifest[0]}"
 python3 "$REPO_DIR/tools/menu-layout/verify.py" "$rootfs" "${manifest[0]}"
+# Guide may only persist its own marker after boot; no marker is baked in.
+for rel in etc/uci-defaults/94-ponwrt-first-setup usr/libexec/rpcd/ponwrt.setup; do
+    cmp "$REPO_DIR/overlay/$rel" "$rootfs/$rel"
+    [[ $(stat -c %a "$rootfs/$rel") == 755 ]]
+done
+for rel in lib/upgrade/keep.d/ponwrt-first-setup usr/share/rpcd/acl.d/luci-app-ponwrt-setup.json www/luci-static/resources/ponwrt/setup-notice.js www/luci-static/resources/view/system/ponwrt-setup.js; do
+    cmp "$REPO_DIR/overlay/$rel" "$rootfs/$rel"
+    [[ $(stat -c %a "$rootfs/$rel") == 644 ]]
+done
+[[ ! -e "$rootfs/etc/ponwrt-setup.state" && ! -L "$rootfs/etc/ponwrt-setup.state" ]]
 case "$PONWRT_DEVICE" in *hg5380a*|*hg5580a*) grep -q '^kmod-airoha-paged-bosa ' "${manifest[0]}";; esac
 if [[ "$PONWRT_DEVICE" == nokia_xg-040g-md-ubi ]]; then
     image_bytes=$(stat -c %s "$OUT_DIR"/*-squashfs-sysupgrade.itb)

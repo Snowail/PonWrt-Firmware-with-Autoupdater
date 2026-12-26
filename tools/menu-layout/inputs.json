@@ -16,10 +16,11 @@
     }
   },
   "menu_sha256": {
-    "usr/share/luci/menu.d/luci-app-pon.json": "a405596e4c4ccf1fa3377a55eaed56a3668b974fea26cbbd27f6693cf94cde89",
+    "usr/share/luci/menu.d/luci-app-pon.json": "6923382a42ac42ed08a8c8d261694be831e555f1bd5fad53e4a2ef1c38a1d906",
     "usr/share/luci/menu.d/luci-app-udpxy.json": "0295ad020fc9c25aff55eb8e207d603d22b3d1f6abacbb1b1a9b1cf28502d9c0",
     "usr/share/luci/menu.d/luci-app-ponwrt-local.json": "45a16d93bc4162a22a25002baf020fef7fdad4a793797e72b1aa2f9166fadd2a",
     "usr/share/luci/menu.d/luci-app-p910nd.json": "22fb51c0ca33759ccea304ead715111f6b80679cf4dac08ada99c36ca1faf56c",
-    "usr/share/luci/menu.d/luci-app-ponwrt-iptv.json": "d81baa5f9abda525942ad87ea217197726b47c95cf4249a00815865d4ab807a3"
+    "usr/share/luci/menu.d/luci-app-ponwrt-iptv.json": "d81baa5f9abda525942ad87ea217197726b47c95cf4249a00815865d4ab807a3",
+    "usr/share/luci/menu.d/luci-app-ponwrt-setup.json": "f467008f14b454c2d7ebd4187c22371be273f3248e72c4355e789f99351d9d96"
   }
 }

@@ -1,0 +1,209 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# First setup: display only allowlisted metadata. No raw partition reads or
+# UCI/network/flash writes; the only mutable object is the wizard state.
+umask 077
+state_file=/etc/ponwrt-setup.state
+
+state() {
+    local x
+    [ -f "$state_file" ] && [ ! -L "$state_file" ] || { echo quiet; return; }
+    x="$(head -c 32 "$state_file" 2>/dev/null)"
+    case "$x" in pending|skipped|complete|quiet) echo "$x";; *) echo quiet;; esac
+}
+mark() {
+    local x tmp
+    x="$(head -c 512 | jsonfilter -e '@.state' 2>/dev/null)"
+    case "$x" in skipped|complete) ;; *) echo '{"ok":false}'; return;; esac
+    [ ! -L "$state_file" ] && { [ ! -e "$state_file" ] || [ -f "$state_file" ]; } || { echo '{"ok":false}'; return; }
+    tmp="$(mktemp /etc/.ponwrt-setup.XXXXXX)" || { echo '{"ok":false}'; return; }
+    if printf '%s\n' "$x" > "$tmp" && mv -f "$tmp" "$state_file"; then
+        echo '{"ok":true}'
+    else
+        rm -f "$tmp"; echo '{"ok":false}'
+    fi
+}
+# Only trusted device metadata is inspected. Keep board mapping pinned to
+# pbs05/ponwrt c2dec6d's configs/an758{1,3}.config, 03_pon_data, DTS and 02_network.
+# /tmp/sysinfo/board_name and DT compatibles must agree with /etc/board.json
+# and the image's own profile/soc. USB-SFP variants share a board name.
+read_meta() { head -c 128 "$1" 2>/dev/null; }
+num() { case "$1" in ''|*[!0-9]*|0[0-9]*|??????????*) return 1;; esac; }
+jf() { jsonfilter -i /etc/board.json -e "$1" 2>/dev/null; }
+identify() {
+    local board variant dt soc image
+    board="$(read_meta /tmp/sysinfo/board_name)" || return 1
+    variant=standard
+    if [ -e /proc/device-tree/variant ]; then
+        variant="$(read_meta /proc/device-tree/variant | tr -d '\000')"
+    fi
+    # No untrusted string is ever emitted, even on a mismatch.
+    kind=ubi
+    parent=ubi
+    case "$board:$variant" in
+        fiberhome,an4475-g2:usb-sfp) profile=fiberhome_an4475-g2; size=2097152; source=factory; soc=an7581;;
+        fiberhome,hg5382a:standard) profile=fiberhome_hg5382a; size=1048576; source=factory; soc=an7581;;
+        fiberhome,hg5385f-ct:standard) profile=fiberhome_hg5385f-ct; size=1048576; source=factory; soc=an7581;;
+        fiberhome,hg5385f-ct:usb-sfp) profile=fiberhome_hg5385f-ct-usb-sfp; size=1048576; source=factory; soc=an7581;;
+        fiberhome,hg5585f-ct:standard) profile=fiberhome_hg5585f-ct; size=1048576; source=factory; soc=an7581;;
+        fiberhome,hg5585f-ct:usb-sfp) profile=fiberhome_hg5585f-ct-usb-sfp; size=1048576; source=factory; soc=an7581;;
+        fiberhome,hg5585f-cu:standard) profile=fiberhome_hg5585f-cu; size=1048576; source=factory; soc=an7581;;
+        fiberhome,hg5585f-cu:usb-sfp) profile=fiberhome_hg5585f-cu-usb-sfp; size=1048576; source=factory; soc=an7581;;
+        gemtek,xg2010g:standard) profile=gemtek_xg2010g; size=2097152; source=dsd; soc=an7581;;
+        nokia,xg-040g-md-ubi:standard) profile=nokia_xg-040g-md-ubi; size=262144; source=bosa-ri; soc=an7581;;
+        nokia,xg-040g-md-ubi:usb-sfp) profile=nokia_xg-040g-md-ubi-usb-sfp; size=262144; source=bosa-ri; soc=an7581;;
+        nokia,xg-040g-tf-ubi:standard) profile=nokia_xg-040g-tf-ubi; size=262144; source=bosa-ri; soc=an7581;;
+        unionman,ung00a:standard) profile=unionman_ung00a; size=2359296; source=reservearea; soc=an7581;;
+        znxt,zn504xg-d:standard) profile=znxt_zn504xg-d; size=2359296; source=reservearea; soc=an7581;;
+        znxt,zn515xg-d:standard) profile=znxt_zn515xg-d; size=2359296; source=reservearea; soc=an7581;;
+        fiberhome,hg5380a-ubi:standard) profile=fiberhome_hg5380a-ubi; size=380928; source=bosa-ri; soc=an7583;;
+        fiberhome,hg5580a-ubi:standard) profile=fiberhome_hg5580a-ubi; size=380928; source=bosa-ri; soc=an7583;;
+        nokia,xg-040g-mf:standard) profile=nokia_xg-040g-mf; size=262144; source=bosa-ri; soc=an7583; kind=mtd; parent=;;
+        nokia,xg-040g-mf-ubi:standard) profile=nokia_xg-040g-mf-ubi; size=262144; source=bosa-ri; soc=an7583;;
+        *) return 1;;
+    esac
+    dt="$(head -c 1024 /proc/device-tree/compatible | tr '\000' '\n')"
+    printf '%s\n' "$dt" | grep -Fxq "$board" || return 1
+    printf '%s\n' "$dt" | grep -Fxq "airoha,$soc" || return 1
+    [ "$(jf '@.model.id')" = "$board" ] || return 1
+    [ "$(sed -n 's/^device=//p' /etc/ponwrt-version)" = "$profile" ] || return 1
+    [ "$(sed -n 's/^target=//p' /etc/ponwrt-version)" = "$soc" ] || return 1
+    if [ "$source" = bosa-ri ]; then names='bosa ri'; else names=factory; fi
+    for name in $names; do
+        [ "$(jf "@.pon_data.$name.type")" = "$kind" ] &&
+        [ "$(jf "@.pon_data.$name.size")" = "$size" ] &&
+        [ "$(jf "@.pon_data.$name.parent")" = "$parent" ] || return 1
+    done
+    detected_soc="$soc"
+}
+# Exact unique MTD name lookup; do not attach UBI, open device nodes, or
+# derive file paths from supplied RPC parameters. Only kernel sysfs metadata.
+mtd_index() {
+    local m idx matches=0 found=
+    for m in /sys/class/mtd/mtd*; do
+        idx="${m##*mtd}"; num "$idx" || continue
+        [ -r "$m/name" ] || continue
+        if [ "$(read_meta "$m/name")" = "$1" ]; then
+            found="$idx"; matches=$((matches+1))
+        fi
+    done
+    [ "$matches" -eq 1 ] || return 1
+    printf '%s\n' "$found"
+}
+target_state() {
+    local name="$1" idx numdev dev d count=0 volume found= cap leb ebs bytes a b
+    if [ "$kind" = mtd ]; then
+        idx="$(mtd_index "$name")" || { echo missing-or-ambiguous; return; }
+        a="$(read_meta "/sys/class/mtd/mtd$idx/size")"
+        b="$(read_meta "/sys/class/mtd/mtd$idx/type")"
+        [ "$a" = "$size" ] && [ "$b" = nand ] || { echo layout-mismatch; return; }
+        echo present; return
+    fi
+    idx="$(mtd_index ubi)" || { echo missing-or-ambiguous; return; }
+    [ "$(read_meta "/sys/class/mtd/mtd$idx/type")" = nand ] || { echo layout-mismatch; return; }
+    case "$profile" in
+        nokia_xg-040g-*-ubi|nokia_xg-040g-md-ubi-usb-sfp)
+            [ "$(read_meta "/sys/class/mtd/mtd$idx/size")" = 268304384 ] || { echo layout-mismatch; return; };;
+    esac
+    # Already attached UBI only. Never call ubiattach, even for empty layouts.
+    for d in /sys/class/ubi/ubi*; do
+        dev="${d##*/}"; numdev="${dev#ubi}"; num "$numdev" || continue
+        [ -r "$d/mtd_num" ] || continue
+        if [ "$(read_meta "$d/mtd_num")" = "$idx" ]; then
+            found="$dev"; count=$((count+1))
+        fi
+    done
+    [ "$count" -gt 0 ] || { echo not-attached; return; }
+    [ "$count" -eq 1 ] || { echo layout-mismatch; return; }
+    count=0
+    for d in /sys/class/ubi/"${found}"_*; do
+        [ -r "$d/name" ] || continue
+        num "${d##*_}" || continue
+        if [ "$(read_meta "$d/name")" = "$name" ]; then
+            volume="$d"; count=$((count+1))
+        fi
+    done
+    [ "$count" -gt 0 ] || { echo missing; return; }
+    [ "$count" -eq 1 ] || { echo layout-mismatch; return; }
+    [ "$(read_meta "$volume/type")" = static ] || { echo layout-mismatch; return; }
+    a="$(read_meta "$volume/corrupted")"; b="$(read_meta "$volume/upd_marker")"
+    [ "$a" = 0 ] && [ "$b" = 0 ] || { echo check-required; return; }
+    leb="$(read_meta "$volume/usable_eb_size")"; ebs="$(read_meta "$volume/reserved_ebs")"
+    bytes="$(read_meta "$volume/data_bytes")"
+    num "$leb" && num "$ebs" && num "$bytes" || { echo layout-mismatch; return; }
+    [ "$leb" -gt 0 ] && [ "$leb" -le 1048576 ] && [ "$ebs" -gt 0 ] && [ "$ebs" -le 64 ] || { echo layout-mismatch; return; }
+    cap=$((leb*ebs))
+    [ "$cap" -ge "$size" ] && [ $((cap-size)) -lt "$leb" ] || { echo layout-mismatch; return; }
+    # UBI rounds reserved capacity to LEB boundaries. A short data image is
+    # suspicious; do not infer usable calibration from the reserved size.
+    [ "$bytes" -eq "$size" ] || { echo length-mismatch; return; }
+    echo present
+}
+val() { printf '%s' "$1" | jsonfilter -e "$2" 2>/dev/null; }
+bool() { case "$1" in true|1) echo yes;; false|0) echo no;; *) echo unknown;; esac; }
+pon_state() {
+    local p mode cal line phy ready reg
+    # Bound execution; missing tool, missing port, error or unknown value -> unknown.
+    p=''
+    if [ -d /sys/class/net/pon0 ] && [ -x /usr/sbin/ponctl ]; then
+        p="$(timeout 5 /usr/sbin/ponctl --device pon0 status --json 2>/dev/null)" || p=''
+    fi
+    mode="$(val "$p" '@.line.active_mode')"
+    case "$mode" in gpon|xgpon|xgspon|epon-1g|epon-10g-1g|epon-10g-10g|none) ;; *) mode=unknown;; esac
+    cal="$(val "$p" '@.frontend.calibration')"
+    case "$cal" in ready|missing|invalid|not-required) ;; *) cal=unknown;; esac
+    line="$(val "$p" '@.line.lifecycle')"
+    case "$line" in stopped|wait-optical-signal|pma-configured|wait-line-sync|protocol-activating|operational|error) ;; *) line=unknown;; esac
+    reg=unknown
+    case "$mode" in
+        gpon|xgpon|xgspon)
+            reg="$(val "$p" '@.registration.onu_state')"
+            case "$reg" in O1|O2_3|O4|O5|O7) ;; *) reg=unknown;; esac;;
+        epon-*)
+            reg="$(val "$p" '@.registration.mpcp_state')"
+            case "$reg" in wait|registering|register-request|register-pending|registered|denied) ;; *) reg=unknown;; esac;;
+    esac
+    phy="$(bool "$(val "$p" '@.line.phy_ready')")"
+    ready="$(bool "$(val "$p" '@.datapath.service_ready')")"
+    printf '{"mode":"%s","calibration":"%s","line":"%s","registration":"%s","phy":"%s","service":"%s"}' "$mode" "$cal" "$line" "$reg" "$phy" "$ready"
+}
+# WAN status booleans only. No interface addresses, DNS values, routes,
+# login fields or raw response bytes are returned. IPv6 may be a separate
+# logical wan6 interface; local status is not an internet reachability test.
+wan_state() {
+    local p p6 up available address route dns x
+    p="$(timeout 5 ubus call network.interface.wan status 2>/dev/null)" || p=''
+    p6="$(timeout 5 ubus call network.interface.wan6 status 2>/dev/null)" || p6=''
+    up="$(bool "$(val "$p" '@.up')")"; available="$(bool "$(val "$p" '@.available')")"
+    address=unknown; route=unknown; dns=unknown
+    for x in "$p" "$p6"; do
+        [ "$(val "$x" '@.up')" = true ] || continue
+        [ "$address" = yes ] || address=no
+        [ "$route" = yes ] || route=no
+        [ "$dns" = yes ] || dns=no
+        [ -n "$(val "$x" '@["ipv4-address"][*].address')$(val "$x" '@["ipv6-address"][*].address')" ] && address=yes
+        if printf '%s\n%s\n' "$(val "$x" '@.route[@.mask=0].target')" "" | grep -Eq '^(0\.0\.0\.0|::)$'; then route=yes; fi
+        [ -n "$(val "$x" '@["dns-server"][*]')" ] && dns=yes
+    done
+    printf '{"up":"%s","available":"%s","address":"%s","default_route":"%s","dns":"%s"}' "$up" "$available" "$address" "$route" "$dns"
+}
+status() {
+    local name comma=
+    if ! identify; then
+        printf '{"state":"%s","supported":false,"targets":[]}\n' "$(state)"
+        return
+    fi
+    printf '{"state":"%s","supported":true,"profile":"%s","soc":"%s","source":"%s","targets":[' "$(state)" "$profile" "$detected_soc" "$source"
+    for name in $names; do
+        printf '%s{"name":"%s","type":"%s","expected_bytes":%s,"status":"%s"}' "$comma" "$name" "$kind" "$size" "$(target_state "$name")"
+        comma=,
+    done
+    printf '],"pon":'; pon_state; printf ',"wan":'; wan_state; printf '}\n'
+}
+case "$1:$2" in
+    list:) echo '{"intro":{},"status":{},"mark":{"state":"String"}}';;
+    call:intro) printf '{"state":"%s"}\n' "$(state)";;
+    call:status) status;;
+    call:mark) mark;;
+    *) exit 1;;
+esac

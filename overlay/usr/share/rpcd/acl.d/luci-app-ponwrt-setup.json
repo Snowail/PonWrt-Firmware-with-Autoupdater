@@ -1,0 +1,7 @@
+{
+  "luci-app-ponwrt-setup": {
+    "description": "Read setup metadata and mark the first-use guide complete or skipped",
+    "read": { "ubus": { "ponwrt.setup": [ "intro", "status" ] } },
+    "write": { "ubus": { "ponwrt.setup": [ "mark" ] } }
+  }
+}

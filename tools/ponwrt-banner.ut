@@ -2,6 +2,7 @@
 <script>
 	document.addEventListener('luci-loaded', function () {
 		L.require('ponwrt.notice').then(function (notice) { notice.start(); });
+		L.require('ponwrt.setup-notice').then(function (notice) { notice.start(); }).catch(function () {});
 	}, { once: true });
 </script>
 {% endif %}
