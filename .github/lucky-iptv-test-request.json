@@ -1,1 +1,1 @@
-{"base_main":"0e8f53b3253301a4bb46d0041ea766931546d81e","pin":"c2dec6dfb81255ba739eec13f186573318316fb8","targets":["nokia_xg-040g-md-ubi","nokia_xg-040g-mf"],"reuse_only":true,"release":false,"request":"lucky-private-base-watchdog-iptv-openssl-boot-run-fixture"}
+{"base_main":"0e8f53b3253301a4bb46d0041ea766931546d81e","pin":"c2dec6dfb81255ba739eec13f186573318316fb8","targets":["nokia_xg-040g-md-ubi","nokia_xg-040g-mf"],"reuse_only":true,"release":false,"request":"lucky-private-base-watchdog-iptv-openssl-boot-run-fixture-qemu10"}

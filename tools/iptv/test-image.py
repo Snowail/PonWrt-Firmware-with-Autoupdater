@@ -100,7 +100,7 @@ def lucky_privacy(root,run,work):
     subprocess.run(['sh',str(lucky/'test-lucky-watchdog.sh'),str(root/'usr/libexec/lucky-watchdog')],check=True,timeout=30)
     print('PASS actual ARM64 Lucky Lua privacy boundary and stale cron reconciliation from final image')
 
-def main(out):
+def main(out,iptv_qemu):
     assert os.getuid()==0
     out=Path(out);m=json.loads((out/'version.json').read_text())
     cfg=json.loads((repo/'tools/iptv/inputs.json').read_text())
@@ -139,12 +139,17 @@ def main(out):
                 assert status==200 and body==page.read_bytes()
                 print('PASS actual ARM64 uhttpd LuCI udpxy HTTP 200 and Chinese translation')
             finally:stop_process(proc)
-        udp_http(run,work)
         openssl=subprocess.run(run+['/usr/bin/openssl','version'],capture_output=True,timeout=20,check=True,text=True)
         assert 'OpenSSL 3.5.10' in openssl.stdout and 'Library: OpenSSL 3.5.10' in openssl.stdout,openssl.stdout
         speed=subprocess.run(run+['/usr/bin/openssl','speed','-evp','aes-128-gcm','-aead','-seconds','1'],capture_output=True,timeout=90,check=True,text=True)
         assert 'AES-128-GCM' in speed.stdout and '16384 bytes' in speed.stdout,speed.stdout
         print('PASS actual ARM64 openssl version and AES-128-GCM AEAD 1-second speed; no performance claim')
         lucky_privacy(root,run,work)
+        # Older runner QEMU linux-user reports ENOPROTOOPT for the valid
+        # IP_MULTICAST_IF call. Use precisely the newer static emulator already
+        # verified locally; this does not change the image or test host kernel.
+        qemu=Path(iptv_qemu);assert hashlib.sha256(qemu.read_bytes()).hexdigest()=="73cc2584f119f9e74c85c0a8549dbb6fd104ae3897a06a7500797f9e5b4d0943"
+        shutil.copyfile(qemu,root/'tmp/qemu-iptv-aarch64');(root/'tmp/qemu-iptv-aarch64').chmod(0o755)
+        udp_http(run+['/tmp/qemu-iptv-aarch64','-L','/'],work)
         print('PASS actual test firmware IPTV package identity, disabled startup and real ARM64 UDP→HTTP')
-if __name__=='__main__':main(sys.argv[1])
+if __name__=='__main__':main(sys.argv[1],sys.argv[2])

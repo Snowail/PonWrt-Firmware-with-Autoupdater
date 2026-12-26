@@ -94,12 +94,22 @@ jobs:
         run: |
           set -o pipefail
           bash tools/assemble-image.sh 2>&1 | tee imagebuilder.log
+      - name: Obtain exact official static QEMU for multicast-specific QA only
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/iptv-qemu"; mkdir -p "$d"
+          curl -fsSL --retry 4 --retry-all-errors https://deb.debian.org/debian/pool/main/q/qemu/qemu-user_10.0.13+ds-0+deb13u1_amd64.deb -o "$d/qemu.deb"
+          echo "ca6ede739327a20ae5a3498230c8a3a9a072c586e131bc6bcc1201eb1725e336  $d/qemu.deb" | sha256sum -c -
+          dpkg-deb --fsys-tarfile "$d/qemu.deb" | tar -xO ./usr/bin/qemu-aarch64 > "$d/qemu-aarch64"
+          echo "73cc2584f119f9e74c85c0a8549dbb6fd104ae3897a06a7500797f9e5b4d0943  $d/qemu-aarch64" | sha256sum -c -
+          chmod 0755 "$d/qemu-aarch64"
+          "$d/qemu-aarch64" --version
       - name: Per-model capacity, exact kernel/kmod parity and real ARM64 QA
         id: qa
         run: |
           set -euo pipefail
           bash tools/apk-proxy/qa-production.sh
-          sudo unshare --net -- python3 -u tools/iptv/test-image.py "$HOME/out" | tee "$HOME/out/iptv-validation.log"
+          sudo unshare --net -- python3 -u tools/iptv/test-image.py "$HOME/out" "$RUNNER_TEMP/iptv-qemu/qemu-aarch64" | tee "$HOME/out/iptv-validation.log"
           (cd "$HOME/out"; sha256sum iptv-validation.log >> sha256sums; sha256sum -c sha256sums)
           # Deliberately incompatible with any formal publication gate.
           mv "$HOME/out/version.json" "$HOME/out/test-version.json"
