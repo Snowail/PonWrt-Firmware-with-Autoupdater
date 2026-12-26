@@ -1,0 +1,7 @@
+{
+  "luci-app-ponwrt-iptv": {
+    "description": "IPTV status and confirmed configuration changes",
+    "read": {"ubus": {"ponwrt.iptv": ["status"]}},
+    "write": {"ubus": {"ponwrt.iptv": ["preview", "apply", "confirm", "rollback"]}}
+  }
+}

@@ -194,6 +194,11 @@ chmod +x "$PKG/root/usr/bin/ponwrt-update-check"
 printf '%s  %s\n' "$(jq -er .vmlinux_btf_builtin_recipe_sha256 "$REPO_DIR/tools/dae-kernel/inputs.json")" "$REPO_DIR/package/vmlinux-btf-builtin/Makefile" | sha256sum -c -
 mkdir -p package/vmlinux-btf-builtin
 cp "$REPO_DIR/package/vmlinux-btf-builtin/Makefile" package/vmlinux-btf-builtin/
+python3 "$REPO_DIR/tools/iptv-ui/verify-source.py" "$REPO_DIR/tools/iptv-ui/upstream.json" "$SRC_DIR/feeds/pon_userspace/luci-app-iptv"
+# Source-only derivative of the pinned IPTV app; never install upstream's
+# unreviewed boot script alongside it.
+mkdir -p package/ponwrt-iptv-ui
+cp -a "$REPO_DIR/package/ponwrt-iptv-ui/Makefile" "$REPO_DIR/package/ponwrt-iptv-ui/LICENSE" "$REPO_DIR/package/ponwrt-iptv-ui/htdocs" "$REPO_DIR/package/ponwrt-iptv-ui/root" "$REPO_DIR/package/ponwrt-iptv-ui/po" package/ponwrt-iptv-ui/
 git diff --exit-code -- package/Makefile
 ./scripts/feeds install -a 2>&1 | tee "$DIAG_DIR/feeds-install.log"
 

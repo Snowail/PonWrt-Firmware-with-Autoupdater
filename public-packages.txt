@@ -22,3 +22,5 @@ udpxy
 luci-app-udpxy
 luci-i18n-udpxy-zh-cn
 openssl-util
+luci-app-ponwrt-iptv
+luci-i18n-ponwrt-iptv-zh-cn

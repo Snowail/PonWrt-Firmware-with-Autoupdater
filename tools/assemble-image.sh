@@ -131,6 +131,13 @@ if [[ "${PONWRT_APK_PROXY_ASSEMBLY:-0}" == 1 ]]; then
         cache_args+=(--lock "npu-$f=$REPO_DIR/tools/npu/$f")
     done
 fi
+# IPTV UI is a package rather than an overlay. Bind every reviewed source
+# byte to the same cache generation, so edited JS/translation/backend never
+# shares stale LuCI resource URLs with an older build.
+while IFS= read -r f; do
+    rel="${f#"$REPO_DIR/package/ponwrt-iptv-ui/"}"
+    cache_args+=(--lock "iptv-ui-${rel//\//_}=$f")
+done < <(find "$REPO_DIR/package/ponwrt-iptv-ui" -type f ! -path '*/tests/*' | LC_ALL=C sort)
 python3 "$REPO_DIR/tools/luci-cache-version.py" generate "$WORK_DIR/source/files" "$cache_manifest" "${cache_args[@]}"
 bash "$REPO_DIR/tools/fetch-pinned-github.sh" immortalwrt/luci "$luci_pin" "modules/luci-base/htdocs/luci-static/resources/luci.js" "$WORK_DIR/luci-loader.js"
 node "$REPO_DIR/tests/test-luci-cache-loader.js" "$WORK_DIR/luci-loader.js" "$header" "$cache_manifest"
@@ -162,6 +169,19 @@ test -x "$rootfs/etc/init.d/ponwrt-package-restore"
 test -L "$rootfs/etc/rc.d/S99ponwrt-package-restore"
 test ! -e "$rootfs/etc/ponwrt-package-restore.state"
 node "$REPO_DIR/tests/test-luci-unmanaged-addresses.js" "$rootfs/$iface_rel"
+iptv_pkg="$REPO_DIR/package/ponwrt-iptv-ui"
+cmp "$iptv_pkg/htdocs/luci-static/resources/view/iptv/config.js" "$rootfs/www/luci-static/resources/view/iptv/config.js"
+[[ $(stat -c %a "$rootfs/www/luci-static/resources/view/iptv/config.js") == 644 ]]
+for rel in usr/libexec/rpcd/ponwrt.iptv usr/libexec/ponwrt-iptv-private usr/libexec/ponwrt-iptv-manager.lua etc/init.d/ponwrt-iptv-recovery; do
+    cmp "$iptv_pkg/root/$rel" "$rootfs/$rel"
+    [[ $(stat -c %a "$rootfs/$rel") == 755 ]]
+done
+for rel in usr/lib/lua/luci/ponwrt_iptv_plan.lua usr/lib/lua/luci/ponwrt_iptv_txn.lua usr/share/rpcd/acl.d/luci-app-ponwrt-iptv.json usr/share/luci/menu.d/luci-app-ponwrt-iptv.json; do
+    cmp "$iptv_pkg/root/$rel" "$rootfs/$rel"
+    [[ $(stat -c %a "$rootfs/$rel") == 644 ]]
+done
+! test -e "$rootfs/etc/ponwrt-iptv-manager/pending.json"
+! test -e "$rootfs/etc/ponwrt-iptv.nft"
 python3 "$REPO_DIR/tools/luci-cache-version.py" verify "$rootfs" "$cache_manifest" "${cache_args[@]}"
 node "$REPO_DIR/tests/test-luci-cache-loader.js" "$WORK_DIR/luci-loader.js" "$rootfs/usr/share/ucode/luci/template/header.ut" "$cache_manifest"
 python3 "$REPO_DIR/tools/collect-artifacts.py" imagebuilder "$WORK_DIR/source" "$OUT_DIR" "$PONWRT_SOC" "$PONWRT_DEVICE"

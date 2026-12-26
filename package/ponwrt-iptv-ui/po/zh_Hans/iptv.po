@@ -1,0 +1,264 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: luci-app-iptv\n"
+"PO-Revision-Date: 2026-08-27 12:00+0800\n"
+"Last-Translator: OpenWrt LuCI community\n"
+"Language: zh_Hans\n"
+"Language-Team: Chinese (Simplified)\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "Bind one LAN port to the operator IPTV VLAN. Applying the configuration removes the selected port from br-lan."
+msgstr "将一个 LAN 口绑定到运营商 IPTV VLAN。应用配置时会把所选端口移出 br-lan。"
+
+msgid "Carries DHCP, authentication, video on demand and, when no separate multicast VLAN is set, multicast traffic."
+msgstr "承载 DHCP、鉴权和点播；未设置独立组播 VLAN 时也承载组播流量。"
+
+msgid "Enable"
+msgstr "启用"
+
+msgid "Grant access to IPTV bridge configuration"
+msgstr "允许访问 IPTV 网桥配置"
+
+msgid "IPTV LAN port"
+msgstr "IPTV LAN 口"
+
+msgid "Leave the multicast VLAN empty when both services use the same VLAN."
+msgstr "两种业务共用同一 VLAN 时，请将组播 VLAN 留空。"
+
+msgid "Multicast VLAN"
+msgstr "组播 VLAN"
+
+msgid "Network device carrying the operator VLANs, normally pon0."
+msgstr "承载运营商 VLAN 的网络设备，通常为 pon0。"
+
+msgid "Optional. In separate multicast VLAN mode, IPv4 multicast flows downstream and IGMP is allowed upstream."
+msgstr "可选。使用独立组播 VLAN 时，IPv4 组播向机顶盒下行，并允许 IGMP 上行。"
+
+msgid "Service VLAN"
+msgstr "业务 VLAN"
+
+msgid "The selected port is dedicated to the set-top box."
+msgstr "所选端口将专用于机顶盒。"
+
+msgid "Uplink device"
+msgstr "上联设备"
+
+msgid "Use a Linux network device name containing at most 15 characters."
+msgstr "请输入不超过 15 个字符的 Linux 网络设备名称。"
+
+msgid "IGMP upstream VLAN"
+msgstr "IGMP 上行 VLAN"
+
+msgid "Optional. Leave empty to use the multicast VLAN, or the service VLAN when no separate multicast VLAN is configured."
+msgstr "可选。留空时使用组播 VLAN；未设置独立组播 VLAN 时使用业务 VLAN。"
+
+msgid "Same as multicast traffic"
+msgstr "与组播流量相同"
+
+msgid "A single udp:// or rtp:// IPv4 multicast URL, not a playlist."
+msgstr "单个 udp:// 或 rtp:// IPv4 组播地址，而非播放列表。"
+
+msgid "Apply and start rollback timer"
+msgstr "应用并启动回滚计时"
+
+msgid "Apply failed."
+msgstr "应用失败。"
+
+msgid "Apply requires a successful preview and explicit confirmation. Existing configurations not owned by this page are never silently replaced."
+msgstr "应用前必须预览成功并明确确认。本页面不会静默覆盖未由它管理的设置。"
+
+msgid "Apply result unavailable: "
+msgstr "无法获取应用结果："
+
+msgid "Automatic rollback is managed by the router."
+msgstr "自动回滚由路由器负责。"
+
+msgid "Cancel"
+msgstr "取消"
+
+msgid "Changes are pending. Check network access, then keep or roll back the settings."
+msgstr "变更等待确认。请检查网络访问，再保留或回滚设置。"
+
+msgid "Check status or wait for automatic rollback."
+msgstr "请检查状态或等待自动回滚。"
+
+msgid "Choose a free TCP port."
+msgstr "请选择未占用的 TCP 端口。"
+
+msgid "Choose an IPTV mode."
+msgstr "请选择 IPTV 模式。"
+
+msgid "Choose one IPTV mode. No operator VLAN or authentication is assumed. Preview all changes before applying. Unconfirmed changes are rolled back automatically."
+msgstr "请选择一种 IPTV 观看模式。不预设运营商 VLAN 或鉴权。应用前请预览所有变更，未确认的变更将自动回滚。"
+
+msgid "Configured mode"
+msgstr "已配置模式"
+
+msgid "Convert a channel URL"
+msgstr "转换频道地址"
+
+msgid "Copy URL"
+msgstr "复制地址"
+
+msgid "Copy the selected URL manually."
+msgstr "请手动复制已选中的地址。"
+
+msgid "Current status"
+msgstr "当前状态"
+
+msgid "Dedicated set-top box port"
+msgstr "机顶盒专用端口"
+
+msgid "Enter a single valid IPv4 multicast UDP/RTP URL and a LAN address with valid ports."
+msgstr "请输入单个合法的 IPv4 组播 UDP/RTP 地址、LAN 地址及有效端口。"
+
+msgid "Enter valid IPv4 source networks, one CIDR per line."
+msgstr "请输入有效 IPv4 源网段，每行一个 CIDR。"
+
+msgid "Generate URL"
+msgstr "生成地址"
+
+msgid "Generate a URL first."
+msgstr "请先生成地址。"
+
+msgid "HTTP URL"
+msgstr "HTTP 地址"
+
+msgid "HTTP port"
+msgstr "HTTP 端口"
+
+msgid "IPTV"
+msgstr "IPTV"
+
+msgid "IPTV mode"
+msgstr "IPTV 模式"
+
+msgid "IPTV upstream interface"
+msgstr "IPTV 上联接口"
+
+msgid "Keep changes"
+msgstr "保留变更"
+
+msgid "LAN direct multicast (IGMP proxy)"
+msgstr "局域网直接组播（IGMP 代理）"
+
+msgid "LAN downstream interface"
+msgstr "LAN 下游接口"
+
+msgid "Leave the multicast VLAN empty when shared with the service VLAN."
+msgstr "与业务 VLAN 共用时，请将组播 VLAN 留空。"
+
+msgid "Listen on LAN IPv4 address"
+msgstr "监听 LAN IPv4 地址"
+
+msgid "Mode"
+msgstr "模式"
+
+msgid "Multicast channel URL"
+msgstr "组播频道地址"
+
+msgid "Off"
+msgstr "关闭"
+
+msgid "One CIDR per line. Use only the known operator source networks, not 0.0.0.0/0."
+msgstr "每行一个 CIDR。仅使用已知运营商源网段，不允许 0.0.0.0/0。"
+
+msgid "Only an address assigned to the selected downstream interface."
+msgstr "仅可使用已分配给所选下游接口的地址。"
+
+msgid "Only an eligible LAN port may be selected."
+msgstr "仅可选择符合条件的 LAN 端口。"
+
+msgid "Only the listed changes will be applied. If your connection is interrupted, wait for automatic rollback. Confirm the new configuration only after checking connectivity."
+msgstr "仅应用列出的变更。若连接中断，请等待自动回滚。检查网络连接正常后再保留新配置。"
+
+msgid "Operation failed."
+msgstr "操作失败。"
+
+msgid "Operator source networks (IPv4 CIDR)"
+msgstr "运营商源网段（IPv4 CIDR）"
+
+msgid "Operator uplink device"
+msgstr "运营商上联设备"
+
+msgid "Optional; leave empty if shared with the service VLAN."
+msgstr "选填；与业务 VLAN 共用时留空。"
+
+msgid "Optional; leave empty to use the multicast or service VLAN."
+msgstr "选填；留空表示使用组播 VLAN 或业务 VLAN。"
+
+msgid "Pending transaction identifier unavailable. Refresh status."
+msgstr "无法取得待确认事务标识，请刷新状态。"
+
+msgid "Phone / TV app (UDP to HTTP)"
+msgstr "手机 / 电视 App（UDP 转 HTTP）"
+
+msgid "Preview changes"
+msgstr "预览变更"
+
+msgid "Preview failed."
+msgstr "预览失败。"
+
+msgid "Refresh status"
+msgstr "刷新状态"
+
+msgid "Required: 1–4094."
+msgstr "必填：1–4094。"
+
+msgid "Review IPTV changes"
+msgstr "审核 IPTV 变更"
+
+msgid "Roll back now"
+msgstr "立即回滚"
+
+msgid "Running"
+msgstr "运行中"
+
+msgid "Seconds remaining (approximate): "
+msgstr "剩余秒数（估算）："
+
+msgid "Select a valid LAN listen address and TCP port."
+msgstr "请选择有效 LAN 监听地址和 TCP 端口。"
+
+msgid "Select an existing IPTV interface, not the ordinary Internet WAN."
+msgstr "请选择已存在的 IPTV 接口，而非普通互联网 WAN。"
+
+msgid "Select different upstream and downstream interfaces."
+msgstr "请选择不同的上下游接口。"
+
+msgid "Select the actual existing uplink."
+msgstr "请选择真实存在的 IPTV 上联。"
+
+msgid "Select the dedicated port and uplink."
+msgstr "请选择专用端口与上联设备。"
+
+msgid "Select the existing LAN interface used for viewing."
+msgstr "请选择用于观看的现有 LAN 接口。"
+
+msgid "Select…"
+msgstr "请选择…"
+
+msgid "Set-top box (dedicated VLAN bridge)"
+msgstr "机顶盒（专口 VLAN 桥接）"
+
+msgid "Status unavailable: "
+msgstr "无法获取状态："
+
+msgid "Stopped"
+msgstr "已停止"
+
+msgid "The selected physical port will be removed from br-lan. Do not use the port through which you manage this router. Disconnect the set-top box until changes are confirmed."
+msgstr "选中的物理端口将从 br-lan 移除。请勿选择正在管理路由器的端口；确认变更前请断开机顶盒。"
+
+msgid "Unknown"
+msgstr "未知"
+
+msgid "VLAN IDs must be integers from 1 to 4094."
+msgstr "VLAN ID 必须为 1–4094 的整数。"
+
+msgid "not currently available"
+msgstr "当前不可用"
+
