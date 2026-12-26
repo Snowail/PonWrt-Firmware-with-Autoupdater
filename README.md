@@ -41,18 +41,13 @@
 
 全新安装默认关闭 AdGuard Home、Lucky、UPnP、Tailscale 和 OpenClash。由用户在 LuCI 中选择是否启用。保留配置升级时沿用已保存的服务设置。完整固件的实际依赖与版本见该次 Release 附带的 `.manifest`。
 
-### 独立软件源与 LuCI 修复
+### 额外特性
 
 - **Lucky 独立 APK 软件源**：新固件（AN7581 / AN7583）内置签名软件源及公钥，支持通过 LuCI「系统 → 软件包」或 `apk update`、`apk upgrade lucky luci-app-lucky luci-i18n-lucky-zh-cn` 单独升级，无需重新刷机，保留现有配置。默认关闭 Lucky。[软件源](https://raw.githubusercontent.com/Snowail/PonWrt-Firmware-with-Autoupdater/lucky-apk-v1/aarch64_cortex-a53/packages.adb) · [版本与 ABI 配置](lucky-feed.json) · [维护者签名初始化](tools/lucky/bootstrap.ps1)。不要执行全量 `apk upgrade` 或关闭验签。
-- **Lucky 每日独立更新**：Actions 每天北京时间 08:00（UTC 00:00）检查官方稳定版和 LuCI 配方发布号。仅版本确实前进且官方 ARM64 SHA-256、固定 ABI 与配方提交全部校验通过时编译；沿用既有公钥与独立签名源，签名及实际下载测试通过后原子更新索引和版本锁，不触发固件 Release。无变化不编译，预发布、配方不匹配、网络或编译失败不切换旧索引；可在 Actions 手动运行同一检查。
 - **LuCI 接口状态修复**：无协议（`none`）接口在 netifd 未返回 IPv4/IPv6 地址时，显示底层设备的实际地址（例如 ZeroTier），过滤 IPv6 链路本地地址（`fe80::/10`）；不影响其他协议、已存在的接口地址与网络配置。
-
-- **LuCI 缓存修复**：Image Builder 重用同一 APK 数据库时间时，按锁定 LuCI 源码及最终页面、共享脚本、模板和权限配置内容生成确定性的 `pon-<16位哈希>-<APK更新时间>` 资源版本。修改后的接口状态、备份与更新、软件包等页面不再因同一 APK 时间戳加载旧 JS；保留浏览器正常缓存，内容不变则继续复用。 修复通过 GitHub Contents API 获取的公开页面文件权限；正式构建从最终固件提取 rootfs，使用实际 ARM64 uhttpd 验证带版本参数的主要 LuCI JS 返回 HTTP 200，防止 403 回归。
 - **统一 APK 代理（全部支持机型）**：系统 → 软件包，在「配置 apk」后选择「设置代理」，与系统 → 备份与更新共用 `/etc/ponwrt-update.proxy`。两页均直接显示代理输入框，无需切换显示/隐藏。配置后，LuCI 和 SSH 的所有 HTTP(S) APK 请求优先走该代理；留空沿用原网络后端，代理下载失败时尝试直连。HTTPS 证书与 APK 签名均保持校验。该下载层使用经过定制的 apk-openssl 3.0.5-r6，后续升级系统 apk 包可能覆盖此定制。
 - **可选恢复额外软件包（全部支持机型）**：在线更新刷写确认框新增「恢复额外安装的软件包」，默认不选；只记录用户额外主动安装的包名，与旧固件预装包及自动依赖区分，不复制旧 APK 数据库、world、包文件或版本固定。新固件启动后等待软件源可用，使用新软件源、共享代理及原有签名/TLS 校验逐包安装，已预装的包不重复安装。内核/核心系统包、来源或版本受限的包、需要替换现有系统组件的包不自动恢复；不可用的包留在失败清单，等待手动重试，自动尝试有限且不阻塞开机。手动上传/清空配置刷写不新增恢复行为。在线更新对 FIT/UBI 机型在刷写前读取实际可回收 FIT、rootfs_data 与空闲 UBI LEB 容量，排除校准及引导卷，并预留至少 16 MiB 写入区，容量不明或不足则阻止刷写。
 - **OpenClash（全部支持机型）**：服务 → OpenClash，内置[官方 OpenClash 0.48.002](https://github.com/vernesong/OpenClash/releases/tag/v0.48.002)及[官方稳定 Mihomo v1.19.36 ARM64](https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.36)核心（`/etc/openclash/core/clash_meta`）。默认不启用、不预置代理订阅，未启用时不启动核心或改动 DNS、防火墙、路由；保留用户已有配置。没有新增未经核验的 OpenClash 运行时软件源。全部 19 个 Profile 同样内置，默认关闭；当前仅 Nokia MD UBI 已实机验证，其余机型通过对应 Image Builder、容量门限和实际 ARM64 用户态回归。
-
-- **Airoha NPU/SoC 状态监控**：状态 → SoC 状态。基于 [rchen14b/luci-app-airoha-npu](https://github.com/rchen14b/luci-app-airoha-npu/tree/561263eb624912cd427f3f4a09f3994a76f2ec6a) 官方源码，内置中文的本地只读版 1.0.1-r3。支持 AN7581/AN7583 的 NPU、PPE、CPU 状态和可用 WiFi 计数；缺少对应 debugfs/sysfs 数据时显示不可用。移除原来的 nlbwmon、luci-app-nlbwmon 及其语言包。为避免错误写入硬件寄存器，不提供上游直接 PLL 超频/频率写入 RPC，不修改既有内核或 /dev/mem 配置。
 
 ## 三、设备支持列表
 
