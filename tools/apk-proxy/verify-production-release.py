@@ -22,7 +22,7 @@ def verify(repo, artifacts, expected, runs, output):
     cachelib=module("cache",repo/"tools/luci-cache-version.py")
     caplib=module("capacity",repo/"tools/apk-proxy/capacity-check.py")
     locks={"sources.lock.json":digest(repo/"sources.lock.json"),"lucky-feed.json":digest(repo/"lucky-feed.json"),"proxy-inputs.json":digest(repo/"tools/apk-proxy/test-inputs.json"),"public-source-fetch":digest(repo/"tools/fetch-pinned-github.sh")}
-    locks.update({f"npu-{f}":digest(repo/"tools/npu"/f) for f in ("inputs.json","prepare.py","read-only.patch","zh_Hans.po","package.sh")})
+    locks.update({f"npu-{f}":digest(repo/"tools/npu"/f) for f in ("inputs.json","prepare.py","safe-controls.patch","advanced.sh","zh_Hans.po","package.sh")})
     expected_pairs={(x["soc"],x["device"]) for x in expected["include"]}
     assert len(expected_pairs)==len(expected["include"])
     records={}
@@ -69,7 +69,7 @@ def verify(repo, artifacts, expected, runs, output):
             assert cache["files"][rel]==digest(repo/"overlay"/rel),rel
         arm=(folder/"arm-validation.log").read_text()
         restore=(folder/"restore-validation.log").read_text()
-        for line in ("PASS real ARM64 APK HTTPS CONNECT, HTTP GET","PASS real ARM64 APK direct fallback","PASS real ARM64 APK: proxy HTTPS CONNECT","PASS actual ARM64 Mihomo v1.19.36, OpenClash first boot and disabled service guard","PASS actual ARM64 Airoha NPU read-only RPC"):
+        for line in ("PASS real ARM64 APK HTTPS CONNECT, HTTP GET","PASS real ARM64 APK direct fallback","PASS real ARM64 APK: proxy HTTPS CONNECT","PASS actual ARM64 Mihomo v1.19.36, OpenClash first boot and disabled service guard","PASS actual ARM64 Airoha NPU gated RPC"):
             assert line in arm,line
         for line in ("PASS actual online updater opt-in/unchecked/failed verification","PASS first boot bounded proxy+direct failure","PASS actual signed per-package restore","PASS explicit retry, queue completed without reinstall"):
             assert line in restore,line

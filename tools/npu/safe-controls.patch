@@ -1,0 +1,1966 @@
+--- a/Makefile
++++ b/Makefile
+@@ -9,7 +9,7 @@
+ LUCI_NAME:=luci-app-airoha-npu
+ 
+ PKG_VERSION:=1.4.0
+-PKG_RELEASE:=1
++PKG_RELEASE:=2
+ 
+ PKG_LICENSE:=Apache-2.0
+ PKG_LICENSE_FILES:=LICENSE
+@@ -17,14 +17,7 @@
+ LUCI_TITLE:=LuCI Airoha SoC Status (NPU, CPU, Frame Engine)
+ LUCI_MAINTAINER:=Enceka <enceka@yeah.net>
+ LUCI_URL:=https://github.com/Enceka/luci-app-airoha-npu
+-LUCI_DESCRIPTION:=Status page for Airoha EN7581 and AN7583 SoCs: NPU state and \
+-	reserved memory, the Frame Engine port counters and PSE queues, the PPE \
+-	flow offload table, plus CPU frequency, governor, temperature and direct \
+-	PLL overclock. Governor and frequency limits are saved in /etc/config/cpufreq \
+-	and re-applied at boot. The Frame Engine section and the overclock control \
+-	need the busybox devmem applet (CONFIG_BUSYBOX_CONFIG_DEVMEM=y), which is off \
+-	in a default build; without it the rest of the page still works. The PPE \
+-	table needs CONFIG_KERNEL_DEBUG_FS.
++LUCI_DESCRIPTION:=PonWrt guarded Airoha NPU/PPE/Frame Engine monitoring, runtime standard CPU controls and explicitly armed boot-lifetime experimental PLL.
+ LUCI_DEPENDS:=+luci-base +jsonfilter @TARGET_airoha
+ 
+ include $(TOPDIR)/feeds/luci/luci.mk
+--- a/htdocs/luci-static/resources/view/airoha_npu/status.js
++++ b/htdocs/luci-static/resources/view/airoha_npu/status.js
+@@ -6,11 +6,13 @@
+ 
+ var callNpuStatus = rpc.declare({ object: 'luci.airoha_npu', method: 'getStatus', params: ['skip_ppe_counts'] });
+ var callPpeEntries = rpc.declare({ object: 'luci.airoha_npu', method: 'getPpeEntries' });
++var callTokenInfo = rpc.declare({ object: 'luci.airoha_npu', method: 'getTokenInfo' });
+ var callFrameEngine = rpc.declare({ object: 'luci.airoha_npu', method: 'getFrameEngine' });
+ var callSetGovernor = rpc.declare({ object: 'luci.airoha_npu', method: 'setGovernor', params: ['governor'] });
+ var callSetMinFreq = rpc.declare({ object: 'luci.airoha_npu', method: 'setMinFreq', params: ['freq'] });
+ var callSetMaxFreq = rpc.declare({ object: 'luci.airoha_npu', method: 'setMaxFreq', params: ['freq'] });
+-var callSetOverclock = rpc.declare({ object: 'luci.airoha_npu', method: 'setOverclock', params: ['freq_mhz'] });
++var callArmOverclock = rpc.declare({ object: 'luci.airoha_npu', method: 'armOverclock', params: ['freq_mhz'] });
++var callSetOverclock = rpc.declare({ object: 'luci.airoha_npu', method: 'setOverclock', params: ['freq_mhz', 'token'] });
+ var callResetCpuFreq = rpc.declare({ object: 'luci.airoha_npu', method: 'resetCpuFreq' });
+ 
+ /*
+@@ -201,7 +203,6 @@
+ };
+ 
+ var PSE_PORT_MAP = ['CDM1', 'GDM1', 'GDM2', 'GDM3', 'PPE1', 'CDM2', 'CDM3', 'CDM4', 'PPE2', 'GDM4'];
+-var OC_TESTED_MHZ = 1400;
+ 
+ /* ── Formatting & IPv6 Helpers ── */
+ function expandIPv6(ip) {
+@@ -1046,7 +1047,7 @@
+ 	_st.latest = { st: st, ppe: ppe, fe: fe, metrics: metrics, clients: clients, flowRates: flowRates, flowClientTags: flowClientTags };
+ }
+ 
+-/* ── CPU Controls (preserves all /etc/config/cpufreq & PLL overclock logic) ── */
++/* ── CPU controls and separately authorized experimental PLL changes ── */
+ function freqBarState(hw, min, max, pll) {
+ 	var oc = pll > 0 && (pll * 1000) > max;
+ 	return { freq: oc ? pll * 1000 : Math.min(hw || 0, max || 0), max: oc ? pll * 1000 : (max || 0), oc: oc };
+@@ -1065,36 +1066,57 @@
+ 	if (r && r.warning) ui.addNotification(null, E('p', {}, r.warning), 'warning');
+ }
+ 
++function cpuStatus() { return (_st.latest || {}).st || {}; }
++function writePermission() {
++	try { return typeof L.hasViewPermission === 'function' && L.hasViewPermission() === true; }
++	catch (e) { return false; }
++}
++function cpuWritable(st) { return writePermission() && st.cpufreq_writable === true && st.oc_active === false; }
++function ocLimits(st) {
++	var lo=st.oc_min_mhz, hi=st.oc_max_mhz, step=st.oc_step_mhz;
++	if (!writePermission() || st.oc_available !== true || st.oc_active !== false ||
++	    !Number.isSafeInteger(lo) || !Number.isSafeInteger(hi) || !Number.isSafeInteger(step) ||
++	    lo<=0 || hi<lo || step<=0) return null;
++	return {lo:lo,hi:hi,step:step};
++}
++function validOc(value, lim) {
++	return !!lim && /^(0|[1-9][0-9]*)$/.test(value) && Number.isSafeInteger(Number(value)) &&
++		Number(value)>=lim.lo && Number(value)<=lim.hi && (Number(value)-lim.lo)%lim.step===0;
++}
++function ensureOk(r) { if (!r || r.result !== 'ok') throw new Error(r && r.error || _('Request rejected or unavailable.')); return r; }
++function cpuError(e) { ui.addNotification(null,E('p',{},_('Error: %s').format(e.message)), 'error'); }
++function setCpuBusy(el,state) { el._anpuBusy=state; el.disabled=state || !cpuWritable(cpuStatus()); }
+ function refreshCpuNow() {
+ 	return L.resolveDefault(callNpuStatus(true), null).then(function(st) {
+-		if (!st || !_st.latest || !_st.latest.metrics) return;
+-		_st.latest.st = Object.assign({}, _st.latest.st || {}, st);
++		if (!_st.latest || !_st.latest.metrics) return;
++		_st.latest.st = Object.assign({}, _st.latest.st || {}, {cpufreq_writable:false,oc_available:false,oc_active:null,oc_min_mhz:null,oc_max_mhz:null,oc_step_mhz:null,oc_reason:""}, st || {});
+ 		updateAllDom();
+ 	});
+ }
+ 
+-function renderGovSelect(avail, active) {
++function renderGovSelect(avail, active, st) {
+ 	var gs = (avail || '').trim().split(/\s+/).filter(Boolean);
+ 	if (!gs.length) return E('span', { 'class': 'anpu-muted' }, _('N/A'));
+ 	var sel = E('select', { 'id': 'anpu-gov-sel', 'class': 'cbi-input-select' },
+ 		gs.map(function(g) { return E('option', { 'value': g, 'selected': g === active ? '' : null }, g); }));
++	sel.disabled = !cpuWritable(st);
+ 	var previous = sel.value;
+ 	sel.addEventListener('change', function() {
+-		sel.disabled = true;
+-		callSetGovernor(sel.value).then(function(r) {
++		if (!cpuWritable(cpuStatus()) || gs.indexOf(sel.value)<0) { sel.value=previous; return; }
++		setCpuBusy(sel,true);
++		callSetGovernor(sel.value).then(ensureOk).then(function(r) {
+ 			if (r && r.error) { sel.value = previous; ui.addNotification(null, E('p', {}, _('Error: %s').format(r.error)), 'error'); }
+ 			else { previous = sel.value; showRpcWarning(r); }
+ 		}).catch(function(e) {
+ 			sel.value = previous; ui.addNotification(null, E('p', {}, _('Could not set the governor: %s').format(e.message)), 'error');
+ 		}).then(function() {
+-			sel.disabled = false;
+ 			return refreshCpuNow();
+-		});
++		}).finally(function(){setCpuBusy(sel,false);});
+ 	});
+ 	return sel;
+ }
+ 
+-function renderFreqSelect(kind, avail, cur) {
++function renderFreqSelect(kind, avail, cur, st) {
+ 	var fs = (avail || '').trim().split(/\s+/).filter(Boolean);
+ 	if (!fs.length) return E('span', { 'class': 'anpu-muted' }, _('N/A'));
+ 	if (cur && fs.indexOf(String(parseInt(cur, 10))) < 0) {
+@@ -1105,10 +1127,13 @@
+ 	var setter = isMin ? callSetMinFreq : callSetMaxFreq;
+ 	var sel = E('select', { 'id': 'anpu-' + kind + 'freq-sel', 'class': 'cbi-input-select' },
+ 		fs.map(function(f) { return E('option', { 'value': f, 'selected': parseInt(f, 10) === parseInt(cur, 10) ? '' : null }, (parseInt(f, 10) / 1000).toFixed(0) + ' MHz'); }));
++	sel.disabled = !cpuWritable(st);
+ 	var previous = sel.value;
+ 	sel.addEventListener('change', function() {
+-		sel.disabled = true;
+-		setter(parseInt(sel.value, 10)).then(function(r) {
++		var now=cpuStatus(), hz=Number(sel.value);
++		if (!cpuWritable(now)||fs.indexOf(sel.value)<0||!Number.isSafeInteger(hz)||hz<=0||(isMin?hz>Number(now.cpu_max_freq):hz<Number(now.cpu_min_freq))) {sel.value=previous; return;}
++		setCpuBusy(sel,true);
++		setter(hz).then(ensureOk).then(function(r) {
+ 			if (r && r.error) {
+ 				sel.value = previous;
+ 				ui.addNotification(null, E('p', {}, (isMin ? _('Could not set the minimum frequency: %s') : _('Could not set the maximum frequency: %s')).format(r.error)), 'error');
+@@ -1117,93 +1142,105 @@
+ 			sel.value = previous;
+ 			ui.addNotification(null, E('p', {}, (isMin ? _('Could not set the minimum frequency: %s') : _('Could not set the maximum frequency: %s')).format(e.message)), 'error');
+ 		}).then(function() {
+-			sel.disabled = false;
+ 			return refreshCpuNow();
+-		});
++		}).finally(function(){setCpuBusy(sel,false);});
+ 	});
+ 	return sel;
+ }
+ 
+-function confirmHighFreq(mhz) {
+-	return new Promise(function(resolve) {
+-		ui.showModal(_('Confirm overclock'), [
+-			E('p', {}, _('%d MHz is above %d MHz, which is as far as this has been tested. The board may run unstable or stop responding until it is power cycled.').format(mhz, OC_TESTED_MHZ)),
+-			E('div', { 'class': 'right' }, [
+-				E('button', { 'class': 'cbi-button', 'click': function() { ui.hideModal(); resolve(false); } }, _('Cancel')),
+-				' ',
+-				E('button', { 'class': 'cbi-button cbi-button-negative', 'click': function() { ui.hideModal(); resolve(true); } }, _('Continue'))
+-			])
+-		]);
+-	});
+-}
+-
+-function applyOverclock(btn, mhz) {
+-	btn.disabled = true;
+-	btn.textContent = _('Applying...');
+-	return callSetOverclock(mhz).then(function(r) {
+-		if (r && r.error) ui.addNotification(null, E('p', {}, _('Failed: %s').format(r.error)), 'error');
+-		else if (r && r.result === 'ok') ui.addNotification(null, E('p', {}, _('CPU set to %d MHz').format(r.actual_mhz)), 'info');
+-	}).catch(function(e) {
+-		ui.addNotification(null, E('p', {}, _('Overclock request failed: %s').format(e.message)), 'error');
+-	}).then(function() {
+-		btn.disabled = false;
+-		btn.textContent = _('Apply');
+-		return refreshCpuNow();
+-	});
+-}
+-
+-function renderOcControls(soc, ocMin, ocMax) {
+-	if (soc !== 'an7583' && soc !== 'en7581') {
+-		return E('span', { 'class': 'anpu-muted' }, _('Not available: unrecognised SoC'));
+-	}
+-	ocMin = parseInt(ocMin, 10) || 500;
+-	ocMax = parseInt(ocMax, 10) || 1600;
+-	var inp = E('input', {
+-		'id': 'anpu-oc-input', 'type': 'number', 'min': String(ocMin), 'max': String(ocMax),
+-		'step': '50', 'value': String(Math.min(OC_TESTED_MHZ, ocMax)),
+-		'class': 'cbi-input-text anpu-oc-inp anpu-mono'
+-	});
+-	var btn = E('button', {
+-		'type': 'button', 'class': 'anpu-btn anpu-btn-on',
+-		'click': function() {
+-			var f = parseInt(inp.value, 10);
+-			if (isNaN(f) || f < ocMin || f > ocMax) {
+-				ui.addNotification(null, E('p', {}, _('The frequency must be between %d and %d MHz').format(ocMin, ocMax)), 'error');
+-				return;
+-			}
+-			if (f > OC_TESTED_MHZ) confirmHighFreq(f).then(function(ok) { if (ok) applyOverclock(btn, f); });
+-			else applyOverclock(btn, f);
+-		}
+-	}, _('Apply'));
+-	var resetBtn = E('button', {
+-		'type': 'button', 'class': 'anpu-btn',
+-		'title': _('Restore stock governor, frequency limits, and exit overclock'),
+-		'click': function() {
+-			resetBtn.disabled = true;
+-			resetBtn.textContent = _('Resetting...');
+-			callResetCpuFreq().then(function(r) {
+-				if (r && r.error) {
+-					ui.addNotification(null, E('p', {}, _('Failed: %s').format(r.error)), 'error');
+-				} else if (r && r.result === 'ok') {
+-					ui.addNotification(null, E('p', {}, _('CPU restored to defaults (%s, %s–%s)').format(
+-						r.governor || 'ondemand', fmtFreq(r.min_freq), fmtFreq(r.max_freq))), 'info');
+-				}
+-			}).catch(function(e) {
+-				ui.addNotification(null, E('p', {}, _('Failed: %s').format(e.message)), 'error');
+-			}).then(function() {
+-				resetBtn.disabled = false;
+-				resetBtn.textContent = _('Reset');
+-				return refreshCpuNow();
++function renderCpuReset(st) {
++	var b=E('button',{'id':'anpu-reset-btn','type':'button','class':'anpu-btn',
++		'title':_('Restore standard governor and frequency limits (not PLL).'),
++		'click':function(){
++			if(!cpuWritable(cpuStatus())||b._anpuBusy)return;
++			setCpuBusy(b,true);b.textContent=_('Resetting...');
++			callResetCpuFreq().then(ensureOk).then(function(r){
++				ui.addNotification(null,E('p',{},_('Standard CPU settings restored.')),'info');showRpcWarning(r);
++			}).catch(cpuError).then(refreshCpuNow).finally(function(){b.textContent=_('Reset standard CPU settings');setCpuBusy(b,false);});
++		}
++	},_('Reset standard CPU settings'));
++	b.disabled=!cpuWritable(st);return b;
++}
++function ocReason(st) {
++	if (!writePermission()) return _('Write permission is required.');
++	if (st.oc_active===true) return _('PLL overclock is active. Reboot before changing CPU settings again.');
++	return st.oc_reason || _('Advanced overclock unavailable on this SoC or current thermal state.');
++}
++function renderOcControls(st) {
++	var busy=false, unlock=E('input',{'id':'anpu-oc-unlock','type':'checkbox'}),
++		inp=E('input',{'id':'anpu-oc-input','type':'number','class':'cbi-input-text anpu-oc-inp','placeholder':_('Frequency in MHz')}),
++		reason=E('p',{'id':'anpu-oc-reason','class':'anpu-muted'});
++	var btn=E('button',{'id':'anpu-oc-arm','type':'button','class':'anpu-btn anpu-btn-on','click':function(){
++		if(busy||!unlock.checked||!validOc(inp.value,ocLimits(cpuStatus()))) {cpuError(new Error(_('Select a supported integer MHz value in the allowed range and step.')));return;}
++		var mhz=Number(inp.value);busy=true;sync(cpuStatus());
++		function finish(){busy=false;unlock.checked=false;sync(cpuStatus());return refreshCpuNow();}
++		callArmOverclock(mhz).then(ensureOk).then(function(a){
++			if(typeof a.token!=='string'||!a.token||!Number.isSafeInteger(a.expires_in)||a.expires_in<=0)
++				throw new Error(_('Authorization unavailable; no overclock was applied.'));
++			var expires=Date.now()+a.expires_in*1000,settled=false;
++			ui.showModal(_('Confirm hardware overclock'),[
++				E('p',{},_('Requested CPU frequency: %d MHz. This is a direct hardware PLL change. A freeze or reboot may occur immediately; software cannot guarantee rollback. No voltage change is made and the setting is not saved for reboot.').format(mhz)),
++				E('p',{},_('Authorization expires in %d seconds. Confirm only after reviewing the risk.').format(a.expires_in)),
++				a.warning?E('p',{'class':'alert-message warning'},String(a.warning)):'',
++				E('div',{'class':'right'},[
++					E('button',{'type':'button','class':'cbi-button','click':function(){if(settled)return;settled=true;ui.hideModal();finish();}},_('Cancel')),' ',
++					E('button',{'type':'button','class':'cbi-button cbi-button-negative','click':function(){
++						if(settled)return;settled=true;ui.hideModal();
++						if(Date.now()>=expires||!unlock.checked||!validOc(String(mhz),ocLimits(cpuStatus()))) {
++							cpuError(new Error(_('Authorization expired or hardware conditions changed. No overclock was applied.')));finish();return;
++						}
++						callSetOverclock(mhz,a.token).then(ensureOk).then(function(r){ui.addNotification(null,E('p',{},_('CPU set to %d MHz').format(r.actual_mhz)),'info');showRpcWarning(r);})
++							.catch(function(){cpuError(new Error(_('Overclock result unavailable or rejected. If the device stopped responding, power cycle it; do not retry automatically.')));}).then(finish);
++					}},_('Confirm and apply PLL change'))
++				])
++			]);
++		}).catch(function(e){cpuError(e);finish();});
++	}},_('Request authorization'));
++	function sync(now){
++		var lim=ocLimits(now);if(!lim)unlock.checked=false;
++		unlock.disabled=!lim||busy;inp.disabled=!lim||!unlock.checked||busy;btn.disabled=inp.disabled||!validOc(inp.value,lim);
++		if(lim){inp.min=String(lim.lo);inp.max=String(lim.hi);inp.step=String(lim.step);
++			reason.textContent=_('Allowed: %d–%d MHz, step %d MHz. Thermal and SoC checks are enforced by the router.').format(lim.lo,lim.hi,lim.step);
++		}else reason.textContent=ocReason(now);
++	}
++	unlock.addEventListener('change',function(){sync(cpuStatus());});
++	inp.addEventListener('input',function(){sync(cpuStatus());});
++	var detail=E('details',{'id':'anpu-advanced-oc'},[
++		E('summary',{},_('Advanced: hardware overclock')),
++		E('p',{'class':'alert-message warning'},_('Experimental hardware control. An unstable frequency can freeze the router; automatic rollback is not possible. No voltage adjustment and no persistence across reboot.')),
++		reason,E('label',{},[unlock,' ',_('I understand the risk and want to enable advanced controls.')]),
++		E('div',{'class':'anpu-oc-row'},[inp,E('span',{},'MHz'),btn])
++	]);
++	detail._anpuSync=sync;sync(st);
++	detail.addEventListener('toggle',function(){if(!detail.open&&!busy){unlock.checked=false;sync(cpuStatus());}});
++	return detail;
++}
++function updateCpuAccess(st) {
++	['anpu-gov-sel','anpu-minfreq-sel','anpu-maxfreq-sel','anpu-reset-btn'].forEach(function(id){var el=document.getElementById(id);if(el)el.disabled=!!el._anpuBusy||!cpuWritable(st);});
++	var msg=document.getElementById('anpu-cpu-write-status');
++	if(msg)msg.textContent=st.oc_active===true?_('PLL overclock is active. Reboot before changing CPU settings again.'):(!cpuWritable(st)?_('Standard CPU settings are read-only.'):'');
++	var oc=document.getElementById('anpu-advanced-oc');if(oc&&oc._anpuSync)oc._anpuSync(st);
++}
++
++// Optional legacy radio diagnostics, queried only on explicit refresh to avoid an
++// additional station scan on every live update. Older backends may lack this RPC.
++function renderTokenInfo() {
++	var box=E('div', {}, _('Click refresh to inspect legacy Wi-Fi token counters.'));
++	var btn=E('button',{'type':'button','class':'anpu-btn','click':function(){
++		if(btn.disabled)return;btn.disabled=true;
++		L.resolveDefault(callTokenInfo(),{}).then(function(t){
++			var available=t&&t.token_available===true;
++			var rows=[E('p',{},available?_('%d / %d tokens; NPU: %s').format(t.token_count,t.token_size,t.npu_active?_('Active'):_('Not Active')):_('Not available'))];
++			[['tx_queues',_('Transmit queues')],['station_counts',_('Station counts')]].forEach(function(item){
++				var list=Array.isArray(t&&t[item[0]])?t[item[0]]:[];
++				if(list.length)rows.push(E('h5',{},item[1]),E('ul',{},list.slice(0,32).map(function(row){
++					return E('li',{},Object.keys(row||{}).filter(function(k){return typeof row[k]==='number'||typeof row[k]==='boolean';}).map(function(k){return k+': '+row[k];}).join(' · '));
++				})));
+ 			});
+-		}
+-	}, _('Reset'));
+-	return E('div', { 'class': 'anpu-oc-row' }, [
+-		E('span', { 'class': 'anpu-muted' }, _('Overclock')),
+-		inp,
+-		E('span', { 'class': 'anpu-muted anpu-mono' }, 'MHz'),
+-		btn,
+-		resetBtn
+-	]);
++			box.replaceChildren.apply(box,rows);
++		}).catch(cpuError).finally(function(){btn.disabled=false;});
++	}},_('Refresh token diagnostics'));
++	return E('details',{'class':'anpu-card'},[E('summary',{},_('Wi-Fi token diagnostics')),btn,box]);
+ }
+ 
+ /* ── SVG Topology Helpers (GPU CSS dashed animation, 0fps JS cost!) ── */
+@@ -1872,6 +1909,7 @@
+ 	if (elFreqMin) elFreqMin.textContent = fmtFreq(st.cpu_min_freq);
+ 	if (elFreqMax) elFreqMax.textContent = fmtFreq(fs.max);
+ 
++	updateCpuAccess(st);
+ 	var gs = document.getElementById('anpu-gov-sel'); if (gs && !gs.disabled && !gs.matches(':focus')) gs.value = st.cpu_governor || '';
+ 	var mn = document.getElementById('anpu-minfreq-sel'); if (mn && !mn.disabled && !mn.matches(':focus')) mn.value = String(st.cpu_min_freq || 0);
+ 	var mx = document.getElementById('anpu-maxfreq-sel'); if (mx && !mx.disabled && !mx.matches(':focus')) mx.value = String(st.cpu_max_freq || 0);
+@@ -2242,14 +2280,14 @@
+ 						])
+ 					]),
+ 					E('div', { 'class': 'anpu-ctrl-grid' }, [
+-						E('label', { 'class': 'anpu-ctrl-lbl' }, [E('span', {}, _('Governor')), renderGovSelect(st.cpu_avail_governors, st.cpu_governor)]),
+-						E('label', { 'class': 'anpu-ctrl-lbl' }, [E('span', {}, _('Min Frequency')), renderFreqSelect('min', st.cpu_avail_freqs, st.cpu_min_freq)]),
+-						E('label', { 'class': 'anpu-ctrl-lbl' }, [E('span', {}, _('Max Frequency')), renderFreqSelect('max', st.cpu_avail_freqs, st.cpu_max_freq)])
+-					]),
+-					renderOcControls(st.soc, st.oc_min_mhz, st.oc_max_mhz),
+-					E('div', { 'class': 'anpu-muted', 'style': 'font-size:11px;line-height:1.4' },
+-						_('Governor and frequency limits are saved to /etc/config/cpufreq and re-applied at boot.') + ' ' +
+-						_('Direct PLL write, %d-%d MHz. Tested up to %d MHz; not re-applied after reboot.').format(parseInt(st.oc_min_mhz, 10) || 500, parseInt(st.oc_max_mhz, 10) || 1600, OC_TESTED_MHZ))
++						E('label', { 'class': 'anpu-ctrl-lbl' }, [E('span', {}, _('Governor')), renderGovSelect(st.cpu_avail_governors, st.cpu_governor, st)]),
++						E('label', { 'class': 'anpu-ctrl-lbl' }, [E('span', {}, _('Min Frequency')), renderFreqSelect('min', st.cpu_avail_freqs, st.cpu_min_freq, st)]),
++						E('label', { 'class': 'anpu-ctrl-lbl' }, [E('span', {}, _('Max Frequency')), renderFreqSelect('max', st.cpu_avail_freqs, st.cpu_max_freq, st)])
++					]),
++					renderCpuReset(st),
++					E('p',{'id':'anpu-cpu-write-status','class':'anpu-muted'}, st.oc_active===true?_('PLL overclock is active. Reboot before changing CPU settings again.'):(!cpuWritable(st)?_('Standard CPU settings are read-only.') : '')),
++					E('div', {'class':'anpu-muted','style':'font-size:11px;line-height:1.4'}, _('Governor and frequency limits are saved to /etc/config/cpufreq and re-applied at boot.')),
++					renderOcControls(st)
+ 				]),
+ 
+ 				// NPU Status Card
+@@ -2267,6 +2305,8 @@
+ 					])
+ 				])
+ 			]),
++
++			renderTokenInfo(),
+ 
+ 			// ── Row 2: 4 Live KPI Cards ──
+ 			E('div', { 'class': 'anpu-grid-4' }, [
+--- a/root/usr/libexec/rpcd/luci.airoha_npu
++++ b/root/usr/libexec/rpcd/luci.airoha_npu
+@@ -2,7 +2,12 @@
+ 
+ # Airoha SoC Status RPC backend for LuCI (NPU + CPU + Frame Engine + Overclock)
+ 
+-ROOT="${AIROHA_NPU_ROOT:-}"
++ROOT=""
++PATH=/usr/sbin:/usr/bin:/sbin:/bin
++export PATH
++LC_ALL=C
++export LC_ALL
++umask 077
+ 
+ # Escape a value for embedding in a JSON string literal.
+ json_escape() {
+@@ -11,278 +16,86 @@
+ 
+ # printf %d aborts the whole JSON line when it sees an empty string or a
+ # non-numeric value. Every counter read from procfs/sysfs goes through here.
+-as_uint() {
+-	case "$1" in
+-		''|*[!0-9]*) echo 0 ;;
+-		*) echo "$1" ;;
+-	esac
+-}
++as_uint() { to_uint "$1"; printf '%s\n' "$_U"; }
+ 
+ # Zero-fork unsigned integer sanitizer: sets _U to $1 or 0.
+ to_uint() {
+-	case "$1" in
+-		''|*[!0-9]*) _U=0 ;;
+-		*) _U="$1" ;;
+-	esac
+-}
+-
+-# Save the CPU settings in the same UCI file luci-app-cpufreq uses, so a
+-# reboot re-applies them and both pages see one source of truth. The write
+-# is best-effort: a read-only /etc/config must not turn a successful sysfs
+-# change into an error, so callers only report it as a warning.
+-uci_persist_cpufreq() {
+-	local key="$1" value="$2"
+-
+-	command -v uci > /dev/null 2>&1 || return 1
+-	[ -f /etc/config/cpufreq ] || touch /etc/config/cpufreq 2>/dev/null || return 1
+-	uci -q get cpufreq.cpufreq > /dev/null 2>&1 || \
+-		uci -q set cpufreq.cpufreq=settings || return 1
+-	uci -q set "cpufreq.cpufreq.$key=$value" || return 1
+-	uci -q commit cpufreq || return 1
+-	if [ -x /etc/init.d/airoha-npu ]; then
+-		/etc/init.d/airoha-npu enabled 2>/dev/null || /etc/init.d/airoha-npu enable 2>/dev/null || true
+-	fi
+-	return 0
+-}
+-
+-#
+-# CPU PLL register map.
+-#
+-# The kernel never programs the PLL: cpufreq goes through SMC 0x82000301 and
+-# BL31 does the work. Driving the PLL from here means reproducing what BL31
+-# does, so the layout below mirrors plat/ecnt/en7523/ecnt_cpufreq.c in the
+-# Airoha ATF tree. AN7583 and EN7581 differ, which is why overclocking a
+-# AN7583 with the EN7581 addresses silently does nothing: the write-protect
+-# magic differs, so every subsequent PLL write is ignored.
+-#
+-# Identical on both SoCs:
+-CR_CPU_CLK_GATING=0x1fa201e0	# bit0 ARMPLL, bit1 PLL1, bit2 PLL2
+-CR_ACLKEN_DIV=0x1efbe640	# [4:0] = 0x12
+-CR_BUS_PLL_DIV=0x1efbe7c0	# [10:9] source select
+-CR_PLL_WR_PROTECT=0x1fa20268
+-
+-CLK_SRC_ARMPLL=1
+-CLK_SRC_PLL2=3
+-
+-# Upper bound for the direct PLL path. This is policy, not a hardware limit:
+-# PCW is an 8 bit field, so the register layout allows far more than the
+-# silicon will ever lock at. Kept overridable so a characterisation sweep can
+-# look for the real ceiling - rpcd never sets it, so the UI keeps the default.
+-: "${AIROHA_OC_MAX_MHZ:=1600}"
+-
+-# Lower bound: below this the clock switch has nothing useful to select. Not
+-# overridable - there is no reason to sweep downwards.
+-AIROHA_OC_MIN_MHZ=500
+-
+-# Identify the SoC. The compatible string is authoritative and needs no
+-# devmem; the chip id register is a fallback for boards with an unusual DTS.
++ case "$1" in ''|*[!0-9]*) _U=0;return;; esac
++ _U="$1"
++ while [ "${#_U}" -gt 1 ] && [ "${_U#0}" != "$_U" ]; do _U=${_U#0};done
++ if [ "${#_U}" -gt 19 ] || { [ "${#_U}" -eq 19 ] && [ "$_U" \> 9223372036854775807 ]; }; then _U=0;fi
++}
++
++# Boot-local private data cache. Never source cache content as shell code.
++NPU_STATE_DIR="/tmp/ponwrt-airoha-npu"
++npu_runtime_dir() {
++ [ ! -L "$NPU_STATE_DIR" ] || return 1
++ [ -d "$NPU_STATE_DIR" ] || mkdir -m 700 "$NPU_STATE_DIR" 2>/dev/null || return 1
++ [ -d "$NPU_STATE_DIR" ] && [ ! -L "$NPU_STATE_DIR" ] || return 1
++ local meta
++ meta=$(LC_ALL=C ls -ldn "$NPU_STATE_DIR" 2>/dev/null) || return 1
++ set -- $meta
++ [ "$1" = "drwx------" ] && [ "$3" = 0 ] && [ "$4" = 0 ]
++}
++cache_safe() {
++ local file="$1" meta
++ npu_runtime_dir || return 1
++ [ -f "$file" ] && [ ! -L "$file" ] || return 1
++ meta=$(LC_ALL=C ls -ldn "$file" 2>/dev/null) || return 1
++ set -- $meta
++ [ "$1" = "-rw-------" ] && [ "$2" = 1 ] && [ "$3" = 0 ] && [ "$4" = 0 ]
++}
++cache_store() {
++ local dest="$1" tmp
++ if ! npu_runtime_dir; then cat >/dev/null; return 1; fi
++ tmp=$(mktemp "$NPU_STATE_DIR/cache.XXXXXX") || { cat >/dev/null;return 1; }
++ if cat > "$tmp" && chmod 600 "$tmp" && mv -f "$tmp" "$dest"; then return 0;fi
++ rm -f "$tmp";return 1
++}
++valid_ifname() {
++ case "$1" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9_.:-]*) return 1;; esac
++ [ "${#1}" -le 15 ]
++}
++uptime_s() {
++ local up=""
++ [ -r "${ROOT}/proc/uptime" ] && read -r up _ < "${ROOT}/proc/uptime" 2>/dev/null
++ up=${up%%.*};case "$up" in ''|*[!0-9]*) up=0;; esac
++ printf '%s\n' "$up"
++}
++
++# Device Tree must specify exactly one supported SoC. No arbitrary chip-id
++# probing when the compatible string is missing or ambiguous.
+ airoha_soc() {
+-	local compat hir
+-
+-	if [ -r "${ROOT}/proc/device-tree/compatible" ]; then
+-		compat=$(tr '\0' '\n' < "${ROOT}/proc/device-tree/compatible" 2>/dev/null)
+-		case "$compat" in
+-		*airoha,an7583*|*airoha,en7583*) echo "an7583"; return ;;
+-		*airoha,an7581*|*airoha,en7581*) echo "en7581"; return ;;
+-		*airoha,en7523*) echo "en7523"; return ;;
+-		esac
+-	fi
+-
+-	if command -v devmem > /dev/null 2>&1; then
+-		hir=$(devmem 0x1fb00064 2>/dev/null)
+-		if [ -n "$hir" ]; then
+-			case $(( ($hir >> 16) & 0xffff )) in
+-			14) echo "en7581"; return ;;	# EN7581_HIR 0x0e
+-			16) echo "an7583"; return ;;	# AN7583_HIR 0x10
+-			esac
+-		fi
+-	fi
+-
+-	echo "unknown"
+-}
+-
+-# Select the per-SoC PLL register map. Fails on an unknown SoC so callers
+-# refuse to write anything rather than poke addresses at random.
+-soc_pll_regs() {
+-	case "$1" in
+-	en7581)
+-		WT_PROTECT_MAGIC=0x12
+-		CR_CPUPLL_SDM_PCW=0x1fa202b4
+-		# POSDIV and the CHG bit share one register.
+-		CR_CPUPLL_SDM_PCW_CHG=0x1fa202b8
+-		CR_CPUPLL_SDM_POSDIV=0x1fa202b8
+-		POSDIV_SHIFT=4
+-		;;
+-	an7583)
+-		WT_PROTECT_MAGIC=0x80
+-		CR_CPUPLL_SDM_PCW=0x1fa202ac
+-		# POSDIV lives in CR_CPUPLL_SDM_SSC_PRD, CHG in its own register.
+-		CR_CPUPLL_SDM_PCW_CHG=0x1fa202b0
+-		CR_CPUPLL_SDM_POSDIV=0x1fa202b8
+-		POSDIV_SHIFT=18
+-		;;
+-	*)
+-		return 1
+-		;;
+-	esac
+-}
+-
+-# Current ARMPLL frequency in MHz, 0 if it cannot be determined.
+-# Mirrors curr_armpll_clk_get(): posdiv 0 -> pcw*50, posdiv 1 -> pcw*25.
+-# Verifies PCW stability across the POSDIV read so dynamic scaling cannot
+-# produce a torn PCW/POSDIV combination (e.g. 36 * 50 = 1800 MHz).
++ local compat a1=0 a3=0
++ [ -r "${ROOT}/proc/device-tree/compatible" ] || { echo unknown;return; }
++ compat=$(tr '\0' '\n' < "${ROOT}/proc/device-tree/compatible" 2>/dev/null)
++ printf '%s\n' "$compat" | grep -Eq '^airoha,(an7581|en7581)$' && a1=1
++ printf '%s\n' "$compat" | grep -Eq '^airoha,(an7583|en7583)$' && a3=1
++ case "$a1:$a3" in 1:0) echo en7581;;0:1) echo an7583;;*) echo unknown;;esac
++}
++mmio_hex_read() {
++ local value
++ value=$(devmem "$1" 32 2>/dev/null) || return 1
++ case "$value" in 0x*|0X*) ;; *) return 1;; esac
++ local hex="${value#??}"
++ case "$hex" in ''|*[!0-9A-Fa-f]*) return 1;; esac
++ [ "${#hex}" -le 8 ] || return 1
++ printf '%s\n' "$value"
++}
+ read_armpll_mhz() {
+-	local pcw posdiv pcw2
+-
+-	command -v devmem > /dev/null 2>&1 || { echo 0; return; }
+-	soc_pll_regs "$1" || { echo 0; return; }
+-
+-	pcw=$(devmem $CR_CPUPLL_SDM_PCW 2>/dev/null)
+-	posdiv=$(devmem $CR_CPUPLL_SDM_POSDIV 2>/dev/null)
+-	pcw2=$(devmem $CR_CPUPLL_SDM_PCW 2>/dev/null)
+-	if [ "$pcw" != "$pcw2" ] && [ -n "$pcw2" ]; then
+-		pcw="$pcw2"
+-		posdiv=$(devmem $CR_CPUPLL_SDM_POSDIV 2>/dev/null)
+-	fi
+-	[ -n "$pcw" ] && [ -n "$posdiv" ] || { echo 0; return; }
+-
+-	pcw=$(( ($pcw >> 24) & 0xff ))
+-	posdiv=$(( ($posdiv >> POSDIV_SHIFT) & 0x7 ))
+-
+-	case "$posdiv" in
+-	0) echo $((pcw * 50)) ;;
+-	1) echo $((pcw * 25)) ;;
+-	*) echo 0 ;;
+-	esac
+-}
+-
+-# Switch the CPU clock mux, mirroring clk_src_switch(). Fails if the mux does
+-# not read back as requested - ATF checks this too, and carrying on with a
+-# half-switched mux is a good way to hang the board.
+-clk_src_switch() {
+-	local src="$1" val
+-
+-	# xtal is always on and has no gate; every other source needs one.
+-	if [ "$src" -ne 0 ]; then
+-		val=$(devmem $CR_CPU_CLK_GATING 2>/dev/null)
+-		[ -n "$val" ] || return 1
+-		pll_write $CR_CPU_CLK_GATING $(( val | (1 << (src - 1)) )) || return 1
+-	fi
+-
+-	# L2C SRAM interface and MCU_BIU clock divider.
+-	val=$(devmem $CR_ACLKEN_DIV 2>/dev/null)
+-	[ -n "$val" ] || return 1
+-	pll_write $CR_ACLKEN_DIV $(( (val & 0xFFFFFFE0) | 0x12 )) || return 1
+-
+-	val=$(devmem $CR_BUS_PLL_DIV 2>/dev/null)
+-	[ -n "$val" ] || return 1
+-	pll_write $CR_BUS_PLL_DIV $(( (val & 0xFFFFF9FF) | (src << 9) )) || return 1
+-
+-	val=$(devmem $CR_BUS_PLL_DIV 2>/dev/null)
+-	[ -n "$val" ] || return 1
+-	[ $(( (val >> 9) & 3 )) -eq "$src" ]
+-}
+-
+-# Program one PLL register. Everything below funnels through here, so a failed
+-# write is reported instead of leaving the clock tree half set.
+-pll_write() {
+-	devmem "$1" 32 "$(printf '0x%08X' "$2")" 2>/dev/null
+-}
+-
+-clk_src_gate_off() {
+-	local src="$1" val
+-
+-	val=$(devmem $CR_CPU_CLK_GATING 2>/dev/null)
+-	[ -n "$val" ] || return 1
+-	pll_write $CR_CPU_CLK_GATING $(( val & ~(1 << (src - 1)) ))
+-}
+-
+-pll_write_protect() {
+-	local val
+-
+-	val=$(devmem $CR_PLL_WR_PROTECT 2>/dev/null)
+-	[ -n "$val" ] || return 1
+-	case "$1" in
+-	off) val=$(( (val & 0xFFFFFF00) | WT_PROTECT_MAGIC )) ;;
+-	on)  val=$(( val & 0xFFFFFF00 )) ;;
+-	*)   return 1 ;;
+-	esac
+-	pll_write $CR_PLL_WR_PROTECT "$val"
+-}
+-
+-# Program PCW and POSDIV, then toggle the CHG bit so the PLL latches them.
+-# EN7581 keeps POSDIV and CHG in one register, so both go out in a single
+-# write. AN7583 spreads PCW, POSDIV and CHG over three separate registers.
+-configure_armpll() {
+-	local soc="$1" pcw="$2" posdiv="$3" val
+-
+-	val=$(devmem $CR_CPUPLL_SDM_PCW 2>/dev/null)
+-	[ -n "$val" ] || return 1
+-	pll_write $CR_CPUPLL_SDM_PCW $(( (val & 0x00FFFFFF) | (pcw << 24) )) || return 1
+-
+-	if [ "$soc" = "an7583" ]; then
+-		val=$(devmem $CR_CPUPLL_SDM_POSDIV 2>/dev/null)
+-		[ -n "$val" ] || return 1
+-		pll_write $CR_CPUPLL_SDM_POSDIV $(( (val & 0xFFE3FFFF) | (posdiv << 18) )) || return 1
+-	fi
+-
+-	# EN7581 keeps POSDIV and CHG in one register, so the mask carries posdiv;
+-	# on AN7583 POSDIV was written above and only the CHG bit is toggled.
+-	val=$(devmem $CR_CPUPLL_SDM_PCW_CHG 2>/dev/null)
+-	[ -n "$val" ] || return 1
+-	if [ "$soc" = "an7583" ]; then
+-		:
+-	else
+-		val=$(( (val & 0xFFFFFF8F) | (posdiv << 4) ))
+-	fi
+-	if [ $(( val & 1 )) -eq 1 ]; then
+-		val=$(( val & ~1 ))
+-	else
+-		val=$(( val | 1 ))
+-	fi
+-	pll_write $CR_CPUPLL_SDM_PCW_CHG "$val"
+-}
+-
+-# Snapshot everything set_overclock() writes, so a failed attempt can be undone.
+-# Returns non-zero if any read comes back empty: an unread value becomes zero in
+-# shell arithmetic, and "restoring zero" would clear the PLL rather than restore it.
+-pll_snapshot() {
+-	PLL_SNAP_CLK_GATING=$(devmem $CR_CPU_CLK_GATING 2>/dev/null)
+-	PLL_SNAP_ACLKEN_DIV=$(devmem $CR_ACLKEN_DIV 2>/dev/null)
+-	PLL_SNAP_BUS_DIV=$(devmem $CR_BUS_PLL_DIV 2>/dev/null)
+-	PLL_SNAP_PCW=$(devmem $CR_CPUPLL_SDM_PCW 2>/dev/null)
+-	PLL_SNAP_PROTECT=$(devmem $CR_PLL_WR_PROTECT 2>/dev/null)
+-	PLL_SNAP_CHG=$(devmem $CR_CPUPLL_SDM_PCW_CHG 2>/dev/null)
+-	if [ "$CR_CPUPLL_SDM_POSDIV" = "$CR_CPUPLL_SDM_PCW_CHG" ]; then
+-		PLL_SNAP_POSDIV=$PLL_SNAP_CHG
+-	else
+-		PLL_SNAP_POSDIV=$(devmem $CR_CPUPLL_SDM_POSDIV 2>/dev/null)
+-	fi
+-	for v in "$PLL_SNAP_CLK_GATING" "$PLL_SNAP_ACLKEN_DIV" "$PLL_SNAP_BUS_DIV" \
+-	         "$PLL_SNAP_PCW" "$PLL_SNAP_PROTECT" "$PLL_SNAP_CHG" "$PLL_SNAP_POSDIV"; do
+-		[ -n "$v" ] || return 1
+-	done
+-	return 0
+-}
+-
+-pll_restore() {
+-	# Clock mux first: land the CPU back on its original source before the
+-	# frequency registers change underneath it. ACLKEN_DIV is written by
+-	# clk_src_switch() too, so it belongs in the snapshot as well.
+-	devmem $CR_ACLKEN_DIV 32 $(printf "0x%08X" $((PLL_SNAP_ACLKEN_DIV))) 2>/dev/null
+-	devmem $CR_BUS_PLL_DIV 32 $(printf "0x%08X" $((PLL_SNAP_BUS_DIV))) 2>/dev/null
+-	devmem $CR_CPUPLL_SDM_PCW 32 $(printf "0x%08X" $((PLL_SNAP_PCW))) 2>/dev/null
+-	if [ "$CR_CPUPLL_SDM_POSDIV" != "$CR_CPUPLL_SDM_PCW_CHG" ]; then
+-		devmem $CR_CPUPLL_SDM_POSDIV 32 $(printf "0x%08X" $((PLL_SNAP_POSDIV))) 2>/dev/null
+-	fi
+-	devmem $CR_CPUPLL_SDM_PCW_CHG 32 $(printf "0x%08X" $((PLL_SNAP_CHG))) 2>/dev/null
+-	devmem $CR_CPU_CLK_GATING 32 $(printf "0x%08X" $((PLL_SNAP_CLK_GATING))) 2>/dev/null
+-	devmem $CR_PLL_WR_PROTECT 32 $(printf "0x%08X" $((PLL_SNAP_PROTECT))) 2>/dev/null
+-}
+-
+-# Parse /proc/iomem reserved ranges as a fallback when dmesg is unavailable
+-# (kernel.dmesg_restrict=1, or a build without the dmesg applet). The output
+-# has the same shape as the dmesg parser so the UI does not need two paths.
++ local pcw1 pcw2 pos shift reg1 reg2 soc="$1" confirmed
++ confirmed=$(airoha_soc);[ "$confirmed" = "$soc" ] || { echo 0;return; }
++ case "$soc" in
++ en7581) reg1=0x1fa202b4;reg2=0x1fa202b8;shift=4;;
++ an7583) reg1=0x1fa202ac;reg2=0x1fa202b8;shift=18;;
++ *) echo 0;return;;
++ esac
++ pcw1=$(mmio_hex_read "$reg1") && pos=$(mmio_hex_read "$reg2") && pcw2=$(mmio_hex_read "$reg1") || { echo 0;return; }
++ [ "$pcw1" = "$pcw2" ] || { echo 0;return; }
++ local pcw=$(( (pcw1 >> 24) & 0xff )) div=$(( (pos >> shift) & 7 ))
++ case "$div" in 0) echo $((pcw * 50));;1) echo $((pcw * 25));;*) echo 0;;esac
++}
++
+ read_iomem_regions() {
+ 	local first=1 line range name start end bytes size
+ 
+@@ -457,12 +270,8 @@
+ 
+ # Static boot-lifetime hardware cache (tmpfs) so repeated polls avoid scanning
+ # the 252 KB NPU firmware binary and Device Tree blobs on every refresh.
+-STATIC_CACHE="/tmp/.airoha_npu_static.cache"
+-
+-# Shell-quote a value safely for sourcing back from STATIC_CACHE.
+-sh_quote() {
+-	printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
+-}
++STATIC_CACHE="$NPU_STATE_DIR/static.data"
++
+ 
+ # Read first line of /proc/stat -> CPU_STAT_JSON (0 forks).
+ read_cpu_stat() {
+@@ -481,6 +290,7 @@
+ read_netdev_bytes() {
+ 	local ifn="$1"
+ 	local base="${ROOT}/sys/class/net/$ifn/statistics"
++	valid_ifname "$ifn" || { NET_RX_B=0; NET_TX_B=0; return; }
+ 	NET_RX_B=0
+ 	NET_TX_B=0
+ 	[ -r "$base/rx_bytes" ] && read -r NET_RX_B < "$base/rx_bytes" 2>/dev/null
+@@ -489,7 +299,7 @@
+ 	to_uint "$NET_TX_B"; NET_TX_B=$_U
+ }
+ 
+-WAN_PHYS_CACHE="/tmp/.airoha_npu_wan.cache"
++WAN_PHYS_CACHE="$NPU_STATE_DIR/wan.data"
+ 
+ # Resolve the underlying physical hardware netdev for a virtual WAN interface
+ # (PPPoE, 802.1Q VLAN, or bridge) so 64-bit hardware MIB counters reflect PPE
+@@ -497,7 +307,7 @@
+ resolve_wan_phys() {
+ 	local ifn="$1"
+ 	WAN_PHYS_IFACE=""
+-	[ -n "$ifn" ] && [ "$ifn" != "br-lan" ] || return
++	valid_ifname "$ifn" && [ "$ifn" != "br-lan" ] || return
+ 
+ 	# Fast path (0 forks): already a physical hardware netdev
+ 	if [ -e "${ROOT}/sys/class/net/$ifn/device" ]; then
+@@ -510,11 +320,11 @@
+ 	if [ -z "$ROOT" ] && [ -r /proc/uptime ]; then
+ 		read -r up_raw _ < /proc/uptime 2>/dev/null || up_raw=""
+ 		to_uint "${up_raw%%.*}"; now_s=$_U
+-		if [ -r "$WAN_PHYS_CACHE" ]; then
++		if cache_safe "$WAN_PHYS_CACHE"; then
+ 			IFS='|' read -r c_ts c_if c_phys < "$WAN_PHYS_CACHE" 2>/dev/null || c_ts=0
+ 			to_uint "$c_ts"; c_ts=$_U
+ 			if [ "$c_if" = "$ifn" ] && [ $((now_s - c_ts)) -lt 60 ] && [ "$now_s" -ge "$c_ts" ]; then
+-				if [ -n "$c_phys" ] && [ -e "/sys/class/net/$c_phys/device" ] && [ ! -e "/sys/class/net/br-lan/brif/$c_phys" ]; then
++				if valid_ifname "$c_phys" && [ -e "/sys/class/net/$c_phys/device" ] && [ ! -e "/sys/class/net/br-lan/brif/$c_phys" ]; then
+ 					WAN_PHYS_IFACE="$c_phys"
+ 				fi
+ 				return
+@@ -532,7 +342,7 @@
+ 				[ -z "$udev" ] && [ "$sec" != "wan" ] && udev=$(uci -q get network.wan.device 2>/dev/null)
+ 				[ -z "$udev" ] && [ "$sec" != "wan" ] && udev=$(uci -q get network.wan.ifname 2>/dev/null)
+ 			fi
+-			cand="${udev%% *}"
++			cand="${udev%% *}"; valid_ifname "$cand" || return
+ 			;;
+ 	esac
+ 
+@@ -560,7 +370,7 @@
+ 				[ -z "$next_cand" ] && next_cand="$lwn"
+ 			done
+ 		fi
+-		[ -n "$next_cand" ] && [ "$next_cand" != "$cand" ] || break
++		valid_ifname "$next_cand" && [ "$next_cand" != "$cand" ] || break
+ 		cand="$next_cand"
+ 	done
+ 
+@@ -569,8 +379,7 @@
+ 	fi
+ 
+ 	if [ -z "$ROOT" ]; then
+-		printf '%d|%s|%s\n' "$now_s" "$ifn" "$WAN_PHYS_IFACE" > "${WAN_PHYS_CACHE}.tmp" 2>/dev/null && \
+-			mv -f "${WAN_PHYS_CACHE}.tmp" "$WAN_PHYS_CACHE" 2>/dev/null || true
++		printf '%d|%s|%s\n' "$now_s" "$ifn" "$WAN_PHYS_IFACE" | cache_store "$WAN_PHYS_CACHE" || true
+ 	fi
+ }
+ 
+@@ -608,6 +417,7 @@
+ 			fi
+ 		done
+ 	fi
++	valid_ifname "$WAN_IFACE" || WAN_IFACE=""
+ 	if [ -n "$WAN_IFACE" ]; then
+ 		resolve_wan_phys "$WAN_IFACE"
+ 		local wan_cnt_if="${WAN_PHYS_IFACE:-$WAN_IFACE}"
+@@ -617,7 +427,7 @@
+ 		# Map physical WAN iface to GDM id (1..4) if possible
+ 		local g_id ifs ifx
+ 		for g_id in 1 2 3 4; do
+-			eval "ifs=\$GDM_IFACES_${g_id}"
++			case "$g_id" in 1) ifs="$GDM_IFACES_1";;2) ifs="$GDM_IFACES_2";;3) ifs="$GDM_IFACES_3";;4) ifs="$GDM_IFACES_4";;esac
+ 			for ifx in $ifs; do
+ 				if [ "$ifx" = "$wan_cnt_if" ]; then
+ 					WAN_GDM="$g_id"
+@@ -640,7 +450,7 @@
+ # Collect active AP bands (2.4 / 5 / 6 GHz) and per-station stats in one pass.
+ # Caches the slow `iw dev` AP radio list for 60s in tmpfs while keeping
+ # `iw dev <iface> station dump` live on every poll (<5 ms).
+-WIFI_AP_CACHE="/tmp/.airoha_npu_wifi_ap.cache"
++WIFI_AP_CACHE="$NPU_STATE_DIR/wifi.data"
+ 
+ collect_wifi() {
+ 	WIFI_BANDS_JSON="[]"
+@@ -662,7 +472,7 @@
+ 		read -r up_raw _ < /proc/uptime 2>/dev/null || up_raw=""
+ 		to_uint "${up_raw%%.*}"; now_s=$_U
+ 	fi
+-	if [ -r "$WIFI_AP_CACHE" ]; then
++	if cache_safe "$WIFI_AP_CACHE"; then
+ 		local first_l="" cl
+ 		while IFS= read -r cl; do
+ 			if [ -z "$first_l" ]; then
+@@ -700,7 +510,7 @@
+ 		{
+ 			printf 'ts=%d\n' "$now_s"
+ 			[ -n "$ap_list" ] && printf '%s\n' "$ap_list"
+-		} > "${WIFI_AP_CACHE}.tmp" 2>/dev/null && mv -f "${WIFI_AP_CACHE}.tmp" "$WIFI_AP_CACHE" 2>/dev/null || true
++		} | cache_store "$WIFI_AP_CACHE" || true
+ 	fi
+ 
+ 	[ -n "$ap_list" ] || return
+@@ -711,7 +521,7 @@
+ 		IFS='|' read -r freq iface ch width txp <<EOF
+ $line
+ EOF
+-		[ -n "$iface" ] || continue
++		valid_ifname "$iface" || continue
+ 		if [ "$freq" -ge 5900 ] 2>/dev/null; then
+ 			band_name="6 GHz"
+ 		elif [ "$freq" -ge 4900 ] 2>/dev/null; then
+@@ -720,7 +530,7 @@
+ 			band_name="2.4 GHz"
+ 		fi
+ 		# Single awk pass per AP interface; parse output in pure ash (0 extra forks)
+-		st_out=$(iw dev "$iface" station dump 2>/dev/null | awk -v band="$band_name" -v ifn="$iface" '
++		st_out=$(iw dev "$iface" station dump 2>/dev/null | head -c 131072 | awk -v band="$band_name" -v ifn="$iface" '
+ 		function flush_sta() {
+ 			if (mac == "") return
+ 			n++
+@@ -902,7 +712,7 @@
+ 			ifaces="wed"
+ 		fi
+ 
+-		eval "GDM_IFACES_${gdm_id}=\"\$ifaces\""
++		case "$gdm_id" in 1) GDM_IFACES_1="$ifaces";;2) GDM_IFACES_2="$ifaces";;3) GDM_IFACES_3="$ifaces";;4) GDM_IFACES_4="$ifaces";;esac
+ 
+ 		if [ -n "$mac" ]; then
+ 			[ -n "$smac_items" ] && smac_items="${smac_items},"
+@@ -919,11 +729,45 @@
+ 
+ # Load or build immutable hardware info cache (only on live rootfs, ROOT="").
+ load_static_cache() {
+-	if [ -z "$ROOT" ] && [ -r "$STATIC_CACHE" ]; then
+-		. "$STATIC_CACHE" 2>/dev/null
+-		if [ "$C_CACHE_VER" = "3" ] && [ -n "$C_SOC" ] && [ "$C_NPU_LOADED" = "true" ]; then
+-			return 0
+-		fi
++	local now cached_key cached_value
++	now=$(uptime_s)
++	C_CACHE_VER=0; C_CACHE_TS=0
++	if [ -z "$ROOT" ] && cache_safe "$STATIC_CACHE"; then
++		while IFS='=' read -r cached_key cached_value; do
++			case "$cached_key" in
++			C_SOC) C_SOC="$cached_value";;
++			C_BOARD_MODEL) C_BOARD_MODEL="$cached_value";;
++			C_BOARD_MODEL_E) C_BOARD_MODEL_E="$cached_value";;
++			C_NPU_VER) C_NPU_VER="$cached_value";;
++			C_NPU_VER_E) C_NPU_VER_E="$cached_value";;
++			C_NPU_MT7916_RX) C_NPU_MT7916_RX="$cached_value";;
++			C_NPU_LOADED) C_NPU_LOADED="$cached_value";;
++			C_NPU_DEVICE) C_NPU_DEVICE="$cached_value";;
++			C_NPU_DEVICE_E) C_NPU_DEVICE_E="$cached_value";;
++			C_NPU_CLOCK) C_NPU_CLOCK="$cached_value";;
++			C_NPU_CORES) C_NPU_CORES="$cached_value";;
++			C_REGIONS) C_REGIONS="$cached_value";;
++			C_QDMA_REGIONS) C_QDMA_REGIONS="$cached_value";;
++			C_QDMA_POOL_PROFILE) C_QDMA_POOL_PROFILE="$cached_value";;
++			C_QDMA_POOL_PROFILE_E) C_QDMA_POOL_PROFILE_E="$cached_value";;
++			C_CPU_COUNT) C_CPU_COUNT="$cached_value";;
++			C_THERMAL_PATH) C_THERMAL_PATH="$cached_value";;
++			C_HAS_WIFI) C_HAS_WIFI="$cached_value";;
++			C_WED_ACTIVE) C_WED_ACTIVE="$cached_value";;
++			C_GDM_META_JSON) C_GDM_META_JSON="$cached_value";;
++			C_SMAC_MAP_JSON) C_SMAC_MAP_JSON="$cached_value";;
++			C_SW_PORTS_RAW) C_SW_PORTS_RAW="$cached_value";;
++			C_GDM_IFACES_1) C_GDM_IFACES_1="$cached_value";;
++			C_GDM_IFACES_2) C_GDM_IFACES_2="$cached_value";;
++			C_GDM_IFACES_3) C_GDM_IFACES_3="$cached_value";;
++			C_GDM_IFACES_4) C_GDM_IFACES_4="$cached_value";;
++			C_CACHE_VER) C_CACHE_VER="$cached_value";;
++			C_CACHE_TS) C_CACHE_TS="$cached_value";;
++			*) C_CACHE_VER=0; break ;;
++			esac
++		done < "$STATIC_CACHE"
++		case "$C_CACHE_TS" in ''|*[!0-9]*) C_CACHE_TS=0;; esac
++		if [ "$C_CACHE_VER" = 4 ] && [ -n "$C_SOC" ] && [ "$C_NPU_LOADED" = true ] && [ "$now" -ge "$C_CACHE_TS" ] && [ $((now-C_CACHE_TS)) -lt 30 ]; then return 0;fi
+ 	fi
+ 
+ 	C_SOC=$(airoha_soc)
+@@ -942,7 +786,9 @@
+ 	if [ -n "$npu_dt_dir" ] && [ -f "$npu_dt_dir/firmware-name" ]; then
+ 		local fw_rel
+ 		fw_rel=$(tr '\0' '\n' < "$npu_dt_dir/firmware-name" 2>/dev/null | grep -m1 "rv32")
+-		[ -n "$fw_rel" ] && npu_fw="${ROOT}/lib/firmware/$fw_rel"
++		case "$fw_rel" in
++   airoha/*rv32*.bin) case "$fw_rel" in *..*|*/*/*|*[!A-Za-z0-9_./-]*) ;; *) npu_fw="${ROOT}/lib/firmware/$fw_rel";; esac ;;
++  esac
+ 	fi
+ 	[ -n "$npu_dt_dir" ] && [ -e "$npu_dt_dir/airoha,npu-mt7916-rx" ] && C_NPU_MT7916_RX="true"
+ 	if [ ! -s "$npu_fw" ]; then
+@@ -1060,38 +906,38 @@
+ 	C_NPU_DEVICE_E=$(json_escape "${C_NPU_DEVICE:-}")
+ 	C_QDMA_POOL_PROFILE_E=$(json_escape "$C_QDMA_POOL_PROFILE")
+ 	to_uint "${C_NPU_CLOCK:-0}"; C_NPU_CLOCK=$_U
+-	C_CACHE_VER=3
++	C_CACHE_VER=4; C_CACHE_TS="$now"
+ 
+ 	if [ -z "$ROOT" ]; then
+ 		{
+-			printf 'C_CACHE_VER=3\n'
+-			printf 'C_SOC=%s\n' "$(sh_quote "$C_SOC")"
+-			printf 'C_BOARD_MODEL=%s\n' "$(sh_quote "$C_BOARD_MODEL")"
+-			printf 'C_BOARD_MODEL_E=%s\n' "$(sh_quote "$C_BOARD_MODEL_E")"
+-			printf 'C_NPU_VER=%s\n' "$(sh_quote "$C_NPU_VER")"
+-			printf 'C_NPU_VER_E=%s\n' "$(sh_quote "$C_NPU_VER_E")"
+-			printf 'C_NPU_MT7916_RX=%s\n' "$(sh_quote "$C_NPU_MT7916_RX")"
+-			printf 'C_NPU_LOADED=%s\n' "$(sh_quote "$C_NPU_LOADED")"
+-			printf 'C_NPU_DEVICE=%s\n' "$(sh_quote "$C_NPU_DEVICE")"
+-			printf 'C_NPU_DEVICE_E=%s\n' "$(sh_quote "$C_NPU_DEVICE_E")"
+-			printf 'C_NPU_CLOCK=%s\n' "$(sh_quote "$C_NPU_CLOCK")"
+-			printf 'C_NPU_CORES=%s\n' "$(sh_quote "$C_NPU_CORES")"
+-			printf 'C_REGIONS=%s\n' "$(sh_quote "$C_REGIONS")"
+-			printf 'C_QDMA_REGIONS=%s\n' "$(sh_quote "$C_QDMA_REGIONS")"
+-			printf 'C_QDMA_POOL_PROFILE=%s\n' "$(sh_quote "$C_QDMA_POOL_PROFILE")"
+-			printf 'C_QDMA_POOL_PROFILE_E=%s\n' "$(sh_quote "$C_QDMA_POOL_PROFILE_E")"
+-			printf 'C_CPU_COUNT=%s\n' "$(sh_quote "$C_CPU_COUNT")"
+-			printf 'C_THERMAL_PATH=%s\n' "$(sh_quote "$C_THERMAL_PATH")"
+-			printf 'C_HAS_WIFI=%s\n' "$(sh_quote "$C_HAS_WIFI")"
+-			printf 'C_WED_ACTIVE=%s\n' "$(sh_quote "$C_WED_ACTIVE")"
+-			printf 'C_GDM_META_JSON=%s\n' "$(sh_quote "$C_GDM_META_JSON")"
+-			printf 'C_SMAC_MAP_JSON=%s\n' "$(sh_quote "$C_SMAC_MAP_JSON")"
+-			printf 'C_SW_PORTS_RAW=%s\n' "$(sh_quote "$C_SW_PORTS_RAW")"
+-			printf 'C_GDM_IFACES_1=%s\n' "$(sh_quote "$C_GDM_IFACES_1")"
+-			printf 'C_GDM_IFACES_2=%s\n' "$(sh_quote "$C_GDM_IFACES_2")"
+-			printf 'C_GDM_IFACES_3=%s\n' "$(sh_quote "$C_GDM_IFACES_3")"
+-			printf 'C_GDM_IFACES_4=%s\n' "$(sh_quote "$C_GDM_IFACES_4")"
+-		} > "${STATIC_CACHE}.tmp" 2>/dev/null && mv -f "${STATIC_CACHE}.tmp" "$STATIC_CACHE" 2>/dev/null || true
++			printf 'C_CACHE_VER=4\nC_CACHE_TS=%s\n' "$C_CACHE_TS"
++			printf 'C_SOC=%s\n' "$C_SOC"
++			printf 'C_BOARD_MODEL=%s\n' "$C_BOARD_MODEL"
++			printf 'C_BOARD_MODEL_E=%s\n' "$C_BOARD_MODEL_E"
++			printf 'C_NPU_VER=%s\n' "$C_NPU_VER"
++			printf 'C_NPU_VER_E=%s\n' "$C_NPU_VER_E"
++			printf 'C_NPU_MT7916_RX=%s\n' "$C_NPU_MT7916_RX"
++			printf 'C_NPU_LOADED=%s\n' "$C_NPU_LOADED"
++			printf 'C_NPU_DEVICE=%s\n' "$C_NPU_DEVICE"
++			printf 'C_NPU_DEVICE_E=%s\n' "$C_NPU_DEVICE_E"
++			printf 'C_NPU_CLOCK=%s\n' "$C_NPU_CLOCK"
++			printf 'C_NPU_CORES=%s\n' "$C_NPU_CORES"
++			printf 'C_REGIONS=%s\n' "$C_REGIONS"
++			printf 'C_QDMA_REGIONS=%s\n' "$C_QDMA_REGIONS"
++			printf 'C_QDMA_POOL_PROFILE=%s\n' "$C_QDMA_POOL_PROFILE"
++			printf 'C_QDMA_POOL_PROFILE_E=%s\n' "$C_QDMA_POOL_PROFILE_E"
++			printf 'C_CPU_COUNT=%s\n' "$C_CPU_COUNT"
++			printf 'C_THERMAL_PATH=%s\n' "$C_THERMAL_PATH"
++			printf 'C_HAS_WIFI=%s\n' "$C_HAS_WIFI"
++			printf 'C_WED_ACTIVE=%s\n' "$C_WED_ACTIVE"
++			printf 'C_GDM_META_JSON=%s\n' "$C_GDM_META_JSON"
++			printf 'C_SMAC_MAP_JSON=%s\n' "$C_SMAC_MAP_JSON"
++			printf 'C_SW_PORTS_RAW=%s\n' "$C_SW_PORTS_RAW"
++			printf 'C_GDM_IFACES_1=%s\n' "$C_GDM_IFACES_1"
++			printf 'C_GDM_IFACES_2=%s\n' "$C_GDM_IFACES_2"
++			printf 'C_GDM_IFACES_3=%s\n' "$C_GDM_IFACES_3"
++			printf 'C_GDM_IFACES_4=%s\n' "$C_GDM_IFACES_4"
++		} | cache_store "$STATIC_CACHE" || true
+ 	fi
+ }
+ 
+@@ -1170,23 +1016,22 @@
+ 		[ "$temp_raw" -gt 0 ] && cpu_temp=$((temp_raw / 1000))
+ 	fi
+ 
+-	# Read the actual PLL frequency from hardware when direct-PLL OC is possible
+-	# (performance governor or kernel reported <unknown>/0); otherwise derive MHz
+-	# from sysfs with 0 forks and no dynamic-scaling race.
++	oc_probe || true
++	if ! command -v flock >/dev/null 2>&1 || ! npu_runtime_dir; then OC_AVAILABLE=false;OC_REASON="CPU control lock unavailable";fi
++	local writable=false
++	if cpu_controls_available; then writable=true;fi
+ 	local pll_freq=0
+-	if [ "$cpu_hw_freq" -gt 0 ] && [ "$cpu_governor" != "performance" ]; then
+-		pll_freq=$((cpu_hw_freq / 1000))
+-	else
+-		pll_freq=$(read_armpll_mhz "$soc")
+-		to_uint "$pll_freq"; pll_freq=$_U
+-	fi
+-
+-	printf '{"board_model":"%s","has_wifi":%s,"wed_active":%s,"npu_mt7916_rx":%s,"npu_version":"%s","npu_loaded":%s,"npu_device":"%s","npu_clock":%d,"npu_cores":%d,"offload_bound":%d,"offload_total":%d,"memory_regions":%s,"qdma_regions":%s,"qdma_pool_profile":"%s","intra_bss":%s,"smac_map":%s,"cpu_cur_freq":%d,"cpu_hw_freq":%d,"cpu_governor":"%s","cpu_avail_governors":"%s","cpu_min_freq":%d,"cpu_max_freq":%d,"cpu_avail_freqs":"%s","cpu_count":%d,"pll_freq_mhz":%d,"soc":"%s","oc_min_mhz":%d,"oc_max_mhz":%d,"cpu_temp":%d}' \
++	if [ "$OC_ACTIVE" = true ]; then pll_freq=$(read_armpll_mhz "$soc")
++	elif [ "$cpu_hw_freq" -gt 0 ]; then pll_freq=$((cpu_hw_freq / 1000))
++	fi
++	to_uint "$pll_freq";pll_freq=$_U
++
++	printf '{"board_model":"%s","has_wifi":%s,"wed_active":%s,"npu_mt7916_rx":%s,"npu_version":"%s","npu_loaded":%s,"npu_device":"%s","npu_clock":%d,"npu_cores":%d,"offload_bound":%d,"offload_total":%d,"memory_regions":%s,"qdma_regions":%s,"qdma_pool_profile":"%s","intra_bss":%s,"smac_map":%s,"cpu_cur_freq":%d,"cpu_hw_freq":%d,"cpu_governor":"%s","cpu_avail_governors":"%s","cpu_min_freq":%d,"cpu_max_freq":%d,"cpu_avail_freqs":"%s","cpu_count":%d,"pll_freq_mhz":%d,"soc":"%s","oc_min_mhz":%d,"oc_max_mhz":%d,"oc_step_mhz":%d,"oc_available":%s,"oc_reason":"%s","oc_active":%s,"cpufreq_writable":%s,"cpu_temp":%d}' \
+ 		"$C_BOARD_MODEL_E" "${C_HAS_WIFI:-false}" "$C_WED_ACTIVE" "$C_NPU_MT7916_RX" \
+ 		"$C_NPU_VER_E" "$C_NPU_LOADED" "$C_NPU_DEVICE_E" "$C_NPU_CLOCK" "$C_NPU_CORES" "$offload_bound" "$offload_total" "$C_REGIONS" \
+ 		"$C_QDMA_REGIONS" "$C_QDMA_POOL_PROFILE_E" "$intra_json" "$C_SMAC_MAP_JSON" \
+-		"$cpu_cur_freq" "$cpu_hw_freq" "${cpu_governor:-unknown}" "$cpu_avail_governors" "$cpu_min_freq" "$cpu_max_freq" "$cpu_avail_freqs" "$C_CPU_COUNT" "$pll_freq" "${soc:-unknown}" \
+-		"$AIROHA_OC_MIN_MHZ" "$AIROHA_OC_MAX_MHZ" "$cpu_temp"
++		"$cpu_cur_freq" "$cpu_hw_freq" "$(json_escape "${cpu_governor:-unknown}")" "$(json_escape "$cpu_avail_governors")" "$cpu_min_freq" "$cpu_max_freq" "$(json_escape "$cpu_avail_freqs")" "$C_CPU_COUNT" "$pll_freq" "${soc:-unknown}" \
++		"$OC_MIN" "$OC_MAX" "$OC_STEP" "$OC_AVAILABLE" "$(json_escape "$OC_REASON")" "$OC_ACTIVE" "$writable" "$cpu_temp"
+ }
+ 
+ get_ppe_entries() {
+@@ -1212,9 +1057,9 @@
+ 			br_ports_tmp="${br_ports_tmp}${b_if##*/}
+ "
+ 		done
+-		command -v ip > /dev/null 2>&1 && neigh_tmp=$(ip neigh show 2>/dev/null)
++		command -v ip > /dev/null 2>&1 && neigh_tmp=$(ip neigh show 2>/dev/null | head -c 65536)
+ 	elif command -v ip > /dev/null 2>&1; then
+-		neigh_tmp=$(ip -6 neigh show 2>/dev/null)
++		neigh_tmp="" # fixture never reads host neighbor table
+ 	fi
+ 
+ 	# Build IPv6 neighbor map (<ipv6> -> <mac>) for smac_id=15 & IPv6 client resolution.
+@@ -1239,8 +1084,8 @@
+ 				if ($i == "lladdr") mac = tolower($(i+1))
+ 				else if ($i == "dev") dev = $(i+1)
+ 			}
+-			if (is_wan_dev(dev)) next
+-			if (ip ~ /:/ && mac ~ /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/ && !(ip in seen)) {
++			if (is_wan_dev(dev) || (dev != "br-lan" && !(dev in brp))) next
++			if (ip ~ /^[0-9a-fA-F:.]+$/ && ip ~ /:/ && mac ~ /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/ && !(ip in seen)) {
+ 				seen[ip] = 1
+ 				if (!first) printf ","
+ 				first = 0
+@@ -1255,8 +1100,8 @@
+ 	# Collect local LAN client metadata (hostname, IPv4, IPv6, bridge port, link speed, online).
+ 	if [ -z "$ROOT" ]; then
+ 		local leases_tmp="" fdb_tmp="" speeds_tmp="" p_if p_sp
+-		[ -r /tmp/dhcp.leases ] && leases_tmp=$(cat /tmp/dhcp.leases 2>/dev/null)
+-		command -v bridge > /dev/null 2>&1 && fdb_tmp=$(bridge fdb show br-lan 2>/dev/null)
++		[ -r /tmp/dhcp.leases ] && leases_tmp=$(head -c 65536 /tmp/dhcp.leases 2>/dev/null)
++		command -v bridge > /dev/null 2>&1 && fdb_tmp=$(bridge fdb show br-lan 2>/dev/null | head -c 65536)
+ 		for p_if in /sys/class/net/*/speed; do
+ 			[ -r "$p_if" ] || continue
+ 			read -r p_sp < "$p_if" 2>/dev/null || continue
+@@ -1271,7 +1116,7 @@
+ 			fi
+ 		done
+ 		clients_meta=$(awk -v wan_if="$wan_if" -v wan_phys="$wan_phys" -v br_ports="$br_ports_tmp" -v leases="$leases_tmp" -v neigh="$neigh_tmp" -v fdb="$fdb_tmp" -v speeds="$speeds_tmp" '
+-		function esc(s) { gsub(/\\/, "\\\\", s); gsub(/"/, "\\\"", s); return s }
++		function esc(s, i,c,out) { out=""; gsub(/[[:cntrl:]]/,"",s); for(i=1;i<=length(s);i++) { c=substr(s,i,1); if(c=="\\" || c=="\"") out=out "\\"; out=out c } return out }
+ 		function is_wan_dev(d) {
+ 			if (d == "") return 0
+ 			if (wan_if != "" && d == wan_if) return 1
+@@ -1302,9 +1147,9 @@
+ 					if (a[j] == "lladdr") mac = tolower(a[j+1])
+ 					else if (a[j] == "dev") dev = a[j+1]
+ 				}
+-				if (is_wan_dev(dev)) { if (mac != "") wan_mac[mac] = 1; continue }
++				if (is_wan_dev(dev) || (dev != "br-lan" && !(dev in brp))) { if (mac != "") wan_mac[mac] = 1; continue }
+ 				if (mac ~ /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/) {
+-					seen[mac] = 1
++					seen[mac] = 1; lan_seen[mac] = 1
+ 					if (!(mac in ip4) && ip ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) ip4[mac] = ip
+ 					if (ip ~ /:/ && (!(mac in ip6) || (ip6[mac] ~ /^fe80:/ && ip !~ /^fe80:/))) ip6[mac] = ip
+ 					if (st == "REACHABLE" || st == "DELAY" || st == "PROBE") online[mac] = 1
+@@ -1325,7 +1170,7 @@
+ 			first = 1
+ 			for (mac in seen) {
+ 				if (mac in wan_mac) continue
+-				if (!(mac in ip4) && !(mac in port) && !(mac in online)) continue
++				if (!(mac in port) && !(mac in online) && !(mac in lan_seen)) continue
+ 				if (!first) printf ","
+ 				first = 0
+ 				p = (mac in port) ? port[mac] : ""
+@@ -1402,304 +1247,356 @@
+ 	' "$entries_file" 2>/dev/null || echo '{"entries":[],"total_count":0,"bound_count":0,"v6_neigh":{}}'
+ }
+ 
++# Standard CPU controls exclusively use the kernel's registered cpufreq policy.
++# They are runtime-only: never write, delete, or enable /etc/config/cpufreq or
++# any startup hook. Existing settings belonging to another package stay intact.
++CPU_POLICY="/sys/devices/system/cpu/cpufreq/policy0"
++cpu_uint() {
++ case "$1" in ''|0|0*|*[!0-9]*) return 1;; esac
++ [ "${#1}" -le 8 ]
++}
++cpu_word() {
++ case "$1" in ''|*[!A-Za-z0-9_-]*) return 1;; esac
++ [ "${#1}" -le 32 ]
++}
++cpu_member() {
++ local needle="$1" words="$2" v
++ for v in $words; do [ "$v" = "$needle" ] && return 0; done
++ return 1
++}
++cpufreq_selectable() {
++ local freqs boost
++ freqs=$(cat "$CPU_POLICY/scaling_available_frequencies" 2>/dev/null) || return 1
++ if [ "$(cat /sys/devices/system/cpu/cpufreq/boost 2>/dev/null)" = 1 ]; then
++  boost=$(cat "$CPU_POLICY/scaling_boost_frequencies" 2>/dev/null) || boost=""
++  freqs="$freqs $boost"
++ fi
++ local f
++ for f in $freqs; do cpu_uint "$f" || return 1; done
++ [ -n "$freqs" ] || return 1
++ printf '%s\n' "$freqs"
++}
++cpu_policy_read() {
++ local f
++ [ -d "$CPU_POLICY" ] || return 1
++ for f in scaling_min_freq scaling_max_freq scaling_governor; do
++  [ -r "$CPU_POLICY/$f" ] && [ -w "$CPU_POLICY/$f" ] || return 1
++ done
++ CPU_MIN=$(cat "$CPU_POLICY/scaling_min_freq" 2>/dev/null) || return 1
++ CPU_MAX=$(cat "$CPU_POLICY/scaling_max_freq" 2>/dev/null) || return 1
++ CPU_GOV=$(cat "$CPU_POLICY/scaling_governor" 2>/dev/null) || return 1
++ CPU_GOVS=$(cat "$CPU_POLICY/scaling_available_governors" 2>/dev/null) || return 1
++ CPU_FREQS=$(cpufreq_selectable) || return 1
++ cpu_uint "$CPU_MIN" && cpu_uint "$CPU_MAX" && cpu_word "$CPU_GOV" || return 1
++ local g
++ for g in $CPU_GOVS; do cpu_word "$g" || return 1; done
++ [ "$CPU_MIN" -le "$CPU_MAX" ] && cpu_member "$CPU_GOV" "$CPU_GOVS" &&
++ cpu_member "$CPU_MIN" "$CPU_FREQS" && cpu_member "$CPU_MAX" "$CPU_FREQS"
++}
++cpu_controls_available() {
++ case "$(airoha_soc)" in en7581|an7583) ;; *) return 1;; esac
++ command -v flock >/dev/null 2>&1 || return 1
++ [ ! -e "$NPU_STATE_DIR/oc-active" ] && [ ! -L "$NPU_STATE_DIR/oc-active" ] && cpu_policy_read
++}
++cpu_error() { printf '{"error":"%s"}\n' "$(json_escape "$1")"; }
++cpu_write_checked() {
++ local name="$1" value="$2"
++ case "$name" in scaling_governor|scaling_min_freq|scaling_max_freq) ;; *) return 1;; esac
++ printf '%s\n' "$value" > "$CPU_POLICY/$name" 2>/dev/null || return 1
++ [ "$(cat "$CPU_POLICY/$name" 2>/dev/null)" = "$value" ]
++}
++cpu_parse() {
++ local input="$1" field="$2"
++ command -v jsonfilter >/dev/null 2>&1 || return 1
++ printf '%s\n' "$input" | jsonfilter -e "@.$field" 2>/dev/null
++}
+ set_governor() {
+-	local governor avail
+-	governor=$(echo "$1" | jsonfilter -e "@.governor" 2>/dev/null | head -1)
+-
+-	if [ -z "$governor" ]; then
+-		echo '{"error":"missing governor parameter"}'
+-		return
+-	fi
+-	case "$governor" in
+-		*[!A-Za-z0-9_-]*)
+-			echo '{"error":"invalid governor parameter"}'
+-			return
+-			;;
+-	esac
+-
+-	# Validate governor is available
+-	avail=$(cat /sys/devices/system/cpu/cpufreq/policy0/scaling_available_governors 2>/dev/null)
+-	if ! echo "$avail" | grep -qw "$governor"; then
+-		printf '{"error":"invalid governor: %s"}' "$(json_escape "$governor")"
+-		return
+-	fi
+-
+-	if ! echo "$governor" > /sys/devices/system/cpu/cpufreq/policy0/scaling_governor 2>/dev/null; then
+-		echo '{"error":"failed to set governor"}'
+-		return
+-	fi
+-
+-	local warning=""
+-	uci_persist_cpufreq governor0 "$governor" || \
+-		warning=',"warning":"governor applied but not saved; it will not survive a reboot"'
+-	printf '{"result":"ok","governor":"%s"%s}' "$(json_escape "$governor")" "$warning"
+-}
+-
+-# Every frequency the policy will currently accept in scaling_max_freq.
+-# Boost steps live in their own file and are absent from
+-# scaling_available_frequencies, so a board whose max sits on one - AN7583
+-# with the 1500-1600 MHz steps, for instance - otherwise reports a current
+-# value that is in no list, which leaves the picker with nothing to select
+-# and makes the value impossible to set again. They only count while the
+-# boost knob is on; with it off the kernel refuses them.
+-cpufreq_selectable() {
+-	local path=/sys/devices/system/cpu/cpufreq/policy0
+-	local freqs
+-
+-	freqs=$(cat "$path/scaling_available_frequencies" 2>/dev/null)
+-	if [ "$(cat /sys/devices/system/cpu/cpufreq/boost 2>/dev/null)" = "1" ]; then
+-		freqs="$freqs $(cat "$path/scaling_boost_frequencies" 2>/dev/null)"
+-	fi
+-
+-	echo "$freqs"
+-}
+-
+-set_max_freq() {
+-	local freq avail minfreq
+-
+-	freq=$(echo "$1" | jsonfilter -e "@.freq" 2>/dev/null | head -1)
+-	case "$freq" in
+-		''|*[!0-9]*)
+-			echo '{"error":"missing or invalid freq parameter"}'
+-			return
+-			;;
+-	esac
+-
+-	# Validate freq is in the list the kernel currently accepts.
+-	avail=$(cpufreq_selectable)
+-	if ! echo "$avail" | grep -qw "$freq"; then
+-		printf '{"error":"invalid frequency: %s"}' "$freq"
+-		return
+-	fi
+-
+-	minfreq=$(cat /sys/devices/system/cpu/cpufreq/policy0/scaling_min_freq 2>/dev/null)
+-	if [ -n "$minfreq" ] && [ "$freq" -lt "$minfreq" ] 2>/dev/null; then
+-		printf '{"error":"max frequency %s is below the current minimum %s"}' "$freq" "$minfreq"
+-		return
+-	fi
+-
+-	if ! echo "$freq" > /sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq 2>/dev/null; then
+-		echo '{"error":"failed to set max frequency"}'
+-		return
+-	fi
+-
+-	local warning=""
+-	uci_persist_cpufreq maxfreq0 "$freq" || \
+-		warning=',"warning":"max frequency applied but not saved; it will not survive a reboot"'
+-	printf '{"result":"ok","freq":%d%s}' "$freq" "$warning"
+-}
+-
+-set_min_freq() {
+-	local freq avail maxfreq
+-
+-	freq=$(echo "$1" | jsonfilter -e "@.freq" 2>/dev/null | head -1)
+-	case "$freq" in
+-		''|*[!0-9]*)
+-			echo '{"error":"missing or invalid freq parameter"}'
+-			return
+-			;;
+-	esac
+-
+-	avail=$(cpufreq_selectable)
+-	if ! echo "$avail" | grep -qw "$freq"; then
+-		printf '{"error":"invalid frequency: %s"}' "$freq"
+-		return
+-	fi
+-
+-	maxfreq=$(cat /sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq 2>/dev/null)
+-	if [ -n "$maxfreq" ] && [ "$freq" -gt "$maxfreq" ] 2>/dev/null; then
+-		printf '{"error":"min frequency %s is above the current maximum %s"}' "$freq" "$maxfreq"
+-		return
+-	fi
+-
+-	if ! echo "$freq" > /sys/devices/system/cpu/cpufreq/policy0/scaling_min_freq 2>/dev/null; then
+-		echo '{"error":"failed to set min frequency"}'
+-		return
+-	fi
+-
+-	local warning=""
+-	uci_persist_cpufreq minfreq0 "$freq" || \
+-		warning=',"warning":"min frequency applied but not saved; it will not survive a reboot"'
+-	printf '{"result":"ok","freq":%d%s}' "$freq" "$warning"
+-}
+-
+-restore_governor() {
+-	[ -n "$1" ] && echo "$1" > /sys/devices/system/cpu/cpufreq/policy0/scaling_governor 2>/dev/null
+-	return 0
+-}
+-
++ local governor
++ cpu_controls_available || { cpu_error "CPU controls unavailable or experimental state active; reboot before changing standard settings"; return; }
++ governor=$(cpu_parse "$1" governor)
++ cpu_word "$governor" && cpu_member "$governor" "$CPU_GOVS" || { cpu_error "Governor is not published by the current kernel policy"; return; }
++ if ! cpu_write_checked scaling_governor "$governor"; then
++  if cpu_write_checked scaling_governor "$CPU_GOV"; then cpu_error "Governor write failed; previous governor verified"
++  else cpu_error "Governor write failed; previous governor could not be verified"; fi
++  return
++ fi
++ printf '{"result":"ok","governor":"%s","warning":"Runtime only; existing startup configuration unchanged"}\n' "$governor"
++}
++set_bound() {
++ local which="$1" input="$2" value prev file
++ cpu_controls_available || { cpu_error "CPU controls unavailable or experimental state active; reboot before changing standard settings"; return; }
++ value=$(cpu_parse "$input" freq); cpu_uint "$value" && cpu_member "$value" "$CPU_FREQS" || { cpu_error "Frequency is not currently selectable in the kernel policy"; return; }
++ case "$which" in
++ min) [ "$value" -le "$CPU_MAX" ] || { cpu_error "Minimum exceeds current maximum"; return; }; prev="$CPU_MIN";file=scaling_min_freq;;
++ max) [ "$value" -ge "$CPU_MIN" ] || { cpu_error "Maximum is below current minimum"; return; }; prev="$CPU_MAX";file=scaling_max_freq;;
++ *) cpu_error "Invalid CPU bound";return;;
++ esac
++ if ! cpu_write_checked "$file" "$value"; then
++  if cpu_write_checked "$file" "$prev"; then cpu_error "Frequency write failed; previous value verified"
++  else cpu_error "Frequency write failed; previous value could not be verified"; fi
++  return
++ fi
++ printf '{"result":"ok","freq":%d,"warning":"Runtime only; existing startup configuration unchanged"}\n' "$value"
++}
++set_min_freq() { set_bound min "$1"; }
++set_max_freq() { set_bound max "$1"; }
++reset_cpufreq() {
++ # Reset only the kernel's currently available range, not an assumed stock
++ # governor. Do not delete existing UCI settings; reboot exits experimental PLL.
++ local f lo=0 hi=0 oldmin oldmax
++ cpu_controls_available || { cpu_error "CPU controls unavailable or experimental state active; reboot before changing standard settings"; return; }
++ oldmin="$CPU_MIN";oldmax="$CPU_MAX"
++ for f in $CPU_FREQS; do
++  [ "$lo" -eq 0 ] || [ "$f" -lt "$lo" ] && lo="$f"
++  [ "$f" -gt "$hi" ] && hi="$f"
++ done
++ cpu_uint "$lo" && cpu_uint "$hi" && [ "$lo" -le "$hi" ] || { cpu_error "Invalid kernel frequency range";return; }
++ if ! cpu_write_checked scaling_max_freq "$hi" || ! cpu_write_checked scaling_min_freq "$lo"; then
++  # Restore previous min first (always within expanded current max) and max.
++  if cpu_write_checked scaling_min_freq "$oldmin" && cpu_write_checked scaling_max_freq "$oldmax"; then cpu_error "Range reset failed; previous limits verified"
++  else cpu_error "Range reset failed; previous limits could not be verified";fi
++  return
++ fi
++ printf '{"result":"ok","governor":"%s","min_freq":%d,"max_freq":%d,"warning":"Kernel range restored for this boot; existing startup configuration unchanged"}\n' "$CPU_GOV" "$lo" "$hi"
++}
++
++# SPDX-License-Identifier: Apache-2.0
++# Conservative, explicitly armed, boot-lifetime experimental PLL controls.
++# Register layout adapted from rchen14b/luci-app-airoha-npu 6bfd387.
++# This fragment must run behind the dispatcher root-only common write lock.
++# No environment override for paths, board names, register addresses or limits.
++oc_state=/tmp/ponwrt-airoha-npu
++oc_policy=/sys/devices/system/cpu/cpufreq/policy0
++
++oc_reason() { OC_REASON="$1"; return 1; }
++oc_active() { [ -e "$oc_state/oc-active" ] || [ -L "$oc_state/oc-active" ]; }
++oc_uint() {
++ case "$1" in ''|*[!0-9]*|0[0-9]*) return 1;; esac
++ [ "${#1}" -le 9 ]
++}
++oc_time() {
++ local u
++ read -r u _ < /proc/uptime || return 1
++ u=${u%%.*}; oc_uint "$u" || return 1
++ printf '%s\n' "$u"
++}
++oc_board() {
++ local board compat
++ board=$(cat /tmp/sysinfo/board_name 2>/dev/null) || return 1
++ compat=$(tr '\0' '\n' </proc/device-tree/compatible 2>/dev/null) || return 1
++ case "$board" in
++ nokia,xg-040g-md-ubi)
++  [ "$compat" = 'nokia,xg-040g-md-ubi
++airoha,an7581
++airoha,en7581' ] || return 1
++  OC_SOC=en7581; OC_HIR=14; OC_MAGIC=18; OC_PCW=0x1fa202b4; OC_CHG=0x1fa202b8; OC_POS=0x1fa202b8; OC_SHIFT=4 ;;
++ nokia,xg-040g-mf)
++  [ "$compat" = 'nokia,xg-040g-mf
++airoha,an7583
++airoha,en7583' ] || return 1
++  OC_SOC=an7583; OC_HIR=16; OC_MAGIC=128; OC_PCW=0x1fa202ac; OC_CHG=0x1fa202b0; OC_POS=0x1fa202b8; OC_SHIFT=18 ;;
++ *) return 1;;
++ esac
++ OC_BOARD="$board"
++}
++oc_temperature() {
++ local t p v found=0 highest=0
++ for p in /sys/class/thermal/thermal_zone*/type; do
++  [ -r "$p" ] || continue
++  read -r t < "$p" || return 1
++  case "$t" in cpu|cpu-thermal|cpu_thermal|cpu-die|cpu_die|cpu-die-thermal|soc|soc-thermal|soc_thermal) ;; *) continue;; esac
++  read -r v < "${p%/type}/temp" || return 1
++  oc_uint "$v" || return 1; [ "$v" -ge 10000 ] && [ "$v" -le 65000 ] || return 1
++  [ "$v" -le "$highest" ] || highest=$v
++  found=1
++ done
++ [ "$found" -eq 1 ] || return 1
++ OC_TEMP=$((highest/1000))
++}
++# All register reads and writes are confined to fixed, selected address maps.
++oc_addr() {
++ case "$1" in
++ 0x1fa201e0|0x1efbe640|0x1efbe7c0|0x1fa20268|"$OC_PCW"|"$OC_CHG"|"$OC_POS") [ -n "$1" ] ;;
++ *) return 1 ;;
++ esac
++}
++oc_read() {
++ local v
++ [ "$1" = 0x1fb00064 ] || oc_addr "$1" || return 1
++ v=$(devmem "$1" 32 2>/dev/null) || return 1
++ printf '%s\n' "$v" | grep -Eq '^0x[0-9A-Fa-f]{1,8}$' || return 1
++ printf '%d\n' "$((v))"
++}
++oc_write() {
++ local got
++ oc_addr "$1" || return 1
++ [ "$2" -ge 0 ] && [ "$2" -le 4294967295 ] || return 1
++ devmem "$1" 32 "$(printf '0x%08X' "$2")" >/dev/null 2>&1 || return 1
++ got=$(oc_read "$1") || return 1
++ [ "$got" -eq "$2" ]
++}
++oc_actual() {
++ local a b c d
++ a=$(oc_read "$OC_PCW") || return 1
++ b=$(oc_read "$OC_POS") || return 1
++ c=$(oc_read "$OC_PCW") || return 1
++ d=$(oc_read "$OC_POS") || return 1
++ [ "$a" -eq "$c" ] && [ "$b" -eq "$d" ] || return 1
++ case $(((b >> OC_SHIFT)&7)) in
++ 0) printf '%s\n' "$((((a >> 24)&255)*50))";;
++ 1) printf '%s\n' "$((((a >> 24)&255)*25))";;
++ *) return 1;;
++ esac
++}
++oc_probe() {
++ OC_AVAILABLE=false; OC_REASON=""; OC_MIN=0; OC_MAX=0; OC_STEP=50; OC_STOCK=0; OC_TEMP=0; OC_ACTIVE=false
++ local max min avail f high=0 hir actual gov
++ if oc_active; then OC_ACTIVE=true; oc_reason "Overclock active or a previous attempt could not be verified; reboot first"; return 1; fi
++ oc_board || { oc_reason "Unsupported board or device-tree identity"; return 1; }
++ oc_temperature || { oc_reason "CPU temperature unavailable or outside the 10–65 C launch range"; return 1; }
++ read -r max < "$oc_policy/cpuinfo_max_freq" 2>/dev/null || { oc_reason "Stock CPU policy unavailable"; return 1; }
++ oc_uint "$max" || { oc_reason "Invalid stock frequency"; return 1; }
++ [ "$max" -ge 1000000 ] && [ "$max" -le 1600000 ] && [ $((max%50000)) -eq 0 ] || { oc_reason "Stock frequency not in reviewed range"; return 1; }
++ read -r f < "$oc_policy/scaling_max_freq" 2>/dev/null && [ "$f" = "$max" ] || { oc_reason "Restore the normal stock maximum first"; return 1; }
++ read -r min < "$oc_policy/scaling_min_freq" 2>/dev/null && oc_uint "$min" && [ "$min" -gt 0 ] && [ "$min" -le "$max" ] || { oc_reason "Invalid CPU minimum"; return 1; }
++ read -r avail < "$oc_policy/scaling_available_frequencies" 2>/dev/null || { oc_reason "Stock frequency table unavailable"; return 1; }
++ for f in $avail; do oc_uint "$f" && [ "$f" -gt 0 ] && [ "$f" -le "$max" ] || { oc_reason "Stock frequency table invalid"; return 1; }; [ "$f" -le "$high" ] || high=$f; done
++ [ "$high" = "$max" ] || { oc_reason "Stock maximum not present in frequency table"; return 1; }
++ if [ -r /sys/devices/system/cpu/cpufreq/boost ]; then
++  read -r f < /sys/devices/system/cpu/cpufreq/boost || f=x
++  [ "$f" = 0 ] || { oc_reason "Disable stock boost before experimental overclock"; return 1; }
++ fi
++ OC_STOCK=$((max/1000))
++ [ "$OC_STOCK" -lt 1600 ] || { oc_reason "Stock maximum already at conservative 1600 MHz ceiling"; return 1; }
++ read -r gov < "$oc_policy/scaling_governor" || { oc_reason "Governor unavailable"; return 1; }
++ case "$gov" in ondemand|schedutil|performance|powersave|conservative|userspace) ;; *) oc_reason "Unrecognized CPU governor"; return 1;; esac
++ read -r avail < "$oc_policy/scaling_available_governors" || { oc_reason "Governor list unavailable"; return 1; }
++ case " $avail " in *" performance "*) ;; *) oc_reason "Performance governor unavailable"; return 1;; esac
++ command -v devmem >/dev/null 2>&1 || { oc_reason "devmem unavailable"; return 1; }
++ hir=$(oc_read 0x1fb00064) && [ $(((hir>>16)&65535)) -eq "$OC_HIR" ] || { oc_reason "Chip ID does not match the device tree"; return 1; }
++ actual=$(oc_actual) && [ "$actual" -gt 0 ] && [ "$actual" -le "$OC_STOCK" ] || { oc_reason "PLL readback invalid or already beyond stock"; return 1; }
++ OC_MIN=$((OC_STOCK+50)); OC_MAX=$OC_MIN; OC_AVAILABLE=true
++ return 0
++}
++oc_error() { printf '{"error":"%s"}\n' "$(json_escape "$1")"; }
++oc_cooldown() {
++ local now="$1" path="$2" wait="$3" prev
++ [ -e "$path" ] || return 0
++ [ -f "$path" ] && [ ! -L "$path" ] && read -r prev < "$path" && oc_uint "$prev" || return 1
++ [ "$now" -ge "$prev" ] && [ $((now-prev)) -ge "$wait" ]
++}
++arm_overclock() {
++ local target now token
++ target=$(printf '%s' "$1" | jsonfilter -e '@.freq_mhz' 2>/dev/null)
++ oc_uint "$target" || { oc_error "Invalid frequency"; return; }
++ oc_probe || { oc_error "$OC_REASON"; return; }
++ [ "$target" = "$OC_MIN" ] || { oc_error "Only one conservative 50 MHz step above stock is allowed"; return; }
++ now=$(oc_time) || { oc_error "Uptime unavailable"; return; }
++ oc_cooldown "$now" "$oc_state/oc-last-attempt" 60 && oc_cooldown "$now" "$oc_state/oc-last-arm" 5 || { oc_error "Cooldown active"; return; }
++ token=$(hexdump -v -n 32 -e '32/1 "%02x"' /dev/urandom 2>/dev/null)
++ printf '%s\n' "$token" | grep -Eq '^[0-9a-f]{64}$' || { oc_error "Could not generate one-use token"; return; }
++ (umask 077; printf '%s\n' "$now" > "$oc_state/oc-last-arm" && printf '%s %s %s %s\n' "$token" "$target" "$((now+30))" "$OC_BOARD" > "$oc_state/oc-token.new" && mv -f "$oc_state/oc-token.new" "$oc_state/oc-token") || { oc_error "Could not arm"; return; }
++ printf '{"result":"ok","token":"%s","expires_in":30,"target_mhz":%s}\n' "$token" "$target"
++}
++oc_mux() {
++ local src="$1" a b c
++ [ "$src" = 1 ] || [ "$src" = 3 ] || return 1
++ a=$(oc_read 0x1fa201e0) && b=$(oc_read 0x1efbe640) && c=$(oc_read 0x1efbe7c0) || return 1
++ case $(((c>>9)&3)) in 1|3) ;; *) return 1;; esac
++ oc_write 0x1fa201e0 "$((a|(1<<(src-1))))" &&
++ oc_write 0x1efbe640 "$(((b&0xffffffe0)|0x12))" &&
++ oc_write 0x1efbe7c0 "$(((c&0xfffff9ff)|(src<<9)))"
++}
++oc_protect() {
++ local v
++ v=$(oc_read 0x1fa20268) || return 1
++ case "$1" in unlock) v=$(((v&0xffffff00)|OC_MAGIC));; lock) v=$((v&0xffffff00));; *) return 1;; esac
++ oc_write 0x1fa20268 "$v"
++}
++oc_snapshot() {
++ S_GATE=$(oc_read 0x1fa201e0) && S_DIV=$(oc_read 0x1efbe640) && S_BUS=$(oc_read 0x1efbe7c0) &&
++ S_PROTECT=$(oc_read 0x1fa20268) && S_PCW=$(oc_read "$OC_PCW") && S_CHG=$(oc_read "$OC_CHG") && S_POS=$(oc_read "$OC_POS") || return 1
++ [ $(((S_BUS>>9)&3)) -eq 1 ] && [ $((S_GATE&1)) -eq 1 ] && [ $((S_PROTECT&255)) -eq 0 ] && [ "$(oc_actual)" = "$OC_STOCK" ] &&
++ [ "$(oc_read 0x1fa201e0)" = "$S_GATE" ] && [ "$(oc_read 0x1efbe640)" = "$S_DIV" ] &&
++ [ "$(oc_read 0x1efbe7c0)" = "$S_BUS" ] && [ "$(oc_read 0x1fa20268)" = "$S_PROTECT" ] &&
++ [ "$(oc_read "$OC_PCW")" = "$S_PCW" ] && [ "$(oc_read "$OC_CHG")" = "$S_CHG" ] &&
++ [ "$(oc_read "$OC_POS")" = "$S_POS" ] && [ "$(cat "$oc_policy/scaling_governor")" = performance ]
++}
++oc_program() {
++ local v
++ oc_write "$OC_PCW" "$(((S_PCW&0x00ffffff)|(($1/50)<<24)))" || return 1
++ if [ "$OC_POS" != "$OC_CHG" ]; then oc_write "$OC_POS" "$((S_POS&0xffe3ffff))" || return 1; fi
++ v=$(oc_read "$OC_CHG") || return 1
++ if [ "$OC_POS" = "$OC_CHG" ]; then v=$((v&0xffffff8f)); fi
++ oc_write "$OC_CHG" "$((v^1))"
++}
++oc_restore_gov() {
++ printf '%s\n' "$1" > "$oc_policy/scaling_governor" 2>/dev/null &&
++ [ "$(cat "$oc_policy/scaling_governor" 2>/dev/null)" = "$1" ]
++}
++# Restore only while responsive; never select the ARM PLL until stock
++# PCW/POSDIV has been latched and read back. Exact CHG bit restored after
++# latch if required. A stalled CPU cannot be recovered from userspace.
++oc_rollback() {
++ local c
++ oc_mux 3 && oc_protect unlock && oc_write "$OC_PCW" "$S_PCW" || return 1
++ if [ "$OC_POS" != "$OC_CHG" ]; then oc_write "$OC_POS" "$S_POS" || return 1; fi
++ c=$(oc_read "$OC_CHG") || return 1
++ # The change bit must toggle relative to its current value.
++ oc_write "$OC_CHG" "$(((S_CHG&0xfffffffe)|((c&1)^1)))" || return 1
++ sleep 0.02 2>/dev/null || sleep 1
++ [ "$(oc_actual)" = "$OC_STOCK" ] || return 1
++ # Bring the snapshot's edge bit back as well; values already restored.
++ c=$(oc_read "$OC_CHG") || return 1
++ [ "$c" = "$S_CHG" ] || oc_write "$OC_CHG" "$S_CHG" || return 1
++ [ "$(oc_actual)" = "$OC_STOCK" ] &&
++ oc_write 0x1efbe640 "$S_DIV" && oc_write 0x1efbe7c0 "$S_BUS" &&
++ oc_write 0x1fa201e0 "$S_GATE" && oc_write 0x1fa20268 "$S_PROTECT" &&
++ [ "$(oc_actual)" = "$OC_STOCK" ]
++}
++oc_fail_attempt() {
++ local gov="$1" stage="$2"
++ if oc_rollback && oc_restore_gov "$gov"; then
++  rm -f "$oc_state/oc-active"
++  printf '{"error":"%s; stock PLL and governor readback verified","rollback":"verified"}\n' "$(json_escape "$stage")"
++ else
++  printf '{"error":"%s; rollback could not be verified, reboot before any CPU control","rollback":"unverified"}\n' "$(json_escape "$stage")"
++ fi
++}
+ set_overclock() {
+-	local target_mhz soc posdiv pcw_int actual prev_gov
+-
+-	target_mhz=$(echo "$1" | jsonfilter -e "@.freq_mhz" 2>/dev/null | head -1)
+-
+-	case "$target_mhz" in
+-		''|*[!0-9]*)
+-			echo '{"error":"missing or invalid freq_mhz parameter"}'
+-			return
+-			;;
+-	esac
+-
+-	# There is no voltage control on this hardware - the AVS path in BL31 is
+-	# compiled out - so everything above stock runs at stock voltage.
+-	if [ "$target_mhz" -lt "$AIROHA_OC_MIN_MHZ" ] || [ "$target_mhz" -gt "$AIROHA_OC_MAX_MHZ" ]; then
+-		printf '{"error":"frequency must be %d-%d MHz"}' "$AIROHA_OC_MIN_MHZ" "$AIROHA_OC_MAX_MHZ"
+-		return
+-	fi
+-
+-	if ! command -v devmem > /dev/null 2>&1; then
+-		echo '{"error":"devmem not available"}'
+-		return
+-	fi
+-
+-	soc=$(airoha_soc)
+-	if ! soc_pll_regs "$soc"; then
+-		printf '{"error":"unsupported SoC: %s"}' "$soc"
+-		return
+-	fi
+-
+-	if ! pll_snapshot; then
+-		echo '{"error":"cannot read the PLL registers; refusing to write anything"}'
+-		return
+-	fi
+-
+-	# Same split as cpu_freq_config_posdiv[] in ATF.
+-	if [ "$target_mhz" -lt 1000 ]; then
+-		posdiv=1
+-		pcw_int=$((target_mhz / 25))
+-	else
+-		posdiv=0
+-		pcw_int=$((target_mhz / 50))
+-	fi
+-
+-	# Lock the governor to performance. Any set_performance_state - a governor
+-	# change, or thermal throttling at the 95C trip - makes BL31 reprogram the
+-	# PLL back to one of its own table entries and silently undo this.
+-	prev_gov=$(cat /sys/devices/system/cpu/cpufreq/policy0/scaling_governor 2>/dev/null)
+-	if ! echo performance > /sys/devices/system/cpu/cpufreq/policy0/scaling_governor 2>/dev/null; then
+-		echo '{"error":"failed to lock the governor to performance"}'
+-		return
+-	fi
+-
+-	# From here on the order follows en7523_armpll_set().
+-	if ! clk_src_switch $CLK_SRC_PLL2; then
+-		pll_restore
+-		restore_governor "$prev_gov"
+-		echo '{"error":"failed to switch cpu clock to pll2 (registers and governor restored)"}'
+-		return
+-	fi
+-
+-	if ! pll_write_protect off; then
+-		pll_restore
+-		restore_governor "$prev_gov"
+-		echo '{"error":"failed to unlock the PLL registers (registers and governor restored)"}'
+-		return
+-	fi
+-
+-	if ! configure_armpll "$soc" "$pcw_int" "$posdiv"; then
+-		pll_restore
+-		restore_governor "$prev_gov"
+-		echo '{"error":"failed to program the PLL (registers and governor restored)"}'
+-		return
+-	fi
+-
+-	# ATF waits 0.5 us before switching back.
+-	sleep 0.02 2>/dev/null || sleep 1
+-
+-	if ! clk_src_switch $CLK_SRC_ARMPLL; then
+-		pll_restore
+-		restore_governor "$prev_gov"
+-		echo '{"error":"failed to switch cpu clock back to armpll (registers and governor restored)"}'
+-		return
+-	fi
+-
+-	# Gating PLL2 off is cosmetic once the mux has left it; a failure here does
+-	# not affect the running frequency, so it is not worth undoing a good write.
+-	clk_src_gate_off $CLK_SRC_PLL2 || true
+-
+-	# Re-locking the protect register must not undo a frequency that already
+-	# took effect: report it, leave the clock alone.
+-	local warn=""
+-	if ! pll_write_protect on; then
+-		warn=',"warning":"frequency applied but the PLL write protection is still off"'
+-	fi
+-
+-	# Verify against the registers rather than trusting the writes.
+-	actual=$(read_armpll_mhz "$soc")
+-	if [ "${actual:-0}" -eq 0 ]; then
+-		pll_restore
+-		restore_governor "$prev_gov"
+-		echo '{"error":"could not read back the new frequency; registers and governor restored"}'
+-		return
+-	fi
+-
+-	printf '{"result":"ok","soc":"%s","target_mhz":%d,"actual_mhz":%d,"pcw":%d,"posdiv":%d%s}' \
+-		"$soc" "$target_mhz" "$actual" "$pcw_int" "$posdiv" "$warn"
+-}
+-
+-# Restore stock cpufreq governor and hardware min/max bounds, exiting any
+-# direct-PLL overclock and clearing saved /etc/config/cpufreq overrides.
+-reset_cpufreq() {
+-	local path=/sys/devices/system/cpu/cpufreq/policy0
+-	local avail_govs avail_freqs def_gov="" minf=0 maxf=0 f hw_cur=""
+-
+-	if [ ! -d "$path" ]; then
+-		echo '{"error":"cpufreq interface not available"}'
+-		return
+-	fi
+-
+-	avail_govs=$(cat "$path/scaling_available_governors" 2>/dev/null)
+-	for g in ondemand schedutil conservative performance; do
+-		case " $avail_govs " in
+-			*" $g "*) def_gov="$g"; break ;;
+-		esac
+-	done
+-	[ -n "$def_gov" ] || def_gov=$(echo "$avail_govs" | awk '{print $1}')
+-
+-	avail_freqs=$(cpufreq_selectable)
+-	[ -r "$path/cpuinfo_min_freq" ] && read -r minf < "$path/cpuinfo_min_freq" 2>/dev/null
+-	[ -r "$path/cpuinfo_max_freq" ] && read -r maxf < "$path/cpuinfo_max_freq" 2>/dev/null
+-	to_uint "$minf"; minf=$_U
+-	to_uint "$maxf"; maxf=$_U
+-	# Ensure maxf is selectable (e.g. when boost is off on AN7583)
+-	if [ -n "$avail_freqs" ]; then
+-		local lo=0 hi=0
+-		for f in $avail_freqs; do
+-			to_uint "$f"; f=$_U
+-			[ "$f" -gt 0 ] || continue
+-			[ "$lo" -eq 0 ] || [ "$f" -lt "$lo" ] && lo="$f"
+-			[ "$f" -gt "$hi" ] && hi="$f"
+-		done
+-		[ "$lo" -gt 0 ] && [ "$minf" -lt "$lo" ] && minf="$lo"
+-		[ "$hi" -gt 0 ] && { [ "$maxf" -eq 0 ] || [ "$maxf" -gt "$hi" ]; } && maxf="$hi"
+-	fi
+-
+-	# Wide bounds first (max before min) to avoid transient min > max rejection
+-	[ "$maxf" -gt 0 ] && echo "$maxf" > "$path/scaling_max_freq" 2>/dev/null
+-	[ "$minf" -gt 0 ] && echo "$minf" > "$path/scaling_min_freq" 2>/dev/null
+-
+-	# Switching governor makes BL31 reprogram ARMPLL back to the stock OPP table.
+-	# If direct-PLL OC left cpuinfo_cur_freq unreadable and we were already on
+-	# def_gov, briefly nudge via powersave so BL31 executes set_performance_state.
+-	[ -n "$def_gov" ] && echo "$def_gov" > "$path/scaling_governor" 2>/dev/null
+-	[ -r "$path/cpuinfo_cur_freq" ] && read -r hw_cur < "$path/cpuinfo_cur_freq" 2>/dev/null || hw_cur=""
+-	to_uint "$hw_cur"
+-	if [ "$_U" -eq 0 ] && [ -n "$def_gov" ]; then
+-		case " $avail_govs " in
+-			*" powersave "*)
+-				echo powersave > "$path/scaling_governor" 2>/dev/null
+-				echo "$def_gov" > "$path/scaling_governor" 2>/dev/null
+-				;;
+-		esac
+-	fi
+-
+-	if command -v uci > /dev/null 2>&1 && [ -f /etc/config/cpufreq ]; then
+-		uci -q delete cpufreq.cpufreq 2>/dev/null || true
+-		uci -q commit cpufreq 2>/dev/null || true
+-	fi
+-
+-	printf '{"result":"ok","governor":"%s","min_freq":%d,"max_freq":%d}' \
+-		"$(json_escape "${def_gov:-unknown}")" "$minf" "$maxf"
++ local target token wanted armed expiry board now old gov
++ target=$(printf '%s' "$1" | jsonfilter -e '@.freq_mhz' 2>/dev/null)
++ token=$(printf '%s' "$1" | jsonfilter -e '@.token' 2>/dev/null)
++ oc_uint "$target" && printf '%s\n' "$token" | grep -Eq '^[0-9a-f]{64}$' || { oc_error "Invalid frequency or token"; return; }
++ [ -f "$oc_state/oc-token" ] && [ ! -L "$oc_state/oc-token" ] &&
++ read -r wanted armed expiry board < "$oc_state/oc-token" &&
++ [ "$wanted" = "$token" ] && [ "$armed" = "$target" ] && oc_uint "$expiry" || { oc_error "No matching one-use authorization"; return; }
++ rm -f "$oc_state/oc-token" || { oc_error "Could not consume token"; return; }
++ now=$(oc_time) && [ "$now" -le "$expiry" ] && [ $((expiry-now)) -le 30 ] || { oc_error "Authorization expired"; return; }
++ oc_probe && [ "$board" = "$OC_BOARD" ] && [ "$target" = "$OC_MIN" ] || { oc_error "${OC_REASON:-Authorization no longer matches hardware}"; return; }
++ oc_cooldown "$now" "$oc_state/oc-last-attempt" 60 || { oc_error "Cooldown active"; return; }
++ (umask 077; printf '%s\n' "$now" > "$oc_state/oc-last-attempt" && printf '%s\n' pending > "$oc_state/oc-active") || { oc_error "Cannot mark attempt"; return; }
++ read -r old < "$oc_policy/scaling_governor" || old=""
++ if [ -z "$old" ] || ! oc_restore_gov performance; then
++  if [ -n "$old" ] && oc_restore_gov "$old"; then rm -f "$oc_state/oc-active"; fi
++  oc_error "Could not establish performance governor; reboot if state uncertain"; return
++ fi
++ sleep 0.1 2>/dev/null || sleep 1
++ # BL31 may reprogram the PLL during the governor transition: capture AFTER.
++ if ! oc_temperature || ! oc_snapshot; then
++  if oc_restore_gov "$old"; then rm -f "$oc_state/oc-active"; fi
++  oc_error "Stock PLL or temperature after governor transition not verified; no direct PLL write"; return
++ fi
++ if ! oc_mux 3 || ! oc_protect unlock || ! oc_program "$target"; then
++  oc_fail_attempt "$old" "PLL programming failed"; return
++ fi
++ sleep 0.02 2>/dev/null || sleep 1
++ if [ "$(oc_actual)" != "$target" ] || ! oc_mux 1 || ! oc_write 0x1fa201e0 "$S_GATE" || ! oc_protect lock || [ "$(oc_actual)" != "$target" ] || ! oc_temperature; then
++  oc_fail_attempt "$old" "Exact PLL/mux/protection/temperature readback failed"; return
++ fi
++ # Marker remains until reboot. No UCI persistence, voltage changes or
++ # automatic replay; the firmware may independently reset PLL on thermal trip.
++ printf '{"result":"ok","target_mhz":%d,"actual_mhz":%d,"soc":"%s","reboot_required":true}\n' "$target" "$target" "$OC_SOC"
+ }
+ 
+ # devmem prints "0x....." on success and nothing on failure. Feeding an
+@@ -1709,7 +1606,7 @@
+ # dead /dev/mem degrades to 0 instead of taking the page down.
+ devmem_dec() {
+ 	local v
+-	v=$(devmem "$1" 2>/dev/null) || { echo 0; return; }
++	v=$(mmio_hex_read "$1") || { echo 0; return; }
+ 	v=${v#0x}
+ 	v=${v#0X}
+ 	case "$v" in
+@@ -1721,7 +1618,7 @@
+ # Read a 32-bit MMIO register into _DV with 1 fork (devmem itself; no outer subshell).
+ devmem_v() {
+ 	local v
+-	v=$(devmem "$1" 2>/dev/null) || { _DV=0; return; }
++	v=$(mmio_hex_read "$1") || { _DV=0; MMIO_READ_FAILED=1; return; }
+ 	v=${v#0x}
+ 	v=${v#0X}
+ 	case "$v" in
+@@ -1764,8 +1661,10 @@
+ }
+ 
+ get_frame_engine() {
++	MMIO_READ_FAILED=0
+ 	load_static_cache
+-	local soc="$C_SOC"
++	local soc
++	soc=$(airoha_soc)
+ 	case "$soc" in
+ 		en7581|an7583) ;;
+ 		*)
+@@ -1808,6 +1707,7 @@
+ 	for lp in "${ROOT}"/sys/class/net/br-lan/brif/*; do
+ 		[ -e "$lp" ] || continue
+ 		lp=${lp##*/}
++		valid_ifname "$lp" || continue
+ 		[ "$lp" = "$WAN_IFACE" ] && continue
+ 		[ -n "$WAN_PHYS_IFACE" ] && [ "$lp" = "$WAN_PHYS_IFACE" ] && continue
+ 		read_netdev_bytes "$lp"
+@@ -1928,6 +1828,9 @@
+ 		qdma0_json="{\"total\":${q0_total},\"free\":${q0_free},\"min_free\":${q0_min_free},\"wred\":${q0_wred}}"
+ 	fi
+ 
++	if [ "$MMIO_READ_FAILED" -eq 1 ]; then
++		echo '{"error":"One or more fixed Frame Engine register reads failed; counters unavailable"}';return
++	fi
+ 	printf '{"soc":"%s","ts_ms":%d,"has_wifi":%s,"wed_active":%s,"pse_ports":[%s],"pse_used":%d,"pse_free":%d,' "$soc" "$ts_ms" "${C_HAS_WIFI:-false}" "$C_WED_ACTIVE" "$pse_ports" "$pse_used" "$pse_free"
+ 	printf '"gdm_meta":%s,"gdm1":%s,"gdm2":%s,"gdm3":%s,"gdm4":%s,' "$C_GDM_META_JSON" "$gdm1_j" "$gdm2_j" "$gdm3_j" "$gdm4_j"
+ 	printf '"cdm1":{"tx":%d,"rx_cpu":%d,"rx_hwf":%d,"rx_cpu_drop":%d,"rx_hwf_drop":%d},' "$cdm1_tx" "$cdm1_rxcpu" "$cdm1_rxhwf" "$cdm1_rxcpud" "$cdm1_rxhwfd"
+@@ -1936,45 +1839,81 @@
+ 		"$qdma0_json" "$CPU_STAT_JSON" "$WAN_JSON" "$br_lan_json" "$wifi_sw_json" "$lan_ports_json" "$WIFI_BANDS_JSON" "$WIFI_STATIONS_JSON"
+ }
+ 
++get_token_info() {
++	local token_file="${ROOT}/sys/kernel/debug/ieee80211/phy0/mt76/token_info"
++
++	local sta_json="" # Station counters are provided by getFrameEngine.
++
++	if [ ! -r "$token_file" ]; then
++		printf '{"token_available":false,"token_count":0,"token_size":0,"npu_active":false,"tx_queues":[],"station_counts":[%s]}' "$sta_json"
++		return
++	fi
++
++	awk -v stations="$sta_json" '
++	BEGIN {
++		tc=0; ts=0; npu=0
++		tq_n=0
++	}
++	/^  token_count:/ { tc=$2+0; ts=$4+0 }
++	/status:[[:space:]]*active([[:space:]]|$)/ { npu=1 }
++	/band [0-9]/ {
++		gsub(/\|/, " ")
++		for(i=1;i<=NF;i++) {
++			if($i=="band") tq_band[tq_n]=$(i+1)+0
++			if($i=="npu" || $i=="dma") tq_type[tq_n]=$i
++		}
++		cnt=0
++		for(i=1;i<=NF;i++) {
++			if($i ~ /^[0-9]+$/ && $(i-1)!="band") {
++				tq_v[tq_n,cnt++]=$i+0
++			}
++		}
++		tq_n++
++	}
++	END {
++		printf "{\"token_available\":true,\"token_count\":%d,\"token_size\":%d,\"npu_active\":%s,\"tx_queues\":[", \
++			tc, ts, (npu?"true":"false")
++
++		for(i=0;i<tq_n;i++) {
++			if(i>0) printf ","
++			printf "{\"band\":%d,\"type\":\"%s\",\"ndesc\":%d,\"queued\":%d,\"head\":%d,\"tail\":%d}", \
++				tq_band[i], tq_type[i], tq_v[i,0], tq_v[i,1], tq_v[i,2], tq_v[i,3]
++		}
++
++		printf "],\"station_counts\":[%s]}", stations
++	}
++	' "$token_file" 2>/dev/null || printf '{"token_available":false,"token_count":0,"token_size":0,"npu_active":false,"tx_queues":[],"station_counts":[%s]}' "$sta_json"
++}
++
+ case "$1" in
+-	list)
+-		echo '{"getStatus":{"skip_ppe_counts":"bool"},"getPpeEntries":{},"getFrameEngine":{},"setGovernor":{"governor":"str"},"setMinFreq":{"freq":"int"},"setMaxFreq":{"freq":"int"},"setOverclock":{"freq_mhz":"int"},"resetCpuFreq":{}}'
+-		;;
+-	call)
+-		case "$2" in
+-			getStatus)
+-				input=""
+-				[ ! -t 0 ] && IFS= read -r input 2>/dev/null || true
+-				get_status "$input"
+-				;;
+-			getPpeEntries)
+-				get_ppe_entries
+-				;;
+-			setGovernor)
+-				read input
+-				set_governor "$input"
+-				;;
+-			setMaxFreq)
+-				read input
+-				set_max_freq "$input"
+-				;;
+-			setMinFreq)
+-				read input
+-				set_min_freq "$input"
+-				;;
+-			setOverclock)
+-				read input
+-				set_overclock "$input"
+-				;;
+-			resetCpuFreq)
+-				reset_cpufreq
+-				;;
+-			getFrameEngine)
+-				get_frame_engine
+-				;;
+-			*)
+-				echo '{"error":"Invalid method"}'
+-				;;
+-		esac
+-		;;
++ list)
++  echo '{"getStatus":{"skip_ppe_counts":"bool"},"getPpeEntries":{},"getFrameEngine":{},"getTokenInfo":{},"setGovernor":{"governor":"str"},"setMinFreq":{"freq":"int"},"setMaxFreq":{"freq":"int"},"resetCpuFreq":{},"armOverclock":{"freq_mhz":"int"},"setOverclock":{"freq_mhz":"int","token":"str"}}'
++  ;;
++ call)
++  case "$2" in
++   getStatus) input="";[ ! -t 0 ] && IFS= read -r input 2>/dev/null || true; get_status "$input";;
++   getPpeEntries) get_ppe_entries;;
++   getFrameEngine) get_frame_engine;;
++   getTokenInfo) get_token_info;;
++   setGovernor|setMinFreq|setMaxFreq|resetCpuFreq|armOverclock|setOverclock)
++    npu_runtime_dir || { cpu_error "Unsafe CPU control state directory";exit 1; }
++    lock="$NPU_STATE_DIR/control.lock"
++    if [ -e "$lock" ] || [ -L "$lock" ]; then cache_safe "$lock" || { cpu_error "Unsafe CPU control lock";exit 1; };fi
++    exec 9>"$lock" || { cpu_error "Cannot open CPU control lock";exit 1; }
++    flock -n -x 9 || { cpu_error "Another CPU control is in progress";exit 1; }
++    input="";IFS= read -r input || true
++    [ "${#input}" -le 8192 ] || { cpu_error "Invalid input";exit 1; }
++    case "$2" in
++      setGovernor) set_governor "$input";;
++      setMinFreq) set_min_freq "$input";;
++      setMaxFreq) set_max_freq "$input";;
++      resetCpuFreq) reset_cpufreq;;
++      armOverclock) arm_overclock "$input";;
++      setOverclock) set_overclock "$input";;
++    esac
++    ;;
++   *) echo '{"error":"Invalid method"}';exit 1;;
++  esac
++  ;;
++ *) exit 1;;
+ esac
+--- a/root/usr/share/rpcd/acl.d/luci-app-airoha-npu.json
++++ b/root/usr/share/rpcd/acl.d/luci-app-airoha-npu.json
+@@ -1,15 +1 @@
+-{
+-	"luci-app-airoha-npu": {
+-		"description": "Grant access to Airoha SoC status (NPU + CPU + Overclock)",
+-		"read": {
+-			"ubus": {
+-				"luci.airoha_npu": [ "getStatus", "getPpeEntries", "getFrameEngine" ]
+-			}
+-		},
+-		"write": {
+-			"ubus": {
+-				"luci.airoha_npu": [ "setGovernor", "setMinFreq", "setMaxFreq", "setOverclock", "resetCpuFreq" ]
+-			}
+-		}
+-	}
+-}
++{"luci-app-airoha-npu":{"description":"Airoha status and explicitly authorized CPU controls","read":{"ubus":{"luci.airoha_npu":["getStatus","getPpeEntries","getFrameEngine","getTokenInfo"]}},"write":{"ubus":{"luci.airoha_npu":["setGovernor","setMinFreq","setMaxFreq","resetCpuFreq","armOverclock","setOverclock"]}}}}

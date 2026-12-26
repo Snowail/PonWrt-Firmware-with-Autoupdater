@@ -35,14 +35,15 @@ sh -n "$rpc"
 test -s "$payload/usr/lib/lua/luci/i18n/airoha-npu.zh-cn.lmo"
 printf '%s  %s\n' "$(jq -er .translation_sha256 "$cfg")" "$payload/usr/lib/lua/luci/i18n/airoha-npu.zh-cn.lmo" | sha256sum -c -
 python3 "$repo/tests/test-airoha-npu.py" "$payload"
+python3 "$repo/tests/test-npu-advanced.py"
 node "$repo/tests/test-airoha-npu-view.js" "$js"
-jq -e '.["luci-app-airoha-npu"].read.ubus["luci.airoha_npu"]==["getStatus","getPpeEntries","getTokenInfo"] and (.["luci-app-airoha-npu"]|has("write")|not)' "$payload/usr/share/rpcd/acl.d/luci-app-airoha-npu.json"
+jq -e '."luci-app-airoha-npu".read.ubus."luci.airoha_npu"==["getStatus","getPpeEntries","getFrameEngine","getTokenInfo"] and (."luci-app-airoha-npu".write.ubus."luci.airoha_npu"==["setGovernor","setMinFreq","setMaxFreq","resetCpuFreq","armOverclock","setOverclock"])' "$payload/usr/share/rpcd/acl.d/luci-app-airoha-npu.json"
 # Copies are identical to the installed package; staging UI resources also
 # makes LuCI cache version hash cover the exact NPU frontend and RPC files.
 cp -a "$payload/." "$files/"
 name=$(jq -er .name "$cfg");version=$(jq -er .version "$cfg")
 "$apk" mkpkg -I "name:$name" -I "version:$version" -I arch:noarch -I "depends:luci-base" \
-    -I "description:Read-only Airoha NPU, PPE and SoC status (PonWrt derivative)" \
+    -I "description:Guarded Airoha NPU, PPE and SoC status (PonWrt derivative)" \
     -I "license:Apache-2.0" -I "origin:$name" -I "url:$(jq -er .upstream "$cfg")" \
     -F "$payload" -o "$feed/$name-$version.apk"
 "$apk" adbdump --format json "$feed/$name-$version.apk" | jq -e --arg n "$name" --arg v "$version" '.info.name==$n and .info.version==$v and .info.arch=="noarch" and .info.depends==["luci-base"]'

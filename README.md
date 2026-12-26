@@ -37,7 +37,7 @@
 | DDNS、FRP、网络唤醒与公网服务 | `lucky`、`luci-app-lucky` |
 | UPnP | `luci-app-upnp`、`miniupnpd-nftables` |
 | 远程组网 | `zerotier`、`luci-app-zerotier`、`tailscale`、`luci-app-tailscale-community`、`wireguard-tools`、`kmod-wireguard`、`luci-proto-wireguard` |
-| NPU 与 SoC 监控 | `luci-app-airoha-npu`（Airoha NPU、PPE、CPU 状态，只读监控） |
+| NPU 与 SoC 监控 | `luci-app-airoha-npu`（测试候选 1.4.0-r2：拓扑、终端流量、PPE、PSE、CPU 状态与受限运行时控制） |
 | 文件与存储 | `openssh-sftp-server`、`fdisk`、`e2fsprogs`、`resize2fs` |
 | IPTV（源码候选，尚未组装） | `luci-app-ponwrt-iptv`（网络 → IPTV，简体中文统一页面）、`igmpproxy`、`udpxy`、`luci-app-udpxy`（高级设置）；默认不开启 |
 | 诊断 | `iperf3`、`bind-dig`、`ethtool-full`、`htop`、`openssl-util` |
@@ -45,6 +45,8 @@
 全新安装默认关闭 AdGuard Home、Lucky、UPnP、Tailscale 和 OpenClash。由用户在 LuCI 中选择是否启用。保留配置升级时沿用已保存的服务设置。完整固件的实际依赖与版本见该次 Release 附带的 `.manifest`。
 
 ### 额外特性
+
+- **新版 Airoha NPU 面板（仅源码候选）**：基于 [Enceka 1.4.0-r1](https://github.com/Enceka/luci-app-airoha-npu/tree/6bfd3877bae156ce6376cedf307259eccd1693b2) 的 PonWrt 1.4.0-r2，保留动态拓扑、终端流量、PPE 单流、PSE 队列、CPU/NPU 与旧版 Wi-Fi Token 诊断。标准 governor、min/max 仅接受当前内核公布的频点及有效范围，显式操作只写 sysfs，保留既有 cpufreq UCI 与启动配置，不新增启动时写入。高级 PLL 实验默认折叠锁定，仅支持已验证设备树及芯片 ID 的 Nokia MD UBI / MF stock，须可靠 CPU 温度 10–65°C、stock 上限额外 50 MHz 且不超过 1600 MHz（无余量禁用）、短效一次性授权和二次确认，固定寄存器映射、读回及错误恢复；一次成功或不确定失败后须重启，不修改电压、不持久化。**读回不等于实际频率稳定；设备过热、冻结或掉线时软件回滚无法保证，可能需要物理断电。** 执行器只在实验条件满足时允许操作；其它已识别板型仍可使用只读监控和内核标准频率设置。当前仅源代码、隔离 Lua/JS/Shell 模拟及翻译数据验证，未实际超频、未重编译或组装固件；不加入 QoSify。
 
 - **统一 IPTV 页面（仅源码候选）**：网络 → IPTV。基于 pbs05 的 [luci-app-iptv 0.1.0-r1](https://github.com/pbs05/openwrt-pon-userspace/tree/cce9d756742487b378749c606b30e13ee9b0f093/luci-app-iptv) 的 VLAN 网桥设计，三种互斥模式：机顶盒专用 LAN 口（分离 VLAN，可设置业务/组播/IGMP VLAN）、局域网原生 UDP/RTP（指定运营商源 CIDR 的 igmpproxy）、手机/电视 App（udpxy 转 HTTP、仅绑定现有 LAN IPv4，生成可复制的播放地址）。后两种须先建立实际已上线且具有 IPv4 的独立 IPTV 上联接口和防火墙区，并保留独立 LAN 区；不猜测运营商参数或认证。不预设 WAN 放行，系统默认关闭。每次变更须预览并明确确认；应用后 90 秒未确认自动回滚，保留原配置；机顶盒模式仅允许简单 br-lan 中的物理 LAN 口，必须保留至少一个其它管理 LAN 口，操作前请从其它端口或 Wi-Fi 登录。若用户另行修改受管配置或服务，管理器拒绝覆盖；私有备份保留于 `/etc/ponwrt-iptv-manager`，管理员需先解决冲突。旧 udpxy 高级页仍可用于手动管理，但与统一页互斥使用；不共装未经改造的上游 IPTV 启动脚本。当前仅源码、Lua/Node隔离测试已通过，尚未组装、验证实际路由器 nftables 或运营商线路；下一次可使用已编译匹配内核，新增用户态包即可。
 

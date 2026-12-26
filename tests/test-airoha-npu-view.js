@@ -1,36 +1,59 @@
 'use strict';
-const assert=require('node:assert/strict'), fs=require('node:fs');
-const code=fs.readFileSync(process.argv[2], 'utf8');
-if (!String.prototype.format) String.prototype.format=function(...args){let i=0;return this.replace(/%[sd]/g,()=>String(args[i++]));};
-function elements(node) {
-	if (Array.isArray(node)) return node.flatMap(elements);
-	return node && typeof node==='object' ? [node].concat(elements(node.children)) : [];
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+const src=fs.readFileSync(process.argv[2] || path.join(__dirname,'htdocs/luci-static/resources/view/airoha_npu/status.js'),'utf8');
+const calls=[], messages=[];let write=true, modal=null, armTtl=60, now=Date.now();
+let status={soc:'en7581',cpu_avail_governors:'ondemand performance',cpu_governor:'ondemand',cpu_avail_freqs:'800000 1000000',cpu_min_freq:800000,cpu_max_freq:1000000,cpufreq_writable:true,oc_available:true,oc_active:false,oc_min_mhz:1000,oc_max_mhz:1400,oc_step_mhz:50};
+class Node {
+ constructor(t,a={},c=[]){this.tag=t;this.attrs=a;this.id=a.id;this.value=a.value||'';this.checked=false;this.open=false;this.disabled=false;this.children=[];this.handlers={};this.style={};this.classList={toggle(){}};if(a.click)this.handlers.click=a.click;(Array.isArray(c)?c:[c]).forEach(x=>this.appendChild(x));}
+ appendChild(x){this.children.push(x);if(x&&x.attrs&&x.attrs.selected==='')this.value=x.value;return x;}
+ replaceChildren(...x){this.children=x;}
+ addEventListener(k,f){this.handlers[k]=f;}
+ trigger(k){if(this.handlers[k]&&!(k==='click'&&this.disabled))this.handlers[k]({target:this,currentTarget:this});}
 }
-function str(n){if(Array.isArray(n))return n.map(str).join(' ');if(n&&typeof n==='object')return str(n.children);return String(n??'');}
-let status={}, ppe={}, token={}, pollFn;
-const requests=[], allowed=['getStatus','getPpeEntries','getTokenInfo'];
-const rpc={declare: x=>{assert(allowed.includes(x.method)); assert(!x.params);return async()=>{requests.push(x.method);return {getStatus:status,getPpeEntries:ppe,getTokenInfo:token}[x.method];};}};
-const L={resolveDefault:(promise,fallback)=>Promise.resolve(promise).catch(()=>fallback),bind:(f,t)=>f.bind(t)};
-const E=(tag,attrs,children)=>({tag,attrs:attrs||{},children});
-let currentGovernor={}, currentMax={}, currentPpe={};
-const doc={getElementById: id=>({'airoha-npu-governor-value':currentGovernor,'airoha-npu-maxfreq-value':currentMax,'airoha-npu-ppe-availability':currentPpe}[id]||null)};
-const view=new Function('view','poll','rpc','ui','L','E','_','document',code)({extend:x=>x},{add:f=>{pollFn=f;}},rpc,{},L,E,s=>s,doc);
-(async()=>{
-	for(const soc of ['en7581','an7583']){
-		status={soc,cpu_cur_freq:1200000,cpu_max_freq:1400000,cpu_min_freq:500000,cpu_governor:'schedutil',npu_loaded:true,npu_cores:4,npu_version:'TLB',offload_bound:5,offload_total:7,ppe_available:true};
-		ppe={entries:[{index:'00ab',state:'BND',type:'IPv4',orig:'192.0.2.1:80'}]};
-		token={token_available:true,token_count:3,token_size:10,npu_active:true,station_counts:[{band:0,count:1,tx_packets:10,tx_retries:1}],tx_queues:[]};
-		const rendered=view.render(await view.load()); const txt=str(rendered);
-		assert.match(txt,/schedutil/);assert.match(txt,/1200 MHz/);assert.match(txt,/1400 MHz/);
-		assert.match(txt,/AN758[13]/);assert.match(txt,/Bound 5 \/ Total 7/);
-		assert.match(txt,/192.0.2.1:80/);assert.match(txt,/3 \/ 10 tokens/);
-		assert(!elements(rendered).some(n=>['button','select','input'].includes(n.tag)));
-		assert(!/Overclock|Direct PLL write/.test(txt));
-		status.cpu_governor='performance';status.cpu_max_freq=1300000;
-		await pollFn();assert.equal(currentGovernor.textContent,'performance');assert.equal(currentMax.textContent,'1300 MHz');
-	}
-	status={};ppe={};token={};let n=view.render(await view.load());assert.match(str(n),/PPE debugfs counters unavailable/);
-	assert.match(str(n),/WiFi station statistics unavailable/);assert(requests.every(m=>allowed.includes(m)));
-	console.log('PASS pinned NPU real view load/render/poll for AN7581 & AN7583, data unavailable, only read RPCs, no write controls');
-})().catch(e=>{console.error(e);process.exitCode=1;});
+function E(t,a,c){return new Node(t,a||{},c==null?[]:c);}
+const ctx={E,_:s=>s,view:{extend:x=>x},poll:{add(){},remove(){}},rpc:{declare:o=>(...args)=>{
+ calls.push([o.method,...args]);
+ if(o.method==='getStatus')return Promise.resolve(status);
+ if(o.method==='getTokenInfo')return Promise.resolve({token_available:true,token_count:1,token_size:16,npu_active:true,tx_queues:[{band:0,count:1}],station_counts:[{band:0,sta:1}]});
+ if(o.method==='armOverclock')return Promise.resolve({result:'ok',token:'only-token',expires_in:armTtl});
+ if(o.method==='setOverclock')return Promise.resolve({result:'ok',actual_mhz:args[0]});
+ return Promise.resolve({result:'ok'});
+}},L:{hasViewPermission:()=>write,resolveDefault:(p,d)=>p.catch(()=>d)},ui:{showModal:(t,c)=>modal=E('modal',{},c),hideModal:()=>modal=null,addNotification:(t,e)=>messages.push(e)},document:{getElementById:()=>null,querySelectorAll:()=>[],querySelector:()=>null,hidden:false},requestAnimationFrame(){},window:{addEventListener(){}},Date:{now:()=>now}};
+vm.createContext(ctx);
+vm.runInContext("String.prototype.format=function(){var a=arguments,i=0;return this.replace(/%[ds]/g,function(){return String(a[i++]);});};",ctx);
+const code=src.replace(/return view.extend\(\{/, 'return { expose: {renderOcControls, renderGovSelect, renderFreqSelect, renderCpuReset, renderTokenInfo, ocLimits, validOc, cpuWritable, setStatus:function(s){_st.latest.st=s;}}, view: view.extend({').replace(/\}\);\s*$/, '}) };');
+const m=vm.runInContext('(function(){'+code+'})()',ctx), api=m.expose;
+function find(n,p){if(!(n instanceof Node))return null;if(p(n))return n;for(const c of n.children){const x=find(c,p);if(x)return x;}return null;}
+function id(n,v){const el=find(n,x=>x.id===v);assert.ok(el,v);return el;}
+function btn(n,t){const el=find(n,x=>x.tag==='button'&&x.children[0]===t);assert.ok(el,t);return el;}
+async function wait(){await new Promise(r=>setImmediate(r));}
+async function run(){
+ api.setStatus(status);
+ const root=m.view.render([status,{},{}]);assert.ok(id(root,'anpu-root'));assert.equal(calls.length,0,'render must not write');
+ const oc=id(root,'anpu-advanced-oc'), unlock=id(oc,'anpu-oc-unlock'), inp=id(oc,'anpu-oc-input'), arm=id(oc,'anpu-oc-arm');
+ assert.equal(oc.open,false);assert.equal(inp.disabled,true);assert.equal(arm.disabled,true);
+ unlock.checked=true;unlock.trigger('change');assert.equal(inp.disabled,false);
+ for(const val of ['','1201','1e3','1200.0','1401','0999',' 1200','1500']){inp.value=val;inp.trigger('input');assert.equal(arm.disabled,true,val);}
+ inp.value='1200';inp.trigger('input');assert.equal(arm.disabled,false);arm.trigger('click');await wait();assert.ok(modal);
+ assert.deepEqual(calls,[['armOverclock',1200]]);
+ btn(modal,'Cancel').trigger('click');await wait();assert.equal(calls.filter(c=>c[0]==='setOverclock').length,0);
+ unlock.checked=true;unlock.trigger('change');inp.value='1250';inp.trigger('input');arm.trigger('click');await wait();
+ btn(modal,'Confirm and apply PLL change').trigger('click');await wait();
+ assert.deepEqual(calls.find(c=>c[0]==='setOverclock'),['setOverclock',1250,'only-token']);
+ unlock.checked=true;unlock.trigger('change');inp.value='1300';inp.trigger('input');armTtl=1;arm.trigger('click');await wait();
+ now+=1001;btn(modal,'Confirm and apply PLL change').trigger('click');await wait();
+ assert.equal(calls.filter(c=>c[0]==='setOverclock').length,1,'expired token cannot apply');
+ armTtl=60;unlock.checked=true;unlock.trigger('change');inp.value='1300';inp.trigger('input');arm.trigger('click');await wait();
+ api.setStatus({...status,oc_available:false});btn(modal,'Confirm and apply PLL change').trigger('click');await wait();
+ assert.equal(calls.filter(c=>c[0]==='setOverclock').length,1,'changed capability cannot apply');
+ api.setStatus(status);api.renderCpuReset(status).trigger('click');await wait();
+ assert.equal(calls.filter(c=>c[0]==='resetCpuFreq').length,1,'reset invokes standard only');
+ assert.equal(calls.filter(c=>c[0]==='setOverclock').length,1);
 
+ write=false;const ro=api.renderOcControls(status);assert.equal(id(ro,'anpu-oc-unlock').disabled,true);assert.equal(api.renderGovSelect('ondemand','ondemand',status).disabled,true);
+ write=true;assert.equal(api.renderCpuReset({...status,oc_active:true}).disabled,true);assert.equal(api.renderGovSelect('ondemand','ondemand',{}).disabled,true);
+ assert.equal(id(api.renderOcControls({...status,oc_available:false}),'anpu-oc-unlock').disabled,true);
+ const token=api.renderTokenInfo();btn(token,'Refresh token diagnostics').trigger('click');await wait();assert.ok(calls.find(c=>c[0]==='getTokenInfo'));
+ console.log('PASS real NPU module render; no auto RPC writes; default locked and collapsed; strict MHz range/step; arm then explicit confirm token; cancel, expired token and changed gate; standard reset only; ACL and active/unknown gates; optional read-only token diagnostic');
+}
+run().catch(e=>{console.error(e);process.exitCode=1;});

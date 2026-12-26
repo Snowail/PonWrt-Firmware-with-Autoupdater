@@ -223,19 +223,24 @@ with tempfile.TemporaryDirectory(prefix="ponwrt-arm-test-") as td:
     assert "/etc/openclash/" not in keep and not any("/core/" in x for x in keep)
     print("PASS actual ARM64 Mihomo v1.19.36, OpenClash first boot and disabled service guard, networking/firewall/DNS/web config unchanged.")
 
-    # Formal images additionally carry the audited read-only NPU monitor.
+    # Actual ARM64 NPU RPC in disposable non-hardware rootfs: monitoring
+    # may be unavailable; all write methods must reject missing capability/input.
     npu=guest/"usr/libexec/rpcd/luci.airoha_npu"
     if npu.is_file():
-        methods={"getStatus","getPpeEntries","getTokenInfo"}
+        read={"getStatus","getPpeEntries","getFrameEngine","getTokenInfo"}
+        write={"setGovernor","setMinFreq","setMaxFreq","resetCpuFreq","armOverclock","setOverclock"}
         acl=json.loads((guest/"usr/share/rpcd/acl.d/luci-app-airoha-npu.json").read_text())["luci-app-airoha-npu"]
-        assert "write" not in acl and set(acl["read"]["ubus"]["luci.airoha_npu"])==methods
-        assert set(json.loads(run("/usr/libexec/rpcd/luci.airoha_npu","list")))==methods
-        for method in methods:
-            result=json.loads(run("/usr/libexec/rpcd/luci.airoha_npu","call",method))
-            assert isinstance(result,dict) and "error" not in result
-        for method in ("setGovernor","setMaxFreq","setOverclock"):
-            result=json.loads(run("/usr/libexec/rpcd/luci.airoha_npu","call",method,ok=False))
-            assert result.get("error")=="Invalid method"
-        assert not any(x in npu.read_text() for x in ("devmem ","setOverclock(","setGovernor(","setMaxFreq("))
+        assert set(acl["read"]["ubus"]["luci.airoha_npu"])==read
+        assert set(acl["write"]["ubus"]["luci.airoha_npu"])==write
+        assert set(json.loads(run("/usr/libexec/rpcd/luci.airoha_npu","list")))==read|write
+        st=json.loads(run("/usr/libexec/rpcd/luci.airoha_npu","call","getStatus"))
+        assert st["soc"]=="unknown" and not st["oc_available"] and not st["cpufreq_writable"]
+        for method in read-{"getStatus"}:
+            assert isinstance(json.loads(run("/usr/libexec/rpcd/luci.airoha_npu","call",method)),dict)
+        for method in write:
+            result=run("/usr/libexec/rpcd/luci.airoha_npu","call",method,ok=None)
+            assert "error" in json.loads(result.stdout)
+        assert not (guest/"etc/init.d/airoha-npu").exists()
+        assert not (guest/"etc/uci-defaults/90-airoha-npu").exists()
         assert (guest/"usr/lib/lua/luci/i18n/airoha-npu.zh-cn.lmo").is_file()
-        print("PASS actual ARM64 Airoha NPU read-only RPC, unknown/missing hardware safe, former write methods denied, Chinese translation present.",flush=True)
+        print("PASS actual ARM64 Airoha NPU gated RPC, unknown hardware rejects all controls, no startup writes, Chinese translation present.",flush=True)

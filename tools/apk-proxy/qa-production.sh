@@ -77,7 +77,7 @@ cfg=json.loads((repo/"tools/apk-proxy/test-inputs.json").read_text())
 npu=json.loads((repo/"tools/npu/inputs.json").read_text())
 assert digest(root/"usr/lib/lua/luci/i18n/airoha-npu.zh-cn.lmo")==npu["translation_sha256"]
 assert (root/"usr/libexec/rpcd/luci.airoha_npu").is_file()
-assert "PASS actual ARM64 Airoha NPU read-only RPC" in (out/"arm-validation.log").read_text()
+assert "PASS actual ARM64 Airoha NPU gated RPC" in (out/"arm-validation.log").read_text()
 cache=json.loads((out/"luci-resource-version.json").read_text())
 core=digest(root/"etc/openclash/core/clash_meta")
 assert core==cfg["openclash"]["core_sha256"]

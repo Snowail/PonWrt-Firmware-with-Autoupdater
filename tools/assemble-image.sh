@@ -127,7 +127,7 @@ if [[ "$proxy_enabled" == 1 ]]; then
     cache_args+=(--lock "proxy-inputs.json=$REPO_DIR/tools/apk-proxy/test-inputs.json")
 fi
 if [[ "${PONWRT_APK_PROXY_ASSEMBLY:-0}" == 1 ]]; then
-    for f in inputs.json prepare.py read-only.patch zh_Hans.po package.sh; do
+    for f in inputs.json prepare.py safe-controls.patch advanced.sh zh_Hans.po package.sh; do
         cache_args+=(--lock "npu-$f=$REPO_DIR/tools/npu/$f")
     done
 fi
@@ -223,6 +223,12 @@ if [[ "$proxy_enabled" == 1 ]]; then
             cmp "$WORK_DIR/source/files/$rel" "$rootfs/$rel"
         done
         test -x "$rootfs/usr/libexec/rpcd/luci.airoha_npu"
+        [[ $(stat -c %a "$rootfs/usr/libexec/rpcd/luci.airoha_npu") == 755 ]]
+        for rel in www/luci-static/resources/view/airoha_npu/status.js usr/share/luci/menu.d/luci-app-airoha-npu.json usr/share/rpcd/acl.d/luci-app-airoha-npu.json usr/lib/lua/luci/i18n/airoha-npu.zh-cn.lmo; do
+            [[ $(stat -c %a "$rootfs/$rel") == 644 ]]
+        done
+        ! test -e "$rootfs/etc/init.d/airoha-npu"
+        ! test -e "$rootfs/etc/uci-defaults/90-airoha-npu"
         python3 "$REPO_DIR/tools/apk-proxy/capacity-check.py" "$REPO_DIR/tools/apk-proxy/capacity-policy.json" "$PONWRT_DEVICE" "$OUT_DIR" "$OUT_DIR/capacity.json"
         (cd "$OUT_DIR"; sha256sum capacity.json >> sha256sums)
     fi
