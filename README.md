@@ -46,6 +46,8 @@
 
 ### 额外特性
 
+- **DAE 内核支持（测试分支，AN7581 / AN7583）**：开启内核 BTF（`/sys/kernel/btf/vmlinux`）、BPF/JIT、TC-BPF、cgroup、kprobe/trace、stream parser、NETKIT，并内置同一内核 ABI 编译的 `kmod-sched-core`、`kmod-sched-bpf`、`kmod-veth`、`kmod-xdp-sockets-diag` 和官方空的 `vmlinux-btf-builtin` 能力包；不预装 DAE、LuCI DAE、GeoIP/GeoSite，不启用代理或增设规则/软件源。安装 DAE 时自行使用[官方 DAE OpenWrt 包](https://daeuniverse.org/openwrt/)，不要使用其他目标或旧固件的内核模块/BTF。完整调试符号仅保留于 CI 构建产物，不放入固件。实际运行与性能需设备测试。
+
 - **Lucky 独立 APK 软件源**：新固件（AN7581 / AN7583）内置签名软件源及公钥，支持通过 LuCI「系统 → 软件包」或 `apk update`、`apk upgrade lucky luci-app-lucky luci-i18n-lucky-zh-cn` 单独升级，无需重新刷机，保留现有配置。默认关闭 Lucky。[软件源](https://raw.githubusercontent.com/Snowail/PonWrt-Firmware-with-Autoupdater/lucky-apk-v1/aarch64_cortex-a53/packages.adb) · [版本与 ABI 配置](lucky-feed.json) · [维护者签名初始化](tools/lucky/bootstrap.ps1)。不要执行全量 `apk upgrade` 或关闭验签。
 - **LuCI 接口状态修复**：无协议（`none`）接口在 netifd 未返回 IPv4/IPv6 地址时，显示底层设备的实际地址（例如 ZeroTier），过滤 IPv6 链路本地地址（`fe80::/10`）；不影响其他协议、已存在的接口地址与网络配置。
 - **统一 APK 代理（全部支持机型）**：系统 → 软件包，在「配置 apk」后选择「设置代理」，与系统 → 备份与更新共用 `/etc/ponwrt-update.proxy`。两页均直接显示代理输入框，无需切换显示/隐藏。配置后，LuCI 和 SSH 的所有 HTTP(S) APK 请求优先走该代理；留空沿用原网络后端，代理下载失败时尝试直连。HTTPS 证书与 APK 签名均保持校验。该下载层使用经过定制的 apk-openssl 3.0.5-r6，后续升级系统 apk 包可能覆盖此定制。

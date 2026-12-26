@@ -149,7 +149,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/base
-          key: ib-v2-${{ runner.os }}-${{ runner.arch }}-${{ matrix.soc }}-${{ inputs.pin_commit }}-${{ hashFiles('sources.lock.json', 'lucky-feed.json', 'tools/lucky/source.py', 'build-ponwrt.sh', 'public-packages.txt', 'excluded-packages.txt', 'package/**', 'tools/prepare-config.py', 'tools/source-lock.py', 'tools/99-ponwrt-service-defaults', 'tools/build-lib.sh', 'tools/export-imagebuilder.py', 'tools/apk-proxy/backend.inc', 'tools/apk-proxy/prepare.py', 'tools/apk-proxy/test-inputs.json') }}
+          key: ib-v2-${{ runner.os }}-${{ runner.arch }}-${{ matrix.soc }}-${{ inputs.pin_commit }}-${{ hashFiles('sources.lock.json', 'lucky-feed.json', 'tools/lucky/source.py', 'build-ponwrt.sh', 'public-packages.txt', 'excluded-packages.txt', 'package/**', 'tools/prepare-config.py', 'tools/source-lock.py', 'tools/99-ponwrt-service-defaults', 'tools/build-lib.sh', 'tools/export-imagebuilder.py', 'tools/apk-proxy/backend.inc', 'tools/apk-proxy/prepare.py', 'tools/apk-proxy/test-inputs.json', 'tools/dae-kernel/**') }}
 
       - name: 导入指定运行的 Image Builder
         if: steps.bundle.outputs.cache-hit != 'true' && inputs.base_run != ''

@@ -3,7 +3,8 @@
 set -euo pipefail
 apk=$(realpath "${1:?}"); stage=$(realpath "${2:?}"); files=$(realpath "${3:?}")
 repo=$(cd "$(dirname "$0")" && pwd)
-[[ "${GITHUB_REF:-}" == refs/heads/lucky-iptv-dae-test && "${PONWRT_LUCKY_IPTV_TEST:-0}" == 1 ]]
+[[ "${PONWRT_LUCKY_IPTV_TEST:-0}" == 1 ]]
+[[ "${GITHUB_REF:-}" == refs/heads/lucky-iptv-dae-test || ( "${GITHUB_REF:-}" == refs/heads/dae-kernel-support-test && "${PONWRT_DAE_KERNEL_TEST:-0}" == 1 ) ]]
 cfg="$repo/inputs.json"; payload=$(mktemp -d); trap 'rm -rf "$payload"' EXIT
 for name in $(jq -er '.packages[]' "$cfg"); do
     f="$stage/feed/$name"

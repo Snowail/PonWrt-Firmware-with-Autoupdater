@@ -4,7 +4,8 @@ set -euo pipefail
 apk=$(realpath "${1:?}"); files=$(realpath "${2:?}"); stage=$(realpath -m "${3:?}"); feed=$(realpath "${4:?}")
 repo=$(cd "$(dirname "$0")" && pwd)
 cfg="$repo/inputs.json"
-[[ "${GITHUB_REF:-}" == refs/heads/lucky-iptv-dae-test && "${PONWRT_LUCKY_IPTV_TEST:-0}" == 1 ]]
+[[ "${PONWRT_LUCKY_IPTV_TEST:-0}" == 1 ]]
+[[ "${GITHUB_REF:-}" == refs/heads/lucky-iptv-dae-test || ( "${GITHUB_REF:-}" == refs/heads/dae-kernel-support-test && "${PONWRT_DAE_KERNEL_TEST:-0}" == 1 ) ]]
 mkdir -p "$stage/keys" "$stage/payload"
 cp "$repo/immortalwrt-snapshots.pem" "$stage/keys/"
 actual=$(openssl pkey -pubin -in "$stage/keys/immortalwrt-snapshots.pem" -outform DER|sha256sum|cut -d' ' -f1)

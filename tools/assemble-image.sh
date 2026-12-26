@@ -9,6 +9,8 @@ OUT_DIR="${OUT_DIR:-$HOME/out}"
 [[ "$PONWRT_PIN" =~ ^[0-9a-f]{40}$ ]]
 [[ ! -e "$WORK_DIR" && ! -e "$OUT_DIR" ]]
 (cd "$BASE_DIR" && sha256sum -c sha256sums)
+# A previous, ABI-incompatible Image Builder must never silently supply DAE.
+python3 "$REPO_DIR/tools/dae-kernel/prove-kernel.py" --verify-base "$BASE_DIR" "$PONWRT_SOC" "$PONWRT_PIN" "$REPO_DIR/tools/dae-kernel/config.fragment"
 python3 - "$BASE_DIR/base.json" "$PONWRT_SOC" "$PONWRT_DEVICE" "$PONWRT_PIN" <<'PY'
 import json, sys
 data = json.load(open(sys.argv[1]))
@@ -89,7 +91,7 @@ if [[ "${PONWRT_APK_PROXY_TEST_ASSEMBLY:-0}" == 1 ]]; then
     incoming="${PROXY_TEST_PACKAGES:?}"
 elif [[ "${PONWRT_APK_PROXY_ASSEMBLY:-0}" == 1 ]]; then
     if [[ "${PONWRT_LUCKY_IPTV_TEST:-0}" == 1 ]]; then
-        [[ "${GITHUB_REF:-}" == refs/heads/lucky-iptv-dae-test ]]
+        [[ "${GITHUB_REF:-}" == refs/heads/lucky-iptv-dae-test || ( "${GITHUB_REF:-}" == refs/heads/dae-kernel-support-test && "${PONWRT_DAE_KERNEL_TEST:-0}" == 1 ) ]]
     else
         [[ "${GITHUB_REF:-}" == refs/heads/main ]]
     fi

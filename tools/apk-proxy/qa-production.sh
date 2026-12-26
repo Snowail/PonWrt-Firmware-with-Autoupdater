@@ -31,7 +31,7 @@ if [[ ! -s "$feed/packages.adb" ]]; then
     [[ $(find "$feed" -name '*.apk' | wc -l) == 3 ]]
 fi
 previous=""
-if [[ "${PONWRT_REUSE_LUCKY_BASE:-0}" == 1 ]]; then
+if [[ "${PONWRT_REUSE_LUCKY_BASE:-0}" == 1 && "${PONWRT_DAE_KERNEL_TEST:-0}" != 1 ]]; then
     # Compare current exact per-model kernel/kmods against the existing
     # official release, not a different SoC or mutable latest URL.
     previous=$(python3 - "$repo/version.json" "$PONWRT_DEVICE" "$PONWRT_SOC" <<'PY'
@@ -53,7 +53,7 @@ if [[ -f "$original" ]]; then
     "$host_apk" adbdump --format json "$original" | jq -e '.info.name=="apk-openssl" and .info.version=="3.0.5-r5" and .info.arch=="aarch64_cortex-a53"'
     baseline="$work/original-apk"; mkdir "$baseline"
     "$host_apk" --allow-untrusted extract --no-chown --destination "$baseline" "$original"
-elif [[ "${PONWRT_REUSE_LUCKY_BASE:-0}" == 1 ]]; then
+elif [[ "${PONWRT_REUSE_LUCKY_BASE:-0}" == 1 && "${PONWRT_DAE_KERNEL_TEST:-0}" != 1 ]]; then
     echo "Original r5 baseline missing from reused ImageBuilder"; exit 1
 fi
 sudo unshare --net -- python3 -u "$repo/tools/apk-proxy/test-arm.py" "$rootfs" "$feed" "$baseline" | tee "$out/arm-validation.log"

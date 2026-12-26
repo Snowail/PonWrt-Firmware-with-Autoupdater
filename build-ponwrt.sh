@@ -63,8 +63,16 @@ EXTRA_PACKAGES=(
   "CONFIG_CCACHE_DIR=\"$HOME/ponwrt-ccache\""
 )
 while IFS= read -r pkg || [[ -n "$pkg" ]]; do
+  # Reuse the exact already-vetted IPTV/OpenSSL userspace APKs during
+  # image assembly rather than selecting a conflicting locally built version.
+  if [[ "${PONWRT_DAE_KERNEL_TEST:-0}" == 1 ]] && jq -e --arg name "$pkg" '.packages[]|select(.name==$name)' "$REPO_DIR/tools/iptv/inputs.json" >/dev/null; then
+    continue
+  fi
   EXTRA_PACKAGES+=("CONFIG_PACKAGE_${pkg}=y")
 done < "$REPO_DIR/public-packages.txt"
+# Both SoCs share the same reviewed kernel features; no DAE or geodata.
+mapfile -t dae_config < "$REPO_DIR/tools/dae-kernel/config.fragment"
+EXTRA_PACKAGES+=("${dae_config[@]}")
 
 exec > >(tee -a "$LOG") 2>&1
 say() { printf '\n==> %s\n' "$*"; }
@@ -182,6 +190,10 @@ cp -a "$REPO_DIR/package/luci-app-ponwrt-update/." "$PKG/"
 mkdir -p "$PKG/root"
 cp -a "$REPO_DIR/overlay/." "$PKG/root/"
 chmod +x "$PKG/root/usr/bin/ponwrt-update-check"
+# The official empty BTF capability package contains no daemon or blob.
+printf '%s  %s\n' "$(jq -er .vmlinux_btf_builtin_recipe_sha256 "$REPO_DIR/tools/dae-kernel/inputs.json")" "$REPO_DIR/package/vmlinux-btf-builtin/Makefile" | sha256sum -c -
+mkdir -p package/vmlinux-btf-builtin
+cp "$REPO_DIR/package/vmlinux-btf-builtin/Makefile" package/vmlinux-btf-builtin/
 git diff --exit-code -- package/Makefile
 ./scripts/feeds install -a 2>&1 | tee "$DIAG_DIR/feeds-install.log"
 
@@ -225,7 +237,7 @@ grep -q 'config PACKAGE_luci-app-ponwrt-update' tmp/.config-package.in \
 
 echo "---- 定制项确认 ----"
 for line in "${EXTRA_PACKAGES[@]}"; do
-  if grep -Fxq "$line" .config; then echo "  OK   $line"; else echo "  MISS $line"; exit 1; fi
+  if grep -Fxq "$line" .config || { [[ "$line" == *=n ]] && grep -Fxq "# ${line%=n} is not set" .config; }; then echo "  OK   $line"; else echo "  MISS $line"; exit 1; fi
 done
 SELECTED="$(grep -Ec '^CONFIG_TARGET_DEVICE_.*_DEVICE_.*=y$' .config || true)"
 if [[ "$DEV" == all ]]; then
@@ -336,10 +348,12 @@ fi
 say "[6/7] 编译（-j${NJOBS}）"
 cp "$REPO_DIR/tools/99-ponwrt-service-defaults" files/etc/uci-defaults/
 build_world
+# This fails closed on missing final config, DWARF/BTF or mismatched kernel.
+python3 "$REPO_DIR/tools/dae-kernel/prove-kernel.py" "$SRC_DIR" "$SOC" "$DIAG_DIR/dae-kernel" "$REPO_DIR/tools/dae-kernel/inputs.json"
 touch "$DIAG_DIR/compile.ok"
 
 if [[ "$DEV" == all ]]; then
-  python3 "$REPO_DIR/tools/export-imagebuilder.py" "$SRC_DIR" "$HOME/base" "$SOC" "$PIN"
+  python3 "$REPO_DIR/tools/export-imagebuilder.py" "$SRC_DIR" "$HOME/base" "$SOC" "$PIN" "$DIAG_DIR/dae-kernel"
   say "Image Builder 基础产物已导出"
   exit 0
 fi
