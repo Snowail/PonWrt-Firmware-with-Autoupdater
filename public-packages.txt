@@ -17,3 +17,8 @@ htop
 fdisk
 e2fsprogs
 resize2fs
+igmpproxy
+udpxy
+luci-app-udpxy
+luci-i18n-udpxy-zh-cn
+openssl-util

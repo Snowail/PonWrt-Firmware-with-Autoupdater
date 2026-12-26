@@ -39,7 +39,8 @@
 | 远程组网 | `zerotier`、`luci-app-zerotier`、`tailscale`、`luci-app-tailscale-community`、`wireguard-tools`、`kmod-wireguard`、`luci-proto-wireguard` |
 | NPU 与 SoC 监控 | `luci-app-airoha-npu`（Airoha NPU、PPE、CPU 状态，只读监控） |
 | 文件与存储 | `openssh-sftp-server`、`fdisk`、`e2fsprogs`、`resize2fs` |
-| 诊断 | `iperf3`、`bind-dig`、`ethtool-full`、`htop` |
+| IPTV（测试分支） | `igmpproxy`、`udpxy`、`luci-app-udpxy`（简体中文）；默认不开启 |
+| 诊断 | `iperf3`、`bind-dig`、`ethtool-full`、`htop`、`openssl-util` |
 
 全新安装默认关闭 AdGuard Home、Lucky、UPnP、Tailscale 和 OpenClash。由用户在 LuCI 中选择是否启用。保留配置升级时沿用已保存的服务设置。完整固件的实际依赖与版本见该次 Release 附带的 `.manifest`。
 

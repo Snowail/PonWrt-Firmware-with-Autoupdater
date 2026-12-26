@@ -7,6 +7,8 @@ import os
 from pathlib import Path
 import re
 import signal
+import shutil
+import stat
 import socket
 import subprocess
 import sys
@@ -73,12 +75,34 @@ def udp_http(run,work):
             if t:t.join(timeout=2)
             stop_process(proc)
 
+def lucky_privacy(root,run,work):
+    lucky=repo/'tools/lucky-test'
+    cfg=json.loads((lucky/'inputs.json').read_text())
+    original=work/'lucky-original';original.mkdir()
+    for rel,entry in cfg['files'].items():
+        f=root/rel;assert f.is_file() and not f.is_symlink()
+        assert hashlib.sha256(f.read_bytes()).hexdigest()==entry['patched'],rel
+        assert stat.S_IMODE(f.stat().st_mode)==int(entry['mode'],8),rel
+        dest=original/rel;dest.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(f,dest)
+    subprocess.run(['patch','--batch','--reverse','--fuzz=0','-d',str(original),'-p1','-i',str(lucky/'private-base-and-watchdog.patch')],check=True)
+    for rel,entry in cfg['files'].items():assert hashlib.sha256((original/rel).read_bytes()).hexdigest()==entry['original']
+    shutil.copyfile(original/'usr/lib/lua/luci/lucky_core.lua',root/'tmp/original-lucky-core.lua')
+    shutil.copyfile(lucky/'test-lucky-privacy.lua',root/'tmp/test-lucky-privacy.lua')
+    # Isolated fixture, not a live router. The Lua real memory gate reads this
+    # minimal boot-proc stand-in; all path permissions and Nixio metadata remain real.
+    (root/'proc').mkdir(exist_ok=True);(root/'proc/meminfo').write_text('MemAvailable: 1048576 kB\n')
+    (root/'root/ponwrt-lucky-privacy-test').mkdir(mode=0o700)
+    subprocess.run(run+['/usr/bin/lua5.1','/tmp/test-lucky-privacy.lua','/nonexistent','/root/ponwrt-lucky-privacy-test','/tmp/original-lucky-core.lua','/usr/lib/lua/luci/lucky_core.lua'],check=True,timeout=90)
+    subprocess.run(['sh',str(lucky/'test-lucky-watchdog.sh'),str(root/'usr/libexec/lucky-watchdog')],check=True,timeout=30)
+    print('PASS actual ARM64 Lucky Lua privacy boundary and stale cron reconciliation from final image')
+
 def main(out):
     assert os.getuid()==0
     out=Path(out);m=json.loads((out/'version.json').read_text())
     cfg=json.loads((repo/'tools/iptv/inputs.json').read_text())
     manifest,=out.glob('*.manifest');lines=set(manifest.read_text().splitlines())
     for p in cfg['packages']:assert p['name']+' - '+p['version'] in lines,p
+    assert "libopenssl3 - "+cfg["required_base_openssl"] in lines
     image=out/m['file']
     with image.open('rb') as stream:assert hashlib.file_digest(stream,'sha256').hexdigest()==m['sha256']
     subprocess.run(['ip','link','set','lo','up'],check=True)
@@ -112,5 +136,11 @@ def main(out):
                 print('PASS actual ARM64 uhttpd LuCI udpxy HTTP 200 and Chinese translation')
             finally:stop_process(proc)
         udp_http(run,work)
+        openssl=subprocess.run(run+['/usr/bin/openssl','version'],capture_output=True,timeout=20,check=True,text=True)
+        assert 'OpenSSL 3.5.10' in openssl.stdout and 'Library: OpenSSL 3.5.10' in openssl.stdout,openssl.stdout
+        speed=subprocess.run(run+['/usr/bin/openssl','speed','-evp','aes-128-gcm','-aead','-seconds','1'],capture_output=True,timeout=90,check=True,text=True)
+        assert 'AES-128-GCM' in speed.stdout and '16384 bytes' in speed.stdout,speed.stdout
+        print('PASS actual ARM64 openssl version and AES-128-GCM AEAD 1-second speed; no performance claim')
+        lucky_privacy(root,run,work)
         print('PASS actual test firmware IPTV package identity, disabled startup and real ARM64 UDP→HTTP')
 if __name__=='__main__':main(sys.argv[1])

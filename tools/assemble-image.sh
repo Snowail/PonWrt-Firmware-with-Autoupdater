@@ -72,6 +72,9 @@ PY
 PACKAGES="$(python3 "$REPO_DIR/tools/imagebuilder-packages.py" "$WORK_DIR/ib" "$BASE_DIR/packages.txt" "$REPO_DIR/public-packages.txt")"
 if [[ "${PONWRT_REUSE_LUCKY_BASE:-0}" == 1 ]]; then
     bash "$REPO_DIR/tools/lucky/reuse-base.sh" "$WORK_DIR/ib" "$WORK_DIR/source/files" "$REPO_DIR/lucky-feed.json" "$WORK_DIR/lucky-reuse"
+    if [[ "${PONWRT_LUCKY_IPTV_TEST:-0}" == 1 ]]; then
+        bash "$REPO_DIR/tools/lucky-test/apply.sh" "$WORK_DIR/ib/staging_dir/host/bin/apk" "$WORK_DIR/lucky-reuse" "$WORK_DIR/source/files"
+    fi
     # Replace bare package requests with exact new versions, not duplicates.
     for name in lucky luci-app-lucky luci-i18n-lucky-zh-cn; do
         version=$(grep -E "^$name=" "$WORK_DIR/lucky-reuse/pinned.txt")
@@ -101,6 +104,9 @@ if [[ "$proxy_enabled" == 1 ]]; then
     PACKAGES="$(printf '%s\n' $PACKAGES | awk '$0!="apk-openssl" && $0!="bash" && $0!="ruby" && $0!="ruby-yaml" && $0!="unzip"' | xargs)"
     PACKAGES+=" apk-openssl=3.0.5-r6 luci-app-openclash=0.48.002 bash ruby ruby-yaml unzip"
     if [[ "${PONWRT_LUCKY_IPTV_TEST:-0}" == 1 ]]; then
+        libver=$(jq -er .required_base_openssl "$REPO_DIR/tools/iptv/inputs.json")
+        test -f "$WORK_DIR/ib/packages/libopenssl3-$libver.apk"
+        # Existing kernel and OpenSSL library are reused, never replaced by the extra CLI.
         PACKAGES+=" $(jq -er '.packages[]|.name+"="+.version' "$REPO_DIR/tools/iptv/inputs.json" | xargs)"
     fi
     if [[ "${PONWRT_APK_PROXY_ASSEMBLY:-0}" == 1 ]]; then
@@ -113,6 +119,7 @@ cache_manifest="$WORK_DIR/luci-resource-version.json"
 cache_args=(--pin "$luci_pin" --lock "sources.lock.json=$REPO_DIR/sources.lock.json" --lock "lucky-feed.json=$REPO_DIR/lucky-feed.json" --lock "public-source-fetch=$REPO_DIR/tools/fetch-pinned-github.sh")
 if [[ "${PONWRT_LUCKY_IPTV_TEST:-0}" == 1 ]]; then
     cache_args+=(--lock "iptv-inputs.json=$REPO_DIR/tools/iptv/inputs.json")
+    cache_args+=(--lock "lucky-test-inputs.json=$REPO_DIR/tools/lucky-test/inputs.json")
 fi
 if [[ "$proxy_enabled" == 1 ]]; then
     cache_args+=(--lock "proxy-inputs.json=$REPO_DIR/tools/apk-proxy/test-inputs.json")

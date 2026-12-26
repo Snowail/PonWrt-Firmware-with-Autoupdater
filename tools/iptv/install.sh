@@ -12,7 +12,7 @@ actual=$(openssl pkey -pubin -in "$stage/keys/immortalwrt-snapshots.pem" -outfor
 base=$(jq -er .source "$cfg")
 while IFS= read -r spec; do
   name=$(jq -er .name <<<"$spec"); ver=$(jq -er .version <<<"$spec"); section=$(jq -er .section <<<"$spec"); expected=$(jq -er .sha256 <<<"$spec")
-  [[ "$name" =~ ^[a-z0-9][a-z0-9-]+$ && "$ver" =~ ^[0-9A-Za-z.~+-]+$ && "$section" =~ ^(packages|luci)$ && "$expected" =~ ^[0-9a-f]{64}$ ]]
+  [[ "$name" =~ ^[a-z0-9][a-z0-9-]+$ && "$ver" =~ ^[0-9A-Za-z.~+-]+$ && "$section" =~ ^(packages|luci|base)$ && "$expected" =~ ^[0-9a-f]{64}$ ]]
   f="$stage/payload/$name-$ver.apk"
   curl -fsSL --retry 5 --retry-all-errors "$base/$section/${f##*/}" -o "$f"
   printf '%s  %s\n' "$expected" "$f" | sha256sum -c -
@@ -33,4 +33,4 @@ UCI
 chmod 0600 "$files/etc/config/igmpproxy"
 # udpxy supplies its own option disabled '1'; additionally both services are
 # disabled in ImageBuilder's startup symlinks.
-echo 'PASS four original ImmortalWrt signed IPTV APKs exact name/version/architecture/dependencies/hash'
+echo 'PASS original ImmortalWrt signed IPTV/OpenSSL APKs exact name/version/architecture/dependencies/hash'

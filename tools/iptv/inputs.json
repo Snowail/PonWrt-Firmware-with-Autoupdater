@@ -44,6 +44,30 @@
       ],
       "section": "packages",
       "sha256": "55369717f5dedba0407288f54cbf2bc89f429e0c3aad5270d8d93813c6351f7e"
+    },
+    {
+      "name": "openssl-util",
+      "version": "3.5.10-r1",
+      "arch": "aarch64_cortex-a53",
+      "depends": [
+        "libc",
+        "libopenssl-conf",
+        "libopenssl3"
+      ],
+      "section": "base",
+      "sha256": "d2236b873a6eb374f83104d887f08648fa9e3f0b10a8b9c3bebef484b2e6883c"
+    },
+    {
+      "name": "libopenssl-conf",
+      "version": "3.5.10-r1",
+      "arch": "aarch64_cortex-a53",
+      "depends": [
+        "libc",
+        "libopenssl3"
+      ],
+      "section": "base",
+      "sha256": "5165cfcb7cc615eec133df0a98bea28b265de213d31cadc405420c3520211b63"
     }
-  ]
+  ],
+  "required_base_openssl": "3.5.10-r1"
 }

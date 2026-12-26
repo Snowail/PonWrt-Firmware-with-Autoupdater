@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Resolve selected Kconfig symbols to binary packages present in this builder."""
 import re
+import os
+import json
 import fnmatch
 import sys
 from pathlib import Path
@@ -34,6 +36,10 @@ if __name__ == "__main__":
                        (builder / ".packageinfo").read_text(),
                        [path.name for path in (builder / "packages").iterdir()])
     required = set(Path(sys.argv[3]).read_text().split()) | {"luci-app-ponwrt-update"}
+    if os.environ.get("PONWRT_LUCKY_IPTV_TEST")=="1":
+        assert os.environ.get("GITHUB_REF")=="refs/heads/lucky-iptv-dae-test"
+        external={p["name"] for p in json.loads((Path(__file__).resolve().parent/"iptv/inputs.json").read_text())["packages"]}
+        required-=external
     if required - set(packages):
         raise ValueError(f"Missing required binary packages: {sorted(required - set(packages))}")
     names = re.findall(r"^Package:\s*(\S+)", (builder / ".packageinfo").read_text(), re.MULTILINE)
