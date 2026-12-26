@@ -78,6 +78,8 @@ def verify(repo, artifacts, expected, runs, output):
         web=(folder/"web-validation.log").read_text()
         assert f"PASS actual firmware ARM64 uhttpd static resources 200: {cache['generation']}" in web
         assert "PASS uhttpd 0600 negative control -> 403, restored 0644 -> 200" in web
+        assert "PASS actual ARM64 first boot defaults: fresh/clean" in web
+        assert "PASS actual ARM64 keep-config defaults: sysupgrade.tgz and tmp/sysupgrade.tar; legacy theme registration" in web
         names={info["file"],manifest.name,"capacity.json","luci-resource-version.json","arm-validation.log","restore-validation.log","web-validation.log"}
         assert set(qa["files"])==names
         for name,h in qa["files"].items():
@@ -88,7 +90,7 @@ def verify(repo, artifacts, expected, runs, output):
         records[device]={"device":device,"soc":soc,"file":info["file"],"sha256":info["sha256"],"bytes":image.stat().st_size,
                          "capacity":cap,"kernel_kmods_sha256":k_hash,"kernel_reused":qa["kernel_reused"],"luci_generation":cache["generation"],
                          "apk_version":qa["apk_version"],"openclash_version":qa["openclash_version"],"mihomo_version":qa["mihomo_version"],"npu_version":qa["npu_version"],"npu_commit":qa["npu_commit"],
-                         "source_run":run_id,"attempt":attempt,"source_sha":qa["source_sha"],"luci_static_http_verified":True}
+                         "source_run":run_id,"attempt":attempt,"source_sha":qa["source_sha"],"luci_static_http_verified":True,"keep_config_verified":True}
     assert {(v["soc"],v["device"]) for v in records.values()}==expected_pairs,(len(records),len(expected_pairs))
     Path(output).write_text(json.dumps({"schema":1,"device_count":len(records),"devices":records},indent=2,sort_keys=True)+"\n")
     print("PASS formal per-device release evidence",len(records),"models")

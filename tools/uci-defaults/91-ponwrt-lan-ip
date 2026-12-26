@@ -1,0 +1,15 @@
+#!/bin/sh
+# The pinned preinit code restores the saved configuration before S10boot.
+# S95done removes these archives only after uci-defaults have finished.
+# New installations and clean (-n) sysupgrades have neither archive.
+if [ -f /sysupgrade.tgz ] || [ -f /tmp/sysupgrade.tar ]; then exit 0; fi
+[ -f /etc/config/network ] || exit 0
+uci -q batch <<-EOF
+	set network.lan.ipaddr='10.0.0.1'
+	set network.lan.netmask='255.255.255.0'
+	set dhcp.lan.start='100'
+	set dhcp.lan.limit='150'
+	commit network
+	commit dhcp
+EOF
+exit 0

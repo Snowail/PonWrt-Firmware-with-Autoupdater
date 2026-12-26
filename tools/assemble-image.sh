@@ -21,6 +21,8 @@ cp -a "$BASE_DIR/files" "$WORK_DIR/source/files"
 chmod +x "$WORK_DIR/source/files/etc/uci-defaults/"*
 # Runtime files are assembled fresh so UI/backend changes can reuse the kernel base.
 cp -a "$REPO_DIR/overlay/." "$WORK_DIR/source/files/"
+# Replace legacy defaults embedded in older reusable base archives.
+install -m 0755 "$REPO_DIR/tools/uci-defaults/"* "$WORK_DIR/source/files/etc/uci-defaults/"
 bash "$REPO_DIR/tools/lucky/install.sh" install "$WORK_DIR/source/files"
 cp "$REPO_DIR/tools/99-ponwrt-service-defaults" "$WORK_DIR/source/files/etc/uci-defaults/"
 chmod +x "$WORK_DIR/source/files/etc/uci-defaults/"* "$WORK_DIR/source/files/usr/bin/ponwrt-update-check"
@@ -124,6 +126,10 @@ mapfile -t keep_rules < <(find "$WORK_DIR/ib/build_dir" -path '*/root-*/lib/upgr
 [[ ${#keep_rules[@]} == 1 ]] || { echo 'Missing or ambiguous updater backup rules in rootfs'; exit 1; }
 cmp "$REPO_DIR/overlay/lib/upgrade/keep.d/ponwrt-update" "${keep_rules[0]}"
 rootfs="${keep_rules[0]%/lib/upgrade/keep.d/ponwrt-update}"
+for script in "$REPO_DIR/tools/uci-defaults/"*; do
+    cmp "$script" "$rootfs/etc/uci-defaults/${script##*/}"
+    [[ $(stat -c %a "$rootfs/etc/uci-defaults/${script##*/}") == 755 ]]
+done
 bash "$REPO_DIR/tools/lucky/install.sh" check "$rootfs"
 cmp "$iface_page" "$rootfs/$iface_rel"
 cmp "$pkg_page" "$rootfs/$pkg_rel"

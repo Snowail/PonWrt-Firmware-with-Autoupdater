@@ -1,0 +1,14 @@
+#!/bin/sh
+
+if [ "$PKG_UPGRADE" != 1 ]; then
+	if ! uci -q get luci.themes.Aurora >/dev/null 2>&1; then
+		uci set luci.themes.Aurora=/luci-static/aurora
+		# Register newly available themes without changing a restored selection.
+		if [ ! -f /sysupgrade.tgz ] && [ ! -f /tmp/sysupgrade.tar ]; then
+			uci set luci.main.mediaurlbase=/luci-static/aurora
+		fi
+		uci commit luci
+	fi
+fi
+
+exit 0

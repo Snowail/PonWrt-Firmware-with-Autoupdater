@@ -1,10 +1,12 @@
 #!/bin/sh
 # Apply stock-image defaults only. Keep settings restored through sysupgrade.
+if [ ! -f /sysupgrade.tgz ] && [ ! -f /tmp/sysupgrade.tar ]; then
 for spec in 'adguardhome.config.enabled' 'upnpd.config.enabled' 'tailscale.settings.service_enabled'; do
     cfg=${spec%%.*}
     cmp -s "/etc/config/$cfg" "/rom/etc/config/$cfg" || continue
     uci -q set "$spec=0" && uci commit "$cfg"
 done
+fi
 # The community helper must honor its LuCI switch at boot as well as on reload.
 helper=/etc/init.d/tailscale-settings
 if [ -f "$helper" ]; then

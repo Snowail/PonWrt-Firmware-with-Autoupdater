@@ -142,4 +142,9 @@ def main(out):
                 try: proc.wait(timeout=5)
                 except subprocess.TimeoutExpired: proc.kill(); proc.wait()
 
+        from importlib.util import spec_from_file_location, module_from_spec
+        spec=spec_from_file_location('defaults_test',Path(__file__).with_name('test-defaults-arm.py'))
+        defaults=module_from_spec(spec);spec.loader.exec_module(defaults)
+        defaults.test(root,Path(__file__).resolve().parents[1]/'uci-defaults')
+
 if __name__=='__main__': main(sys.argv[1])

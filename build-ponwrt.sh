@@ -240,30 +240,8 @@ fi
 
 # ---- 通用 uci-defaults（不含任何个人数据）----
 mkdir -p files/etc/uci-defaults
-cat > files/etc/uci-defaults/90-ponwrt-theme-lang <<'UCI'
-#!/bin/sh
-[ -f /etc/config/luci ] || exit 0
-uci -q batch <<-EOF
-	set luci.main.mediaurlbase='/luci-static/aurora'
-	set luci.main.lang='zh_cn'
-	commit luci
-EOF
-exit 0
-UCI
-cat > files/etc/uci-defaults/91-ponwrt-lan-ip <<'UCI'
-#!/bin/sh
-[ -f /etc/config/network ] || exit 0
-uci -q batch <<-EOF
-	set network.lan.ipaddr='10.0.0.1'
-	set network.lan.netmask='255.255.255.0'
-	set dhcp.lan.start='100'
-	set dhcp.lan.limit='150'
-	commit network
-	commit dhcp
-EOF
-exit 0
-UCI
-chmod +x files/etc/uci-defaults/90-ponwrt-theme-lang files/etc/uci-defaults/91-ponwrt-lan-ip
+# Canonical fresh/keep-config defaults also applied over reused ImageBuilders.
+install -m 0755 "$REPO_DIR/tools/uci-defaults/"* files/etc/uci-defaults/
 
 # ---- 版本标记：供在线更新检查对比 ----
 mkdir -p files/etc
