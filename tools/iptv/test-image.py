@@ -52,7 +52,7 @@ def udp_http(run,work):
     with socket.socket(socket.AF_INET,socket.SOCK_DGRAM,socket.IPPROTO_UDP) as sender,(work/'udpxy.log').open('wb') as log:
         sender.setsockopt(socket.IPPROTO_IP,socket.IP_MULTICAST_IF,socket.inet_aton('127.0.0.1'))
         sender.setsockopt(socket.IPPROTO_IP,socket.IP_MULTICAST_LOOP,1)
-        proc=subprocess.Popen(run+['/usr/bin/udpxy','-T','-a','127.0.0.1','-p',str(tcp),'-m','127.0.0.1'],stdout=log,stderr=log,start_new_session=True)
+        proc=subprocess.Popen(run+['/usr/bin/udpxy','-T','-v','-a','127.0.0.1','-p',str(tcp),'-m','127.0.0.1'],stdout=log,stderr=log,start_new_session=True)
         t=None
         try:
             with ready(proc,tcp) as c:
@@ -70,6 +70,10 @@ def udp_http(run,work):
                 assert b'HTTP/1.1 200 OK' in data and label in data,data[:200]
                 assert b'Content-Type:application/octet-stream' in data,data[:200]
                 print('PASS real ARM64 udpxy synthetic multicast UDP TS to HTTP 200 (loopback only)')
+        except Exception:
+            log.flush()
+            print('udpxy isolated diagnostic:', (work/'udpxy.log').read_text(errors='replace')[-3000:],flush=True)
+            raise
         finally:
             stop.set()
             if t:t.join(timeout=2)
@@ -109,7 +113,7 @@ def main(out):
     subprocess.run(['ip','link','set','lo','multicast','on'],check=True)
     with tempfile.TemporaryDirectory(prefix='ponwrt-iptv-image-') as d:
         work=Path(d);root=work/'root';web.extract_image(image,work,root)
-        for dir in ('tmp','dev'): (root/dir).mkdir(exist_ok=True)
+        for dir in ('tmp','dev','tmp/run','tmp/lock','tmp/state','tmp/log'): (root/dir).mkdir(exist_ok=True)
         for name,minor in (('null',3),('urandom',9)):
             p=root/'dev'/name
             if not p.exists():os.mknod(p,0o20666,os.makedev(1,minor))
