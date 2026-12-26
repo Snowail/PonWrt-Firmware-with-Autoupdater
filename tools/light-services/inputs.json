@@ -1,0 +1,255 @@
+{
+  "schema": 1,
+  "pin": "c2dec6dfb81255ba739eec13f186573318316fb8",
+  "public_key_sha256": "e4c8d058e46468b06c6bfedc858f0d90ddb36e00a42bbfe30b4e79569fe4121b",
+  "repositories": {
+    "packages": {
+      "url": "https://downloads.immortalwrt.org/snapshots/packages/aarch64_cortex-a53/packages",
+      "index_sha256": "4bd83fc28c34d3946177aff75ebb695b3ca7f4a1e6bf5d4e05f679f860fe8959"
+    },
+    "luci": {
+      "url": "https://downloads.immortalwrt.org/snapshots/packages/aarch64_cortex-a53/luci",
+      "index_sha256": "0dfa5e6687a5aad46f6206e920c281aaf296085c0ca47d70bef8488acbd8c32b"
+    },
+    "base": {
+      "url": "https://downloads.immortalwrt.org/snapshots/packages/aarch64_cortex-a53/base",
+      "index_sha256": "59ee98bf2fa72d006456154bd4ed756efc0bb62a18207b6ef1418225f3b0aaac"
+    }
+  },
+  "packages": [
+    {
+      "name": "ddns-scripts",
+      "version": "2.8.7-r5",
+      "arch": "noarch",
+      "repository": "packages",
+      "file": "ddns-scripts-2.8.7-r5.apk",
+      "sha256": "4ec9a7f0e6fca7dbfa8fe6f803a5232ee596eec600096159cc0f1cf006974c1e",
+      "size": 24122,
+      "index_hash": "55d054e0d6bfc243ba46e493f1ca8443a3f4a33dc4a6ba31415ac46b15949fbd",
+      "depends": [
+        "ddns-scripts-services",
+        "ip",
+        "libc",
+        "resolveip"
+      ]
+    },
+    {
+      "name": "ddns-scripts-cloudflare",
+      "version": "2.8.7-r5",
+      "arch": "noarch",
+      "repository": "packages",
+      "file": "ddns-scripts-cloudflare-2.8.7-r5.apk",
+      "sha256": "0bb9f9bd0fca0c25b7b7ba64c20f12ec468932f5e6d7b7a694c34b79823ff6dc",
+      "size": 4741,
+      "index_hash": "aa9ae2f4161a8cc9e9cb8f4a3854e32337af9188ace7d005d7ac78f62964263f",
+      "depends": [
+        "curl",
+        "ddns-scripts",
+        "libc"
+      ]
+    },
+    {
+      "name": "ddns-scripts-services",
+      "version": "2.8.7-r5",
+      "arch": "noarch",
+      "repository": "packages",
+      "file": "ddns-scripts-services-2.8.7-r5.apk",
+      "sha256": "45ac2a5c529c8032d94ddde0c6b9941163abd32a32c19143347c338a67c27bed",
+      "size": 7315,
+      "index_hash": "841c1ff20257c8e10ccd0760fab77f4e2719e6c35cdc58e68c446d1d27516ed5",
+      "depends": [
+        "libc"
+      ]
+    },
+    {
+      "name": "libevent2-7",
+      "version": "2.1.13-r1",
+      "arch": "aarch64_cortex-a53",
+      "repository": "base",
+      "file": "libevent2-7-2.1.13-r1.apk",
+      "sha256": "21de740bd0457e87402ede6f6be65942096becd925371a08dfb6abf02c02dd0d",
+      "size": 111805,
+      "index_hash": "26107f623404dcd418ac32474944afc097be8e4ad8afb9806d82587a8dbd4839",
+      "depends": [
+        "libc"
+      ]
+    },
+    {
+      "name": "libevent2-core7",
+      "version": "2.1.13-r1",
+      "arch": "aarch64_cortex-a53",
+      "repository": "base",
+      "file": "libevent2-core7-2.1.13-r1.apk",
+      "sha256": "27a8783c9ec64414de32f376039eb1594ed89be49a97bf32aceee70f3c74c9cb",
+      "size": 65148,
+      "index_hash": "13ff1ae832f6670799cd72035b5d53bd5ec14dd5a2b10fb709d790918b0d5cbc",
+      "depends": [
+        "libc"
+      ]
+    },
+    {
+      "name": "libevent2-openssl7",
+      "version": "2.1.13-r1",
+      "arch": "aarch64_cortex-a53",
+      "repository": "base",
+      "file": "libevent2-openssl7-2.1.13-r1.apk",
+      "sha256": "d42677b0e7a0ff27e15af324315d9eec41c61ca4364567eee5198bdaf4e22c7a",
+      "size": 9150,
+      "index_hash": "93a68dd1ae3fad895d09545c8808bb8c51949e9b90d6d8c4db8108a81db05fdd",
+      "depends": [
+        "libc",
+        "libevent2-core7",
+        "libopenssl3"
+      ]
+    },
+    {
+      "name": "luci-app-ddns",
+      "version": "26.304.33642~5599f42",
+      "arch": "noarch",
+      "repository": "luci",
+      "file": "luci-app-ddns-26.304.33642~5599f42.apk",
+      "sha256": "d81304278f39bb950eeaf882fa84efb119a5276b4e37a80325ba959e32d7dfa0",
+      "size": 13705,
+      "index_hash": "bf0dc76198a0e88a0af8dc92c8420738f02d574a319e02a8d342fcdffeb5f728",
+      "depends": [
+        "ddns-scripts",
+        "libc",
+        "luci-base",
+        "ucode-mod-math"
+      ]
+    },
+    {
+      "name": "luci-app-natmap",
+      "version": "26.288.69563~17f97c0",
+      "arch": "noarch",
+      "repository": "luci",
+      "file": "luci-app-natmap-26.288.69563~17f97c0.apk",
+      "sha256": "dd5a89650411b37ce376a589e751dfe4c31b17fe039932fd0da2e8a6a55fa455",
+      "size": 2674,
+      "index_hash": "566287b8c34ca5853edab2a8ed675abe4192830b093526559a3bce2fbffad532",
+      "depends": [
+        "libc",
+        "luci-base",
+        "natmap"
+      ]
+    },
+    {
+      "name": "luci-app-xfrpc",
+      "version": "26.288.69563~17f97c0",
+      "arch": "noarch",
+      "repository": "luci",
+      "file": "luci-app-xfrpc-26.288.69563~17f97c0.apk",
+      "sha256": "973c408aac6442d2a7221a3e574a7274b40808a6a256e77905bdac90d0ac802e",
+      "size": 3070,
+      "index_hash": "ab3f13539f8ed87534864dec49dac167e16c6c449fa1ae0a6dca92f4df016e9b",
+      "depends": [
+        "libc",
+        "luci-base",
+        "xfrpc"
+      ]
+    },
+    {
+      "name": "luci-i18n-ddns-zh-cn",
+      "version": "26.347.31868~dacb564",
+      "arch": "noarch",
+      "repository": "luci",
+      "file": "luci-i18n-ddns-zh-cn-26.347.31868~dacb564.apk",
+      "sha256": "fda851c667800b04b831b59c34e96eddad5fc6dc5bfa63069f3a17ac92004818",
+      "size": 5842,
+      "index_hash": "1a6a42aadd274ac2d610d7d756800036ccc80b5aa19c22d87409ab47b72631c5",
+      "depends": [
+        "libc",
+        "luci-app-ddns"
+      ]
+    },
+    {
+      "name": "luci-i18n-natmap-zh-cn",
+      "version": "26.344.75147~4ce9606",
+      "arch": "noarch",
+      "repository": "luci",
+      "file": "luci-i18n-natmap-zh-cn-26.344.75147~4ce9606.apk",
+      "sha256": "c693a1e3c7ad09adc22f3346f22246652ed0595bf82f8cfa4bd81cfa9c512abd",
+      "size": 1680,
+      "index_hash": "ac4535f4e6d09dfad917fd74f1d6bae0d4764684ac2ba65cd74a84ab16a23d18",
+      "depends": [
+        "libc",
+        "luci-app-natmap"
+      ]
+    },
+    {
+      "name": "luci-i18n-xfrpc-zh-cn",
+      "version": "26.347.31868~dacb564",
+      "arch": "noarch",
+      "repository": "luci",
+      "file": "luci-i18n-xfrpc-zh-cn-26.347.31868~dacb564.apk",
+      "sha256": "0d2060de068f9034dd4399078587d69b5739ce558ff88fb82950b62a1a01ec07",
+      "size": 2239,
+      "index_hash": "0c2f01118aec99bb1c6f437ba521cba3fbd9696792a3ed770b58edfaf426e0fd",
+      "depends": [
+        "libc",
+        "luci-app-xfrpc"
+      ]
+    },
+    {
+      "name": "natmap",
+      "version": "20260214-r1",
+      "arch": "aarch64_cortex-a53",
+      "repository": "packages",
+      "file": "natmap-20260214-r1.apk",
+      "sha256": "674a016faeda584bd199fd4c019d55e6a419043de6205b9750af33e35d86e416",
+      "size": 23861,
+      "index_hash": "9ce20d3a7893d80d55f70f23e4bc0c9c5318c41d69b52b83c59cb2ab5626f671",
+      "depends": [
+        "libc"
+      ]
+    },
+    {
+      "name": "xfrpc",
+      "version": "5.11.1004-r1",
+      "arch": "aarch64_cortex-a53",
+      "repository": "packages",
+      "file": "xfrpc-5.11.1004-r1.apk",
+      "sha256": "e5ca584b17b52f19d22474370bfbb79646abc3ed719e0c4843a6315db5c064c7",
+      "size": 196761,
+      "index_hash": "cbb096c3246b380188596542f195bd588168cd7e46fe430f7fd31aa67d61f852",
+      "depends": [
+        "libc",
+        "libevent2-7",
+        "libevent2-openssl7",
+        "libjson-c5",
+        "zlib"
+      ]
+    }
+  ],
+  "original_payload_sha256": {
+    "etc/config/ddns": "0a88c15ed3e4b95a96b0af0a855c00b4d4a267322f6aeccb3b8745a15e7e8c27",
+    "etc/config/natmap": "676d9908fb52145f968727b5a2c0cff0de84b5d80aa9bce561ef6e9f23b9b701",
+    "etc/config/xfrpc": "8cb698f460c5df3e1d0c91764793d2c38d039717a35a4f52de46a29e42756143",
+    "etc/init.d/xfrpc": "fce6b7ddee3904d790354a67a905931633da9e6b3098b6264db8c7747fbe6d5b",
+    "usr/bin/ddns": "34ded0eeee9a7da24ef9581f181226ee63defc020cbd926da70c6cb432f78b9a",
+    "usr/share/rpcd/acl.d/luci-app-ddns.json": "6126a0d27ea7235bfc550b36129c74f3f53b6e40d8ab076a92f6052919709415",
+    "www/luci-static/resources/view/xfrpc.js": "54750a79ffaeb4198db082258879c8557c0c7059e0457ace0cbda38d71e8d474"
+  },
+  "hardened_payload_sha256": {
+    "etc/config/ddns": "c18d29928b98dee1e7fb646524ccdc25f3dbd019dbc2477bcbcc615dbb8515e5",
+    "etc/config/xfrpc": "c3a15005d604e26524e001fa40db81577c568f6705ee8cfc8f8bf1fbe4c989de",
+    "etc/config/natmap": "77b935ac41735c190780a8ac6d779f7fb4d643d1975e516d23a49f256a9c686d",
+    "etc/init.d/xfrpc": "d7ab162b73609339e5f74d20e02a378f24098c8e4378326dd3376f42e9c5da6e",
+    "usr/bin/ddns": "f4a523b66fc4a3424fc51b1d46976f115fc9c3af451013bef6f2c093f31f5934",
+    "usr/share/rpcd/acl.d/luci-app-ddns.json": "6448ee27e1f157889225a591e00db869402191deb92c9a5f19a5fbdb7f61c178",
+    "www/luci-static/resources/view/xfrpc.js": "e7bc1f78f780f34d9f6482e4b344c1fc6327cd7b46e47c803cad9cc3ab39e426"
+  },
+  "public_payload_sha256": {
+    "www/luci-static/resources/view/natmap.js": "a7ea34598b61ae41320e5c0668469f47ad2d46b33f7646394699dc8fbb4a2d08",
+    "www/luci-static/resources/view/ddns/overview.js": "3e4c499969165f380eb27eb88bce0bc8b9ab7fde71a2b24b148207269248cac4",
+    "www/luci-static/resources/view/status/include/70_ddns.js": "530a01a33aa16c7b11407e889c9198257e84988da2a954e9df9bb09ee47a357f",
+    "usr/share/luci/menu.d/luci-app-xfrpc.json": "51c249abb3cdd03661723cd477f3303e3f9aa67b4ae9e6ea0affec2625334b2c",
+    "usr/share/luci/menu.d/luci-app-ddns.json": "3e2af617a53c059aa5173ff6d1ae825d11713396208e1bf6d566329ee65d3d54",
+    "usr/share/luci/menu.d/luci-app-natmap.json": "a4061f94606b1ee874605f118744f14c684815b8cff024218777624e71eac017",
+    "usr/share/rpcd/acl.d/luci-app-xfrpc.json": "47caf31b435879fd462779b4649c513100a3f27d8bf79bd08026070838002678",
+    "usr/share/rpcd/acl.d/luci-app-natmap.json": "994f14cda662d75203e80bd976481a6a1fc66e801c9ba335aa442890c8a1a6de",
+    "usr/lib/lua/luci/i18n/xfrpc.zh-cn.lmo": "d981c87dc89bb00b4b6816bb6cabe256ff47cc81c71b36787e5af5d0bd6b998c",
+    "usr/lib/lua/luci/i18n/natmap.zh-cn.lmo": "8de0dd35a92f941028d7cffadcc1a1c942314bd30177145d16a80adab54283c8",
+    "usr/lib/lua/luci/i18n/ddns.zh-cn.lmo": "e4a326ebcc4a8c01e25f2fe3225a834f75f94cf3465d3550b2dbda0cd2b8e5e6"
+  }
+}

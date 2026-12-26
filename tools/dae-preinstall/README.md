@@ -58,8 +58,8 @@ are not changed. The daemon needs an explicit user-configured setup.
 
 ## First migration is not a normal unattended upgrade
 
-This core removes former preinstalled OpenClash/Mihomo, AdGuard Home and
-Tailscale. The existing updater's extra-package restoration intentionally
+This core removes former preinstalled OpenClash/Mihomo, AdGuard Home,
+Tailscale and Lucky. The existing updater's extra-package restoration intentionally
 excludes previous ROM defaults. Checking it still cannot recover these
 services. Preserve the old automatic-update catalog until the user explicitly
 approves a migration policy and tests it. Run migration-check.sh on the OLD

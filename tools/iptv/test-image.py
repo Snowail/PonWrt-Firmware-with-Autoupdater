@@ -144,7 +144,12 @@ def main(out,iptv_qemu):
         speed=subprocess.run(run+['/usr/bin/openssl','speed','-evp','aes-128-gcm','-aead','-seconds','1'],capture_output=True,timeout=90,check=True,text=True)
         assert 'AES-128-GCM' in speed.stdout and '16384 bytes' in speed.stdout,speed.stdout
         print('PASS actual ARM64 openssl version and AES-128-GCM AEAD 1-second speed; no performance claim')
-        lucky_privacy(root,run,work)
+        if (root/"usr/bin/lucky").exists():
+            lucky_privacy(root,run,work)
+        else:
+            assert not (root/"usr/libexec/lucky-watchdog").exists()
+            assert (root/"etc/apk/keys/ponwrt-lucky-v1.pem").is_file()
+            print("PASS optional Lucky absent; independent signed source retained")
         # Older runner QEMU linux-user reports ENOPROTOOPT for the valid
         # IP_MULTICAST_IF call. Use precisely the newer static emulator already
         # verified locally; this does not change the image or test host kernel.

@@ -34,7 +34,7 @@
 | 界面、升级 | `luci-theme-aurora`、LuCI 简体中文、`luci-compat`、`luci-app-ponwrt-update`、`curl`、`jsonfilter`、`ca-bundle` |
 | DNS | dnsmasq（保留 DHCP/本地域名），DAE 可选 DNS 分流与域名阻断（默认不启用） |
 | 代理 | 官方 DAE 2.1.3-r1、LuCI DAE、中文、GeoIP/GeoSite（源码候选） |
-| DDNS、FRP、网络唤醒与公网服务 | `lucky`、`luci-app-lucky` |
+| DDNS、NAT端口映射、FRP 客户端 | `ddns-scripts`（含常用服务和 Cloudflare）、`natmap`、`xfrpc` 及各自 LuCI/中文 |
 | UPnP | `luci-app-upnp`、`miniupnpd-nftables` |
 | 远程组网 | `zerotier`、`luci-app-zerotier`、`wireguard-tools`、`kmod-wireguard`、`luci-proto-wireguard` |
 | NPU 与 SoC 监控 | `luci-app-airoha-npu`（测试候选 1.4.0-r3：拓扑、终端流量、PPE、PSE、CPU 状态、受限运行时控制及限时烤机） |
@@ -43,7 +43,7 @@
 | 局域网扩展（源码候选） | etherwake、p910nd、USB 打印与蜂窝 modem 驱动、原生 NTP |
 | 诊断 | `iperf3`、`bind-dig`、`ethtool-full`、`htop`、`openssl-util` |
 
-全新安装默认关闭 DAE、Lucky、UPnP 和 IPTV。由用户在 LuCI 中选择是否启用。OpenClash/Mihomo、AdGuard Home、Tailscale 及 OpenClash 专用 Ruby 依赖不再预装；仍可通过现有软件包页面或可信来源按需安装，保留已有配置，不新设功能商店。完整固件的实际依赖与版本见该次 Release 附带的 `.manifest`。
+全新安装默认关闭 DAE、DDNS、NATMap、xfrpc、UPnP 和 IPTV。由用户在 LuCI 中选择是否启用。OpenClash/Mihomo、AdGuard Home、Tailscale、Lucky 及 OpenClash 专用 Ruby 依赖不再预装；仍可通过现有软件包页面或可信来源按需安装，保留已有配置，不新设功能商店。完整固件的实际依赖与版本见该次 Release 附带的 `.manifest`。
 
 ### 额外特性
 
@@ -59,12 +59,13 @@
 
 - **DAE 内核支持（测试分支，AN7581 / AN7583）**：开启内核 BTF（`/sys/kernel/btf/vmlinux`）、BPF/JIT、TC-BPF、cgroup、kprobe/trace、stream parser、NETKIT，并内置同一内核 ABI 编译的 `kmod-sched-core`、`kmod-sched-bpf`、`kmod-veth`、`kmod-xdp-sockets-diag` 和官方空的 `vmlinux-btf-builtin` 能力包；预装签名验证的[官方 DAE 2.1.3](https://github.com/daeuniverse/dae/tree/0d85246c7aec30ca02bf82fcae213587f162de5c)、LuCI DAE、共享库、中文及完整 GeoIP/GeoSite；使用[官方 DAE OpenWrt APK 软件源](https://daeuniverse.org/openwrt/)的 @daeuniverse 用户态分支，固定包身份、SHA256、签名索引及公钥见 [inputs.json](tools/dae-preinstall/inputs.json)。不添加官方 OpenWrt 6.12 kmods/BTF 源，也不安装 honk/daed。默认 enabled=0，无代理订阅、节点、LAN/WAN hook 或 DNS 监听，不修改 dnsmasq、DHCP、防火墙或路由；首次启用需明确配置。完整调试符号仅保留于 CI 构建产物，不放入固件。实际运行与性能需设备测试。
 
-- **Lucky 独立 APK 软件源**：新固件（AN7581 / AN7583）内置签名软件源及公钥，支持通过 LuCI「系统 → 软件包」或 `apk update`、`apk upgrade lucky luci-app-lucky luci-i18n-lucky-zh-cn` 单独升级，无需重新刷机，保留现有配置。默认关闭 Lucky。[软件源](https://raw.githubusercontent.com/Snowail/PonWrt-Firmware-with-Autoupdater/lucky-apk-v1/aarch64_cortex-a53/packages.adb) · [版本与 ABI 配置](lucky-feed.json) · [维护者签名初始化](tools/lucky/bootstrap.ps1)。不要执行全量 `apk upgrade` 或关闭验签。
+- **Lucky 独立 APK 软件源**：新固件（AN7581 / AN7583）内置签名软件源及公钥，不默认预装 Lucky；可通过 LuCI「系统 → 软件包」或 `apk update` 后 `apk add lucky luci-app-lucky luci-i18n-lucky-zh-cn` 按需安装，之后单独升级。每日独立签名源检查不变，保留旧配置。[软件源](https://raw.githubusercontent.com/Snowail/PonWrt-Firmware-with-Autoupdater/lucky-apk-v1/aarch64_cortex-a53/packages.adb) · [版本与 ABI 配置](lucky-feed.json) · [维护者签名初始化](tools/lucky/bootstrap.ps1)。不要执行全量 `apk upgrade` 或关闭验签。
 - **LuCI 接口状态修复**：无协议（`none`）接口在 netifd 未返回 IPv4/IPv6 地址时，显示底层设备的实际地址（例如 ZeroTier），过滤 IPv6 链路本地地址（`fe80::/10`）；不影响其他协议、已存在的接口地址与网络配置。
 - **统一 APK 代理（全部支持机型）**：系统 → 软件包，在「配置 apk」后选择「设置代理」，与系统 → 备份与更新共用 `/etc/ponwrt-update.proxy`。两页均直接显示代理输入框，无需切换显示/隐藏。配置后，LuCI 和 SSH 的所有 HTTP(S) APK 请求优先走该代理；留空沿用原网络后端，代理下载失败时尝试直连。HTTPS 证书与 APK 签名均保持校验。该下载层使用经过定制的 apk-openssl 3.0.5-r6，后续升级系统 apk 包可能覆盖此定制。
 - **可选恢复额外软件包（全部支持机型）**：在线更新刷写确认框新增「恢复额外安装的软件包」，默认不选；只记录用户额外主动安装的包名，与旧固件预装包及自动依赖区分，不复制旧 APK 数据库、world、包文件或版本固定。新固件启动后等待软件源可用，使用新软件源、共享代理及原有签名/TLS 校验逐包安装，已预装的包不重复安装。内核/核心系统包、来源或版本受限的包、需要替换现有系统组件的包不自动恢复；不可用的包留在失败清单，等待手动重试，自动尝试有限且不阻塞开机。手动上传/清空配置刷写不新增恢复行为。在线更新对 FIT/UBI 机型在刷写前读取实际可回收 FIT、rootfs_data 与空闲 UBI LEB 容量，排除校准及引导卷，并预留至少 16 MiB 写入区，容量不明或不足则阻止刷写。
-- **精简核心与迁移（仅源码候选，未组装或发布）**：DAE 代替默认 OpenClash/Mihomo、AdGuard Home；Tailscale 改按需安装，Lucky、ZeroTier、WireGuard、已验证的 DAE BTF 内核、现有软件包代理和更新功能保留。DAE 的 DNS 分流与 `reject` 可用于域名阻断，不等价 AdGuard Home 的查询日志、拦截统计、按客户端策略或过滤列表界面。保留 dnsmasq DHCP 和本地域名解析；需要 DAE 独立 DNS 监听时需用户调配、避免回环 DNS，默认不做。官方完整 Geo 数据只增加约 2.6 MiB，保留默认依赖，禁止伪造空包。可选示例（仅在已正确配置并启用 DAE DNS 时，在 `dns.routing.request` 的 fallback 之前添加确实希望屏蔽的域名，如 `qname(full: ads.example.org) -> reject`；也可用已核验的 `geosite:category-ads-all` 数据集按需配置，不默认采用）。配置和节点由用户自行提供，不含自带订阅。
-- **首次精简迁移必须人工确认**：旧版自动恢复特意排除旧 ROM/world 中预装的包，即使勾选“恢复额外安装的软件包”，也不会恢复旧预装 OpenClash、AdGuard Home、Tailscale。不能把此候选直接发布到旧固件的在线更新目录；先从旧设备在本地 LAN 管理入口运行 [只读预检](tools/dae-preinstall/migration-check.sh)，确认旧服务已主动停止/禁用、正常 DNS 和有线管理均可用（仅靠已有 Tailscale 远程连接不可操作），确认私有配置已单独备份，再选择手动测试镜像。若仍使用任何旧服务，继续旧版直到迁移或自行重新安装可信兼容包；OpenClash 没有已核验可用于当前固件的独立签名 APK 源，不承诺自动安装/恢复旧核心。新镜像保留旧服务标准配置路径、DAE配置目录和已有 package restore；用户自定义状态/目录需在旧设备另行私密备份，新的 keep 规则不能追溯覆盖第一次升级。不得清理用户配置或自动重启旧服务。需过渡方案得到实机验证以后才能改变正式自动更新目录。
+- **精简核心与迁移（仅源码候选，未组装或发布）**：DAE 代替默认 OpenClash/Mihomo、AdGuard Home；Tailscale、Lucky 改按需安装，ZeroTier、WireGuard、已验证的 DAE BTF 内核、现有软件包代理和更新功能保留。DAE 的 DNS 分流与 `reject` 可用于域名阻断，不等价 AdGuard Home 的查询日志、拦截统计、按客户端策略或过滤列表界面。保留 dnsmasq DHCP 和本地域名解析；需要 DAE 独立 DNS 监听时需用户调配、避免回环 DNS，默认不做。官方完整 Geo 数据只增加约 2.6 MiB，保留默认依赖，禁止伪造空包。可选示例（仅在已正确配置并启用 DAE DNS 时，在 `dns.routing.request` 的 fallback 之前添加确实希望屏蔽的域名，如 `qname(full: ads.example.org) -> reject`；也可用已核验的 `geosite:category-ads-all` 数据集按需配置，不默认采用）。配置和节点由用户自行提供，不含自带订阅。
+- **轻量公网连接（源码候选）**：DDNS 2.8.7-r5 + Cloudflare/通用服务、NATMap 20260214-r1、xfrpc 5.11.1004-r1（FRP 客户端，需自备兼容 frps，不是服务端），官方 A53 软件源共14包（含 LuCI、中文和 libevent 依赖），签名索引和 APK 校验值固定见 [inputs.json](tools/light-services/inputs.json)，因含安全修补保留精确 APK 版本固定，待审核再升级，不能全量升级覆盖修补。默认没有域名/凭据/STUN服务器/远端FRPS/示例SSH端口，不自动申请映射或改防火墙。DDNS 自定义服务下载强制 HTTPS/CA 验证及安全文件名，xfrpc 使用与实际 init 一致的启用和代理类型、私有配置文件，真实配置须验证后启动。NATMap 仅适合运营商 NAT/公网网络条件允许的端口映射，不能保证突破 CGNAT。三项仅覆盖 DDNS、NAT 映射与 FRP 客户端，不替代 Lucky 的 ACME 证书自动化、Web 反代、内网工具及所有协议能力；仍使用现有软件包页按需安装 Lucky。
+- **首次精简迁移必须人工确认**：旧版自动恢复特意排除旧 ROM/world 中预装的包，即使勾选“恢复额外安装的软件包”，也不会恢复旧预装 OpenClash、AdGuard Home、Tailscale、Lucky。不能把此候选直接发布到旧固件的在线更新目录；先从旧设备在本地 LAN 管理入口运行 [只读预检](tools/dae-preinstall/migration-check.sh)，确认旧服务已主动停止/禁用、正常 DNS 和有线管理均可用（仅靠已有 Tailscale 远程连接不可操作），确认私有配置已单独备份，再选择手动测试镜像。若仍使用任何旧服务，继续旧版直到迁移或自行重新安装可信兼容包；OpenClash 没有已核验可用于当前固件的独立签名 APK 源，不承诺自动安装/恢复旧核心。新镜像保留旧服务标准配置路径（含 /etc/config/lucky、/etc/config/lucky.daji/ 和 /etc/lucky/）、DAE配置目录和已有 package restore；用户自定义状态/目录需在旧设备另行私密备份，新的 keep 规则不能追溯覆盖第一次升级。不得清理用户配置或自动重启旧服务。需过渡方案得到实机验证以后才能改变正式自动更新目录。
 
 ## 三、设备支持列表
 

@@ -45,6 +45,19 @@ class ConfigurationTests(unittest.TestCase):
         self.assertIn("CONFIG_PACKAGE_luci-app-ddns=n", result)
         self.assertIn("CONFIG_PACKAGE_frpc=n", result)
 
+    def test_lucky_is_optional_but_feed_only_build_can_select(self):
+        from unittest.mock import patch
+        config=f"CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_{DEVICE}=y\nCONFIG_PACKAGE_lucky=y\nCONFIG_PACKAGE_luci-app-lucky=y\n"
+        with patch.dict(os.environ,{"PONWRT_LUCKY_ONLY":"0"}):
+            result=prepare(config,"an7581",DEVICE,[])
+            self.assertIn("CONFIG_PACKAGE_lucky=n",result)
+            self.assertIn("CONFIG_PACKAGE_luci-app-lucky=n",result)
+        with patch.dict(os.environ,{"PONWRT_LUCKY_ONLY":"1"}):
+            result=prepare(config,"an7581",DEVICE,["CONFIG_PACKAGE_lucky=y","CONFIG_PACKAGE_luci-app-lucky=y","CONFIG_PACKAGE_luci-i18n-lucky-zh-cn=y"])
+            self.assertIn("CONFIG_PACKAGE_lucky=y",result)
+            self.assertIn("CONFIG_PACKAGE_luci-app-lucky=y",result)
+            self.assertIn("CONFIG_PACKAGE_luci-i18n-lucky-zh-cn=y",result)
+
     def test_only_requested_device_and_required_package(self):
         base = "\n".join([
             f"CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_{DEVICE}=y",

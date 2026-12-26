@@ -29,7 +29,7 @@ class Guards(unittest.TestCase):
         saved=world.read_bytes();subprocess.run(["sh",str(p)],check=True);self.assertEqual(world.read_bytes(),saved)
     def test_migration_states(self):
         b=self.d/"bin";init=self.d/"etc/init.d"
-        for a in ("openclash","adguardhome","tailscale"):
+        for a in ("openclash","adguardhome","tailscale","lucky"):
             self.executable(init/a,"#!/bin/sh\nexit 0\n")
         self.executable(b/"uci",'''#!/bin/sh
 if [ "$*" = "-q show dhcp" ]; then printf '%s\\n' "${DNS:-dhcp.@dnsmasq[0].port='53'}"; exit; fi
@@ -37,6 +37,8 @@ case "$*" in
     *openclash*) app=openclash;;
     *adguardhome*) app=adguardhome;;
     *tailscale*) app=tailscale;;
+    *lucky*configdir*) echo "${LUCKY_DIR:-/etc/config/lucky.daji}"; exit;;
+    *lucky*) app=lucky;;
 esac
 [ "$app" != "$UNKNOWN" ] || exit 1
 if [ "$app" = "$ENABLED" ]; then echo 1; else echo 0; fi
@@ -46,7 +48,7 @@ if [ "$app" = "$ENABLED" ]; then echo 1; else echo 0; fi
         self.executable(b/"jsonfilter",'#!/bin/sh\ncat >/dev/null\nexit 1\n')
         s=(R/"tools/dae-preinstall/migration-check.sh").read_text().replace('PATH=/usr/sbin:/usr/bin:/sbin:/bin','PATH='+str(b)+':/usr/bin:/bin').replace('/etc/init.d/',str(init)+'/')
         p=self.d/"mig.sh";self.executable(p,s)
-        for env,rc in [({},0),({"ENABLED":"openclash"},2),({"RUNNING":"tailscaled"},2),({"UNKNOWN":"adguardhome"},2),({"UBUSFAIL":"1"},2),({"DNS":"dhcp.@dnsmasq[0].port='0'\nprivate-key=secret"},2),({"DNS":"dhcp.@dnsmasq[0].server='127.0.0.1#5353'\nprivate-key=secret"},2)]:
+        for env,rc in [({},0),({"ENABLED":"openclash"},2),({"ENABLED":"lucky"},2),({"RUNNING":"lucky"},2),({"LUCKY_DIR":"/private/secret"},2),({"RUNNING":"tailscaled"},2),({"UNKNOWN":"adguardhome"},2),({"UBUSFAIL":"1"},2),({"DNS":"dhcp.@dnsmasq[0].port='0'\nprivate-key=secret"},2),({"DNS":"dhcp.@dnsmasq[0].server='127.0.0.1#5353'\nprivate-key=secret"},2)]:
             x=subprocess.run(["sh",str(p)],env=os.environ|env,capture_output=True,text=True)
             self.assertEqual(x.returncode,rc,(env,x.stdout,x.stderr))
             self.assertNotIn("secret",x.stdout+x.stderr)
@@ -57,8 +59,8 @@ if [ "$app" = "$ENABLED" ]; then echo 1; else echo 0; fi
         self.assertNotIn("vmlinux-btf",packages)
         for r in LOCK["repositories"].values():self.assertNotIn("/kmods/",r["url"])
         selected=set((R/"public-packages.txt").read_text().split())
-        self.assertTrue({"lucky","luci-app-lucky","wireguard-tools","luci-app-ponwrt-iptv"}<=selected)
-        self.assertFalse(selected&{"adguardhome","tailscale","luci-app-openclash"})
+        self.assertTrue({"ddns-scripts","luci-app-ddns","natmap","luci-app-natmap","xfrpc","luci-app-xfrpc","wireguard-tools","luci-app-ponwrt-iptv"}<=selected)
+        self.assertFalse(selected&{"adguardhome","tailscale","luci-app-openclash","lucky","luci-app-lucky"})
         cfg=(R/"tools/dae-preinstall/config.dae").read_text()
         self.assertNotIn("subscription {",cfg);self.assertNotIn("node {",cfg)
         self.assertNotIn("lan_interface:",cfg);self.assertNotIn("wan_interface:",cfg)

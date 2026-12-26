@@ -10,7 +10,7 @@ rootfs=$(cat "$work/test-rootfs-path")
 test -x "$host_apk" && test -d "$rootfs"
 feed="$work/lucky-reuse/feed"
 if [[ ! -s "$feed/packages.adb" ]]; then
-    # Fresh full builds already contain Lucky's pinned packages; still test
+    # Lucky is optional; independently fetch its signed packages to test
     # consumers against the real independently signed public feed.
     stage="$work/lucky-qa"; feed="$stage/feed"
     mkdir -p "$feed" "$stage/root/etc/apk/keys" "$stage/root/etc/apk/repositories.d" "$stage/root/var/cache/apk"

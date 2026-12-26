@@ -1,6 +1,3 @@
-lucky
-luci-app-lucky
-luci-i18n-lucky-zh-cn
 luci-app-upnp
 miniupnpd-nftables
 luci-proto-wireguard
@@ -38,3 +35,14 @@ kmod-usb-net-cdc-ncm
 kmod-usb-serial-option
 kmod-usb-acm
 etherwake
+ddns-scripts
+ddns-scripts-cloudflare
+ddns-scripts-services
+luci-app-ddns
+luci-app-natmap
+luci-app-xfrpc
+luci-i18n-ddns-zh-cn
+luci-i18n-natmap-zh-cn
+luci-i18n-xfrpc-zh-cn
+natmap
+xfrpc

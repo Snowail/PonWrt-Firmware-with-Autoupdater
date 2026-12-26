@@ -22,12 +22,12 @@ class ImageBuilderPackagesTests(unittest.TestCase):
     def test_old_base_does_not_restore_lucky_duplicates(self):
         names = ["lucky", "ddns-scripts", "ddns-scripts-cloudflare", "luci-app-wol", "etherwake", "frpc"]
         metadata = "\n\n".join("Package: " + name + "\nVersion: 1" for name in names)
-        self.assertEqual(module.resolve(set(names), metadata, [name + "-1.apk" for name in names]), ["etherwake", "lucky"])
+        self.assertEqual(module.resolve(set(names), metadata, [name + "-1.apk" for name in names]), ["ddns-scripts", "ddns-scripts-cloudflare", "etherwake"])
 
     def test_old_heavy_defaults_are_excluded_but_other_features_remain(self):
         names = ["luci-base", "adguardhome", "luci-app-adguardhome", "luci-i18n-adguardhome-zh-cn", "tailscale", "luci-app-tailscale-community", "luci-app-openclash", "ruby-yaml", "libruby4.0", "zerotier", "lucky", "etherwake"]
         metadata="\n\n".join("Package: "+n for n in names)
-        self.assertEqual(module.resolve(set(names),metadata,[n+"-1.apk" for n in names]),["etherwake","luci-base","lucky","zerotier"])
+        self.assertEqual(module.resolve(set(names),metadata,[n+"-1.apk" for n in names]),["etherwake","luci-base","zerotier"])
 
     def test_only_real_binary_packages_are_installed(self):
         metadata = "Package: dnsmasq-full\nVersion: 1\n\nPackage: u-boot-test\nBuild-Only: 1\n\nPackage: libexample\nABIVersion: 2026\n"

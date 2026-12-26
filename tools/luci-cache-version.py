@@ -17,6 +17,7 @@ EXTRA = ("usr/bin/ponwrt-update-check", "usr/libexec/ponwrt-package-restore",
          "usr/libexec/rpcd/luci.airoha_npu", "usr/libexec/rpcd/ponwrt.local",
          "usr/libexec/rpcd/ponwrt.gameblock", "usr/libexec/ponwrt-gameblock.lua",
          "usr/libexec/daeuniverse-pkg", "usr/share/ponwrt/dae-packages.json",
+         "usr/bin/ddns", "etc/init.d/xfrpc",
          "usr/sbin/ponwrt-uboot", "usr/share/ponwrt/uboot/trust.conf",
          "usr/share/ponwrt/uboot/verify-fip.lua")
 REQUIRED = (HEADER, "www/luci-static/resources/view/network/interfaces.js",

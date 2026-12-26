@@ -11,3 +11,6 @@
 /etc/tailscale/tailscaled.state
 /etc/config/dae
 /etc/dae/
+/etc/config/lucky
+/etc/config/lucky.daji/
+/etc/lucky/

@@ -74,18 +74,8 @@ with open(sys.argv[2], 'a') as stream:
     stream.write(f"kernel={kernel}\nupstream_time={sys.argv[3]}\ndisplay_version={display}\n")
 PY
 PACKAGES="$(python3 "$REPO_DIR/tools/imagebuilder-packages.py" "$WORK_DIR/ib" "$BASE_DIR/packages.txt" "$REPO_DIR/public-packages.txt")"
-if [[ "${PONWRT_REUSE_LUCKY_BASE:-0}" == 1 ]]; then
-    bash "$REPO_DIR/tools/lucky/reuse-base.sh" "$WORK_DIR/ib" "$WORK_DIR/source/files" "$REPO_DIR/lucky-feed.json" "$WORK_DIR/lucky-reuse"
-    if [[ "${PONWRT_LUCKY_IPTV_TEST:-0}" == 1 ]]; then
-        bash "$REPO_DIR/tools/lucky-test/apply.sh" "$WORK_DIR/ib/staging_dir/host/bin/apk" "$WORK_DIR/lucky-reuse" "$WORK_DIR/source/files"
-    fi
-    # Replace bare package requests with exact new versions, not duplicates.
-    for name in lucky luci-app-lucky luci-i18n-lucky-zh-cn; do
-        version=$(grep -E "^$name=" "$WORK_DIR/lucky-reuse/pinned.txt")
-        PACKAGES="$(printf '%s\n' $PACKAGES | awk -v n="$name" '$0!=n' | xargs)"
-        PACKAGES+=" $version"
-    done
-fi
+# The independent signed Lucky feed/public key is retained by install.sh,
+# but no Lucky APK or private test patch is staged in this core candidate.
 proxy_enabled=0
 core_mode=dae
 if [[ "${PONWRT_APK_PROXY_TEST_ASSEMBLY:-0}" == 1 ]]; then
@@ -95,7 +85,7 @@ if [[ "${PONWRT_APK_PROXY_TEST_ASSEMBLY:-0}" == 1 ]]; then
     incoming="${PROXY_TEST_PACKAGES:?}"
 elif [[ "${PONWRT_APK_PROXY_ASSEMBLY:-0}" == 1 ]]; then
     if [[ "${PONWRT_LUCKY_IPTV_TEST:-0}" == 1 ]]; then
-        [[ "${GITHUB_REF:-}" == refs/heads/lucky-iptv-dae-test || ( "${GITHUB_REF:-}" == refs/heads/dae-kernel-support-test && "${PONWRT_DAE_KERNEL_TEST:-0}" == 1 ) || ( "${GITHUB_REF:-}" == refs/heads/dae-core-preinstall-test && "${PONWRT_DAE_KERNEL_TEST:-0}" == 1 ) ]]
+        [[ "${GITHUB_REF:-}" == refs/heads/lucky-iptv-dae-test || ( "${GITHUB_REF:-}" == refs/heads/dae-kernel-support-test && "${PONWRT_DAE_KERNEL_TEST:-0}" == 1 ) || ( "${GITHUB_REF:-}" == refs/heads/dae-core-preinstall-test && "${PONWRT_DAE_KERNEL_TEST:-0}" == 1 ) || ( "${GITHUB_REF:-}" == refs/heads/ponwrt-core-feature-integration-test && "${PONWRT_DAE_KERNEL_TEST:-0}" == 1 ) ]]
     else
         [[ "${GITHUB_REF:-}" == refs/heads/main ]]
     fi
@@ -109,7 +99,7 @@ if [[ "$proxy_enabled" == 1 ]]; then
     bash "$REPO_DIR/tools/apk-proxy/install-packages.sh" "$WORK_DIR/ib" "$WORK_DIR/source/files" "$WORK_DIR/proxy-userspace" "$incoming" "$core_mode"
     if [[ "$core_mode" == dae ]]; then
         PACKAGES="$(printf '%s\n' $PACKAGES | awk '$0!="apk-openssl" && $0!="dae" && $0!="luci-app-dae" && $0!="luci-lib-daeuniverse" && $0!="luci-i18n-daeuniverse-zh-cn" && $0!="v2ray-geoip" && $0!="v2ray-geosite" && $0!="coreutils" && $0!="coreutils-timeout" && $0!="flock"' | xargs)"
-        PACKAGES+=" apk-openssl=3.0.5-r6 $(xargs < "$WORK_DIR/proxy-userspace/dae/pins.txt")"
+        PACKAGES+=" apk-openssl=3.0.5-r6 $(xargs < "$WORK_DIR/proxy-userspace/dae/pins.txt") $(xargs < "$WORK_DIR/proxy-userspace/light/pins.txt")"
     else
         PACKAGES="$(printf '%s\n' $PACKAGES | awk '$0!="apk-openssl" && $0!="bash" && $0!="ruby" && $0!="ruby-yaml" && $0!="unzip"' | xargs)"
         PACKAGES+=" apk-openssl=3.0.5-r6 luci-app-openclash=0.48.002 bash ruby ruby-yaml unzip"
@@ -132,11 +122,12 @@ cache_manifest="$WORK_DIR/luci-resource-version.json"
 cache_args=(--lock "local-services-packages=$REPO_DIR/tools/local-services/packages.txt" --lock "local-services-kernel=$REPO_DIR/tools/local-services/kernel-packages.fragment" --lock "local-services-patch=$REPO_DIR/tools/local-services/patch-views.py" --pin "$luci_pin" --lock "sources.lock.json=$REPO_DIR/sources.lock.json" --lock "lucky-feed.json=$REPO_DIR/lucky-feed.json" --lock "public-source-fetch=$REPO_DIR/tools/fetch-pinned-github.sh")
 if [[ "${PONWRT_LUCKY_IPTV_TEST:-0}" == 1 ]]; then
     cache_args+=(--lock "iptv-inputs.json=$REPO_DIR/tools/iptv/inputs.json")
-    cache_args+=(--lock "lucky-test-inputs.json=$REPO_DIR/tools/lucky-test/inputs.json")
+    # Lucky optional package fixture is tested separately, not installed here.
 fi
 if [[ "$proxy_enabled" == 1 ]]; then
     cache_args+=(--lock "proxy-inputs.json=$REPO_DIR/tools/apk-proxy/test-inputs.json")
     if [[ "$core_mode" == dae ]]; then
+        for f in inputs.json stage.py harden.py immortalwrt-snapshots.pem; do cache_args+=(--lock "light-$f=$REPO_DIR/tools/light-services/$f"); done
         for f in inputs.json stage.py config.dae daeuniverse.pem openwrt-25.12.pem; do
             cache_args+=(--lock "dae-$f=$REPO_DIR/tools/dae-preinstall/$f")
         done
@@ -159,7 +150,7 @@ bash "$REPO_DIR/tools/fetch-pinned-github.sh" immortalwrt/luci "$luci_pin" "modu
 node "$REPO_DIR/tests/test-luci-cache-loader.js" "$WORK_DIR/luci-loader.js" "$header" "$cache_manifest"
 # Do not expose the read-only API credential to package install scripts.
 unset GH_TOKEN GITHUB_TOKEN
-disabled_services="tailscale"
+disabled_services="tailscale ddns"
 # DAE upstream boot guard reads enabled=0; retain boot link so future
 # explicit enablement works without UCI scripts touching network on fresh boot.
 if [[ "${PONWRT_LUCKY_IPTV_TEST:-0}" == 1 ]]; then disabled_services+=" igmpproxy udpxy"; fi
@@ -212,10 +203,7 @@ manifest=("$OUT_DIR"/*.manifest)
 while IFS= read -r pkg || [[ -n "$pkg" ]]; do
     grep -q "^$pkg " "${manifest[0]}" || { echo "Missing package: $pkg"; exit 1; }
 done < "$REPO_DIR/public-packages.txt"
-for spec in "lucky $(jq -r '.core+"-r"+(.package_release|tostring)' "$REPO_DIR/lucky-feed.json")"             "luci-app-lucky $(jq -r .luci "$REPO_DIR/lucky-feed.json")"; do
-    read -r name version <<< "$spec"
-    grep -Fxq "$name - $version" "${manifest[0]}"
-done
+python3 "$REPO_DIR/tools/light-services/verify-root.py" "$rootfs" "${manifest[0]}"
 case "$PONWRT_DEVICE" in *hg5380a*|*hg5580a*) grep -q '^kmod-airoha-paged-bosa ' "${manifest[0]}";; esac
 if [[ "$PONWRT_DEVICE" == nokia_xg-040g-md-ubi ]]; then
     image_bytes=$(stat -c %s "$OUT_DIR"/*-squashfs-sysupgrade.itb)

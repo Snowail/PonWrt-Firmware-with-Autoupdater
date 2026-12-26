@@ -1,6 +1,3 @@
-luci-app-ddns*
-luci-i18n-ddns-*
-ddns-scripts*
 ddns-go
 luci-app-frpc
 luci-i18n-frpc-*
@@ -30,3 +27,6 @@ luci-i18n-openclash-*
 ruby
 ruby-*
 libruby*
+lucky
+luci-app-lucky
+luci-i18n-lucky-*

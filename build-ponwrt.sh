@@ -72,8 +72,14 @@ while IFS= read -r pkg || [[ -n "$pkg" ]]; do
   if [[ "${PONWRT_DAE_KERNEL_TEST:-0}" == 1 ]] && jq -e --arg name "$pkg" '.packages[]|select(.name==$name)' "$REPO_DIR/tools/iptv/inputs.json" >/dev/null; then
     continue
   fi
+  # Official signed light-service APKs are staged separately, not compiled from older recipes.
+  if jq -e --arg name "$pkg" '.packages[]|select(.name==$name)' "$REPO_DIR/tools/light-services/inputs.json" >/dev/null; then continue; fi
   EXTRA_PACKAGES+=("CONFIG_PACKAGE_${pkg}=y")
 done < "$REPO_DIR/public-packages.txt"
+if [[ "${PONWRT_LUCKY_ONLY:-0}" == 1 ]]; then
+  # The independent Lucky feed-only workflow remains functional.
+  for pkg in lucky luci-app-lucky luci-i18n-lucky-zh-cn; do EXTRA_PACKAGES+=("CONFIG_PACKAGE_${pkg}=y"); done
+fi
 # Both SoCs share the same reviewed kernel features; DAE userspace is staged separately.
 mapfile -t dae_config < "$REPO_DIR/tools/dae-kernel/config.fragment"
 EXTRA_PACKAGES+=("${dae_config[@]}")
@@ -382,5 +388,9 @@ manifest=("$OUT_DIR"/*.manifest)
 while IFS= read -r pkg || [[ -n "$pkg" ]]; do
   grep -q "^$pkg " "${manifest[0]}" || { echo "镜像缺少 $pkg"; exit 1; }
 done < "$REPO_DIR/public-packages.txt"
+if [[ "${PONWRT_LUCKY_ONLY:-0}" == 1 ]]; then
+  # The independent Lucky feed-only workflow remains functional.
+  for pkg in lucky luci-app-lucky luci-i18n-lucky-zh-cn; do EXTRA_PACKAGES+=("CONFIG_PACKAGE_${pkg}=y"); done
+fi
 ls -lh "$OUT_DIR"
 say "完成"

@@ -13,6 +13,7 @@ fi
 if [[ "$core_mode" == dae ]]; then
     python3 "$repo/tools/apk-proxy/select-packages.py" "$apk" "$ib/packages" "$incoming" "$stage/feed" -
     python3 "$repo/tools/dae-preinstall/stage.py" "$apk" "$ib/packages" "$files" "$stage/feed" "$stage/dae"
+    python3 "$repo/tools/light-services/stage.py" "$apk" "$ib/packages" "$files" "$stage/feed" "$stage/light"
 else
 url=$(jq -er .openclash.apk "$cfg")
 curl -fsSL --retry 5 --retry-all-errors "$url" -o "$stage/oc/luci-app-openclash-0.48.002.apk"

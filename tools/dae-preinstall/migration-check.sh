@@ -4,7 +4,7 @@
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 bad=0
-for spec in 'openclash:clash_meta:openclash.config.enable' 'adguardhome:AdGuardHome:adguardhome.config.enabled' 'tailscale:tailscaled:tailscale.settings.service_enabled'; do
+for spec in 'openclash:clash_meta:openclash.config.enable' 'adguardhome:AdGuardHome:adguardhome.config.enabled' 'tailscale:tailscaled:tailscale.settings.service_enabled' 'lucky:lucky:lucky.@lucky[0].enabled'; do
     app=${spec%%:*}; rest=${spec#*:}; proc=${rest%%:*}; opt=${rest#*:}
     value="$(uci -q get "$opt" 2>/dev/null)"
     running=no; pidof "$proc" >/dev/null 2>&1 && running=yes
@@ -13,6 +13,11 @@ for spec in 'openclash:clash_meta:openclash.config.enable' 'adguardhome:AdGuardH
     fi
     if [ ! -x "/etc/init.d/$app" ] && [ "$running" = no ]; then
         printf '%s: absent\n' "$app"; continue
+    fi
+    if [ "$app" = lucky ]; then
+        path="$(uci -q get lucky.@lucky[0].configdir)"
+        case "$path" in ""|/etc/config/lucky.daji) ;; *) echo "lucky: custom config path requires private manual backup"; bad=1;; esac
+        echo "lucky: review DDNS, proxy, port forwarding, ACME, WoL and other configured services before migration"
     fi
     case "$value" in 0|off|false|disabled|no) enabled=no;; 1|on|true|enabled|yes) enabled=yes;; *) enabled=unknown;; esac
     # ubus procd state is a second signal; cannot claim a safe stopped state

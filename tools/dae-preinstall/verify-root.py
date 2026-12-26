@@ -25,7 +25,7 @@ for rel,h in lock["payload_sha256"].items():
         assert actual==h,rel
     with (root/rel).open("rb") as f:
         assert hashlib.file_digest(f,"sha256").hexdigest()==actual,rel
-for n in ("kernel","kmod-sched-core","kmod-sched-bpf","kmod-veth","vmlinux-btf-builtin","lucky","luci-app-lucky","zerotier","luci-app-zerotier","luci-app-ponwrt-update"):
+for n in ("kernel","kmod-sched-core","kmod-sched-bpf","kmod-veth","vmlinux-btf-builtin","zerotier","luci-app-zerotier","luci-app-ponwrt-update"):
     assert n in rows,n
 for n in rows:
     assert not re.match(r"^(adguardhome|luci-app-adguardhome|luci-i18n-adguardhome-.*|tailscale|luci-app-tailscale-community|luci-i18n-tailscale-community-.*|luci-app-openclash|luci-i18n-openclash-.*|ruby|ruby-.*|libruby.*)$",n),n
@@ -42,4 +42,4 @@ for path in ("www/luci-static/resources/view/dae/main.js","www/luci-static/resou
     assert stat.S_IMODE((root/path).stat().st_mode)==0o644,path
 for path in ("usr/bin/dae","etc/init.d/dae","usr/libexec/daeuniverse-pkg"):
     assert stat.S_IMODE((root/path).stat().st_mode)==0o755,path
-print("PASS preinstalled DAE exact packages, disabled and neutral config, tagged feed and Lucky, optional legacy services absent")
+print("PASS preinstalled DAE exact packages, disabled and neutral config, tagged feed and optional Lucky key, legacy services absent")
