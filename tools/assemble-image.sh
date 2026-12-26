@@ -114,6 +114,13 @@ if [[ "$proxy_enabled" == 1 ]]; then
         PACKAGES+=" luci-app-airoha-npu=$(jq -er .version "$REPO_DIR/tools/npu/inputs.json")"
     fi
 fi
+if [[ "$proxy_enabled" == 1 && "$core_mode" == dae ]]; then
+    python3 "$REPO_DIR/tools/remote-access/stage.py" "$WORK_DIR/ib/staging_dir/host/bin/apk" "$WORK_DIR/ib/packages" "$WORK_DIR/source/files" "$luci_pin"
+    # The native ZeroTier LuCI package owns the rewritten menu. Keep its
+    # exact reviewed UI version pinned; the ZeroTier daemon remains separate.
+    PACKAGES="$(printf '%s\n' $PACKAGES | awk '$0!="luci-app-zerotier"' | xargs)"
+    PACKAGES+=" luci-app-zerotier=$(jq -er .zerotier_package.version "$REPO_DIR/tools/remote-access/inputs.json")"
+fi
 # Source-pinned stock system/printer pages: NTP remains within system.js.
 bash "$REPO_DIR/tools/local-services/stage.sh" "$WORK_DIR/source/files" "$luci_pin"
 # Apply the user-provided cache-busting fix only AFTER all overlay patches and
@@ -127,6 +134,7 @@ fi
 if [[ "$proxy_enabled" == 1 ]]; then
     cache_args+=(--lock "proxy-inputs.json=$REPO_DIR/tools/apk-proxy/test-inputs.json")
     if [[ "$core_mode" == dae ]]; then
+        for f in inputs.json stage.py routes.py; do cache_args+=(--lock "remote-access-$f=$REPO_DIR/tools/remote-access/$f"); done
         for f in inputs.json stage.py harden.py immortalwrt-snapshots.pem; do cache_args+=(--lock "light-$f=$REPO_DIR/tools/light-services/$f"); done
         for f in inputs.json stage.py config.dae daeuniverse.pem openwrt-25.12.pem; do
             cache_args+=(--lock "dae-$f=$REPO_DIR/tools/dae-preinstall/$f")
@@ -204,6 +212,7 @@ while IFS= read -r pkg || [[ -n "$pkg" ]]; do
     grep -q "^$pkg " "${manifest[0]}" || { echo "Missing package: $pkg"; exit 1; }
 done < "$REPO_DIR/public-packages.txt"
 python3 "$REPO_DIR/tools/light-services/verify-root.py" "$rootfs" "${manifest[0]}"
+python3 "$REPO_DIR/tools/remote-access/verify.py" "$rootfs" "${manifest[0]}"
 case "$PONWRT_DEVICE" in *hg5380a*|*hg5580a*) grep -q '^kmod-airoha-paged-bosa ' "${manifest[0]}";; esac
 if [[ "$PONWRT_DEVICE" == nokia_xg-040g-md-ubi ]]; then
     image_bytes=$(stat -c %s "$OUT_DIR"/*-squashfs-sysupgrade.itb)

@@ -108,7 +108,8 @@ def main(out):
                   'www/luci-static/resources/view/p910nd.js','www/luci-static/resources/view/ponwrt/wol.js',
                   'www/luci-static/resources/view/system/ponwrt-usb.js',
                   'www/luci-static/resources/view/dae/main.js','www/luci-static/resources/daeuniverse/service.js',
-                  'www/luci-static/resources/view/ddns/overview.js','www/luci-static/resources/view/natmap.js','www/luci-static/resources/view/xfrpc.js']
+                  'www/luci-static/resources/view/ddns/overview.js','www/luci-static/resources/view/natmap.js','www/luci-static/resources/view/xfrpc.js',
+                  'www/luci-static/resources/view/zerotier/config.js','www/luci-static/resources/view/zerotier/interface.js']
         for name in set(names)|{x for x in cache['files'] if x.startswith('www/luci-static/')}:
             p=check_resource(root,name,exact=name != names[0])
             if name in cache['files']: assert hashlib.sha256(p.read_bytes()).hexdigest()==cache['files'][name],name

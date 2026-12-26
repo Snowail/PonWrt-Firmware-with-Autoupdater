@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "luci_pin": "df794c7f69361641195a4b336634d1b1c918099c",
+  "aurora_pin": "a09fc305fc015f722ef4ad9ed07f8b3f29e3386e",
+  "zerotier_package": {
+    "name": "luci-app-zerotier",
+    "version": "26.302.04020~df794c7",
+    "arch": "noarch",
+    "original_payload_sha256": {
+      "usr/share/luci/menu.d/luci-app-zerotier.json": "7932f73cc85f10500baa96d2e92e66604212d87a7bca68689c7a56ce694aa5f8",
+      "usr/share/rpcd/acl.d/luci-app-zerotier.json": "2c596c92fcddbfcc49194d188010d4d8eaf9b9242adcffcc5157af3c46c1606a",
+      "www/luci-static/resources/view/zerotier/config.js": "e11b5fe62ad38e0a4e46df269fd401813dae215bde7d8bdd25457329037ebaff",
+      "www/luci-static/resources/view/zerotier/interface.js": "0220e0cedbad96afd78579f954765c768041fb864d1ea7fca8daa27f939e0939"
+    },
+    "pinned_source_sha256": {
+      "applications/luci-app-zerotier/root/usr/share/rpcd/acl.d/luci-app-zerotier.json": "2c596c92fcddbfcc49194d188010d4d8eaf9b9242adcffcc5157af3c46c1606a",
+      "applications/luci-app-zerotier/root/usr/share/luci/menu.d/luci-app-zerotier.json": "7932f73cc85f10500baa96d2e92e66604212d87a7bca68689c7a56ce694aa5f8",
+      "applications/luci-app-zerotier/htdocs/luci-static/resources/view/zerotier/config.js": "73a1e93797b7839e2118eaab9f8012aae5ed073cd91fdc2582e7aa46db589f4e",
+      "applications/luci-app-zerotier/htdocs/luci-static/resources/view/zerotier/interface.js": "6e43458f7a73e2b57af67cb0dedc6497082082f67ad78f0c47c96b9456278489"
+    }
+  },
+  "light_original_sha256": {
+    "usr/share/luci/menu.d/luci-app-ddns.json": "3e2af617a53c059aa5173ff6d1ae825d11713396208e1bf6d566329ee65d3d54",
+    "usr/share/luci/menu.d/luci-app-natmap.json": "a4061f94606b1ee874605f118744f14c684815b8cff024218777624e71eac017",
+    "usr/share/luci/menu.d/luci-app-xfrpc.json": "51c249abb3cdd03661723cd477f3303e3f9aa67b4ae9e6ea0affec2625334b2c",
+    "usr/share/rpcd/acl.d/luci-app-ddns.json": "6448ee27e1f157889225a591e00db869402191deb92c9a5f19a5fbdb7f61c178",
+    "usr/share/rpcd/acl.d/luci-app-natmap.json": "994f14cda662d75203e80bd976481a6a1fc66e801c9ba335aa442890c8a1a6de",
+    "usr/share/rpcd/acl.d/luci-app-xfrpc.json": "47caf31b435879fd462779b4649c513100a3f27d8bf79bd08026070838002678"
+  },
+  "menu_sha256": {
+    "usr/share/luci/menu.d/luci-app-ddns.json": "49c0ae8b629c89e6478a82a76b86d21846bd6acdd32777865124075a948362c3",
+    "usr/share/luci/menu.d/luci-app-natmap.json": "89273cad016bc6e737d74435c073c5a9344ced98d816782307850eb0012377fc",
+    "usr/share/luci/menu.d/luci-app-xfrpc.json": "6b10b64ab739265e8c822943d2ea8ebb4fb5043d83dc7805f7b3c8501f29afd2",
+    "usr/share/luci/menu.d/luci-app-zerotier.json": "4c632c4377a20f2f3f77690878964ce8c3dabe339b6ee7e57bc8a340ead85a28",
+    "usr/share/luci/menu.d/ponwrt-remote-access.json": "324133dfb447be4bbfeef65967f47603e6c627f6c9d0127f07778bed77567046"
+  },
+  "navigation_source_sha256": {
+    "modules/luci-base/ucode/dispatcher.uc": "52d939f81d825b087c8cddab6c86515c6b1130adfa36bccda5bae127f69e5c17",
+    "modules/luci-base/htdocs/luci-static/resources/ui.js": "a5fcc1a5ec2b468beeb4b7e8ef4dfbf58ece407e9814cd34bdde625ee93da800",
+    "menu-aurora-source.js": "88d1896a55f3f7bbd670eea628131fe8a81433849d410e73d989acc6c21edd87",
+    "menu-aurora.js": "dfaea56baf3161a801d640c44e38e3f250ab5c6b3f37c2f077cbb6249f54b1f4",
+    "router-aurora.js": "d4500d31a150ea5a7eff9dd9e5a62262942a5debf4b82fbf62ff83ce4d0dd964",
+    "luci.js": "5ba434f17e371674b7e32b56c458aaa857ab8b252d92bf592890dff66183f53f"
+  }
+}
