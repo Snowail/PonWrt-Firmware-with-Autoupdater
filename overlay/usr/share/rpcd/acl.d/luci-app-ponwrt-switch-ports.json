@@ -1,0 +1,7 @@
+{
+  "luci-app-ponwrt-switch-ports": {
+    "description": "View physical board ports and explicitly trial IGMP snooping or STP on a simple br-lan",
+    "read": {"ubus":{"ponwrt.wanvlan":["switch_status","switch_preview"]}},
+    "write": {"ubus":{"ponwrt.wanvlan":["switch_apply","confirm","rollback"]}}
+  }
+}

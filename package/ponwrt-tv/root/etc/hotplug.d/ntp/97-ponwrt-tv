@@ -1,0 +1,6 @@
+#!/bin/sh
+# Only retry an already explicitly enabled service after time is synchronized.
+# No key issuance, DNS modifications, or OTT fetch during boot.
+[ "$(uci -q get ponwrt_tv.main.access)" = lan ] && [ "$(uci -q get ponwrt_tv.main.enabled)" = 1 ] || exit 0
+/etc/init.d/ponwrt-tv running >/dev/null 2>&1 && exit 0
+/etc/init.d/ponwrt-tv start >/dev/null 2>&1

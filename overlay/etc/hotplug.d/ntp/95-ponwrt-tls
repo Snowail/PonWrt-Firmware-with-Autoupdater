@@ -1,0 +1,19 @@
+# BusyBox ntpd hotplug: stratum two or above, not unsynced or local stratum1.
+# An NTP step invalidates the marker until a subsequent valid sync event.
+case "$ACTION:$stratum" in
+ step:*|stratum:0|stratum:1|stratum:16|periodic:0|periodic:1|periodic:16)
+  rm -f /var/run/ponwrt-tls-time
+  ;;
+ stratum:[2-9]|stratum:1[0-5]|periodic:[2-9]|periodic:1[0-5])
+  (
+   umask 077
+   epoch=$(date +%s) || exit
+   read up rest < /proc/uptime || exit
+   up=${up%%.*}
+   [ "$epoch" -ge 1796083200 ] 2>/dev/null && [ "$epoch" -lt 4102444800 ] 2>/dev/null || exit
+   tmp=$(mktemp /var/run/ponwrt-tls-time.XXXXXX) || exit
+   printf '%s %s %s\n' "$epoch" "$up" "$stratum" > "$tmp" && mv -f "$tmp" /var/run/ponwrt-tls-time
+   rm -f "$tmp"
+  )
+  ;;
+esac

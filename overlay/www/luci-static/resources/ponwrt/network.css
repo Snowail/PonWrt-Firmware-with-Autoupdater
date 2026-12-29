@@ -1,0 +1,114 @@
+/* Shared optical and V4 Basic network pages; no professional form overrides. */
+.pg-network-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr));column-gap:24px;margin:0 0 12px}.pg-network-kv{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;min-width:0;border-bottom:1px solid var(--pg-line);padding:11px 0}.pg-network-kv dt{color:var(--pg-muted);font-size:12px;flex:0 1 45%;margin:0;min-width:0}.pg-network-kv dd{font-weight:570;flex:0 1 55%;text-align:right;margin:0;min-width:0;overflow-wrap:anywhere}.pg-network-status{display:inline-flex;align-items:center;gap:5px;color:var(--pg-muted)}.pg-network-status:before{content:'';width:6px;height:6px;background:currentColor;border-radius:50%}.pg-network-status.ok{color:var(--pg-ppe)}.pg-network-metrics{margin-bottom:14px}.pg-network-metric{display:flex;flex-direction:column;gap:3px;margin-bottom:0!important;min-height:115px;justify-content:center}.pg-network-page .pg-card .pg-toolbar-row{justify-content:flex-start}.pg-network-identifier{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+
+@media(max-width:540px){.pg-network-metrics{grid-template-columns:1fr!important}.pg-network-metric{min-height:82px}}
+.pg-wizard-steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;list-style:none;padding:0;margin:0 0 20px}.pg-wizard-steps li{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:2px solid var(--pg-line);color:var(--pg-dim);min-width:0;font-size:12px}.pg-wizard-steps li span{display:grid;place-items:center;border:1px solid var(--pg-line);border-radius:50%;width:24px;height:24px;flex:0 0 24px}.pg-wizard-steps li.active{border-color:var(--pg-accent);color:var(--pg-fg)}.pg-wizard-steps li.complete{color:var(--pg-muted)}.pg-wizard-steps li.active span{background:var(--pg-accent);color:var(--on-primary-color);border-color:var(--pg-accent)}.pg-wizard-actions{justify-content:flex-end}.pg-wizard .pg-section-content .cbi-section{margin-top:18px}@media(max-width:640px){.pg-wizard-steps{gap:4px}.pg-wizard-steps li{flex-direction:column;text-align:center;gap:5px;font-size:10px}.pg-wizard-actions{justify-content:flex-start}}
+/* V4 Basic layouts are intentionally independent of the legacy advanced CBI tables. */
+.pg-basic-network .pg-section-content{min-width:0}.pg-basic-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:15px 20px;min-width:0}.pg-basic-field{display:flex;flex-direction:column;align-items:stretch;gap:6px;min-width:0;margin:0}.pg-basic-field[hidden]{display:none!important}.pg-basic-label{color:var(--pg-fg);font-weight:570;font-size:13px}.pg-basic-field input:not([type=checkbox]),.pg-basic-field select,.pg-basic-field textarea{width:100%;min-width:0;max-width:100%;height:auto;min-height:34px;padding:7px 9px}.pg-basic-field input[type=checkbox]{align-self:flex-start;margin:5px 0}.pg-basic-field small{line-height:1.55}.pg-basic-check{display:flex;align-items:center;gap:8px;margin:12px 0;min-width:0}.pg-basic-check input{flex:none}.pg-basic-wan .pg-basic-form{margin:13px 0}.pg-basic-wan .pg-basic-form>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:15px;grid-column:1/-1;min-width:0}.pg-basic-wan .pg-basic-form>div[hidden]{display:none!important}.pg-basic-wan .pg-basic-form>div:empty{display:none}.pg-basic-lease-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr));gap:12px;min-width:0}.pg-basic-lease{background:var(--pg-surface2);border:1px solid var(--pg-line);padding:15px;border-radius:9px;min-width:0;overflow-wrap:anywhere}.pg-basic-network .pg-basic-lease>.pg-network-facts{grid-template-columns:1fr;gap:0;margin:8px 0}.pg-basic-lease .pg-network-kv{display:grid;grid-template-columns:minmax(64px,auto) minmax(0,1fr);gap:8px}.pg-basic-lease .pg-network-kv dd{text-align:right;overflow-wrap:anywhere;min-width:0}.pg-basic-network>.pg-toolbar-row{justify-content:flex-end;margin-bottom:16px}.pg-basic-network .pg-section-actions{flex-shrink:0}.pg-basic-network .pg-network-facts{grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr))}.pg-wizard .pg-wizard-actions{justify-content:flex-end;flex-wrap:wrap}.pg-wizard .pg-wizard-actions button:first-child{margin-right:auto}.pg-wizard .pg-section-content{min-width:0}.pg-basic-wan .pg-basic-form[hidden]{display:none!important}@media(max-width:540px){.pg-basic-form{grid-template-columns:1fr;gap:12px}.pg-basic-wan .pg-basic-form>div{grid-template-columns:1fr}.pg-basic-lease-grid{grid-template-columns:1fr}.pg-basic-network .pg-section-actions{flex-shrink:1}.pg-wizard .pg-wizard-actions button:first-child{margin-right:0}}
+/* V2 visual language: compact monochrome telemetry strip, actual-state pills,
+ * neutral line icons and aligned task sections. No simulated measurements. */
+.pg-basic-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(177px,100%),1fr));gap:7px;background:var(--pg-surface);border:1px solid var(--pg-stroke);padding:7px;border-radius:12px;margin:0 0 12px;min-width:0}
+.pg-basic-summary .pg-metric-tile{padding:12px;min-height:76px;gap:10px}
+.pg-basic-summary .pg-metric-content{min-width:0;gap:4px;align-items:start}
+.pg-basic-summary .pg-metric-number{font-size:clamp(15px,1.55vw,22px);white-space:normal;overflow-wrap:anywhere;letter-spacing:-.035em;font-variant-numeric:tabular-nums}
+.pg-basic-summary .pg-state-chip{max-width:100%;white-space:normal;justify-self:start}
+.pg-network-section-title{display:flex;align-items:center;gap:8px;min-width:0}
+.pg-network-section-title>.pg-icon{width:16px;height:16px;flex:0 0 16px;color:var(--pg-muted)}
+.pg-network-lease-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.pg-network-lease-title>.pg-icon{width:17px;height:17px;flex:0 0 17px;color:var(--pg-muted)}
+.pg-network-lease-title>strong{min-width:0;overflow-wrap:anywhere}
+.pg-network-lease-title>.pg-state-chip{margin-left:auto}
+.pg-basic-network .pg-basic-lease-grid{grid-template-columns:repeat(auto-fit,minmax(min(285px,100%),1fr))}
+.pg-basic-network .pg-basic-lease{padding:13px;border-radius:9px}
+.pg-basic-network .pg-basic-lease .pg-network-kv{padding:8px 0}
+.pg-basic-network .pg-basic-form{gap:12px 18px}
+.pg-basic-network .pg-basic-form:not(.pg-basic-wan .pg-basic-form){margin-top:4px}
+.pg-basic-network .pg-basic-label{font-size:12px;font-weight:560;color:var(--pg-muted)}
+.pg-basic-network .pg-section-actions>.btn{white-space:nowrap}
+.pg-basic-network .pg-network-notice{line-height:1.55;overflow-wrap:anywhere}
+.pg-basic-network .pg-basic-form input[type=checkbox]{accent-color:var(--pg-accent)}
+.pg-wizard-steps{background:var(--pg-surface);border:1px solid var(--pg-stroke);padding:7px;gap:7px;border-radius:12px;margin:0 0 14px}
+.pg-wizard-steps li{border:0;border-radius:8px;background:var(--pg-surface2);padding:9px;font-size:12px;min-height:52px;gap:7px}
+.pg-wizard-steps li.active{outline:1px solid var(--pg-accent);outline-offset:-1px}
+.pg-wizard-steps li .pg-wizard-step-icon{height:28px;width:28px;flex:0 0 28px;position:relative;background:none!important;color:var(--pg-muted)!important;border:0!important;border-radius:5px}
+.pg-wizard-step-icon>.pg-icon{height:19px;width:19px}
+.pg-wizard-step-icon>small{position:absolute;right:-3px;bottom:-2px;background:var(--pg-surface2);font-size:9px;color:var(--pg-dim);padding:0 3px;border-radius:3px}
+.pg-wizard-steps li.active .pg-wizard-step-icon{color:var(--pg-fg)!important}
+.pg-wizard-steps li strong{overflow-wrap:anywhere}
+.pg-wan-summary>.pg-basic-summary{background:none;border:0;padding:0;margin:0 0 14px}
+.pg-network-page .pg-basic-summary .pg-state-chip{font-size:12px}
+@media(max-width:720px){.pg-basic-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.pg-basic-summary .pg-metric-tile{min-height:68px;padding:9px 7px;gap:7px}.pg-basic-summary .pg-metric-tile>.pg-icon{width:17px;height:17px;flex-basis:17px}.pg-basic-summary .pg-metric-number{font-size:17px}.pg-basic-summary .pg-metric-foot{font-size:10px}.pg-basic-network .pg-basic-lease-grid{grid-template-columns:1fr}.pg-wizard-steps{gap:4px;padding:5px}.pg-wizard-steps li{padding:7px 3px;gap:2px;font-size:10px;min-height:64px;flex-direction:column;text-align:center}.pg-wizard-steps li .pg-wizard-step-icon{width:25px;height:25px;flex-basis:25px}.pg-wizard-step-icon>.pg-icon{height:16px;width:16px}}
+@media(max-width:400px){.pg-basic-summary .pg-metric-tile{min-height:65px}.pg-basic-summary .pg-metric-number{font-size:15px}.pg-basic-summary .pg-metric-label{font-size:10px}}
+.pg-network-page .pg-network-facts{grid-template-columns:repeat(auto-fit,minmax(min(315px,100%),1fr))}
+.pg-basic-wan .pg-basic-form{grid-template-columns:repeat(2,minmax(0,1fr))}
+.pg-basic-wan .pg-basic-form>.pg-wan-credentials[data-replace=no]{grid-column:auto;grid-template-columns:minmax(0,1fr)}
+.pg-basic-wan .pg-basic-form>.pg-wan-credentials[data-replace=yes]{grid-column:1/-1;grid-template-columns:repeat(3,minmax(0,1fr))}
+.pg-basic-wan>.pg-toolbar-row:last-child{justify-content:flex-end;margin-top:9px}
+.pg-dns-panels{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:12px;align-items:start}
+.pg-dns-panels .pg-basic-form{grid-template-columns:1fr}
+.pg-forward-flow{display:grid;grid-template-columns:minmax(0,1fr) 26px minmax(0,1fr);align-items:center;gap:8px;margin:12px 0}
+.pg-forward-end{border:1px solid var(--pg-line);border-radius:8px;padding:10px;display:grid;gap:5px;min-width:0;background:var(--pg-surface)}
+.pg-forward-end small{font-size:10px;color:var(--pg-muted)}
+.pg-forward-end strong{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-variant-numeric:tabular-nums;font-size:14px;overflow-wrap:anywhere;font-weight:600;color:var(--pg-fg)}
+.pg-forward-arrow{color:var(--pg-muted);justify-self:center;display:grid;place-items:center}
+@media(max-width:720px){.pg-dns-panels{grid-template-columns:1fr;gap:0}}
+@media(max-width:540px){.pg-basic-wan .pg-basic-form,.pg-basic-wan .pg-basic-form>.pg-wan-credentials[data-replace=yes]{grid-template-columns:1fr}.pg-forward-flow{grid-template-columns:1fr;gap:5px}.pg-forward-arrow{transform:rotate(90deg)}}
+@media(max-width:720px){.pg-basic-summary>.pg-network-tile:last-child:nth-child(odd){grid-column:1/-1}}
+.pg-access-modes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 14px}
+.pg-access-mode{display:flex!important;gap:9px;align-items:center;min-width:0;padding:12px!important;text-align:left;background:var(--pg-surface2)!important;border:1px solid var(--pg-line)!important;border-radius:9px!important;color:var(--pg-muted)!important}
+.pg-access-mode.active{border-color:var(--pg-accent)!important;color:var(--pg-fg)!important}
+.pg-access-mode>.pg-icon{flex:0 0 20px;width:20px;height:20px}
+.pg-access-mode>div{display:grid;gap:3px;min-width:0}.pg-access-mode strong{font-size:13px;overflow-wrap:anywhere}.pg-access-mode small{font-size:11px;color:var(--pg-dim);white-space:normal}
+.pg-basic-bridge>.pg-toolbar-row:last-child{justify-content:flex-end}
+.pg-basic-bridge .pg-basic-form{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:540px){.pg-basic-bridge .pg-basic-form{grid-template-columns:1fr}.pg-access-mode{padding:10px!important;gap:6px}.pg-access-mode>.pg-icon{display:none}}
+.pg-basic-rule-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr));gap:9px;min-width:0;margin-top:8px}
+.pg-basic-rule{border:1px solid var(--pg-line);border-radius:9px;background:var(--pg-surface2);padding:12px;min-width:0;overflow-wrap:anywhere}
+.pg-rule-match{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin:10px 0;color:var(--pg-muted);font-size:12px}
+.pg-basic-rule .pg-network-facts{grid-template-columns:1fr}
+.pg-basic-rule .pg-network-kv{padding:7px 0}
+@media(max-width:540px){.pg-basic-rule-grid{grid-template-columns:1fr}}
+
+/* Basic LAN and firewall: predictable groups without orphan form fields. */
+.pg-lan .pg-lan-address-fields,.pg-lan .pg-lan-ip6-fields,.pg-firewall .pg-firewall-policy-fields{display:grid;gap:12px 18px;min-width:0;align-items:start;margin:10px 0}
+.pg-lan .pg-lan-address-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+.pg-lan .pg-lan-ip6-fields{grid-template-columns:repeat(3,minmax(0,1fr))}
+.pg-firewall .pg-firewall-policy-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+.pg-lan .pg-lan-ip6-fields>.pg-field,.pg-firewall .pg-firewall-policy-fields>.pg-field{min-width:0}
+@media(max-width:680px){.pg-lan .pg-lan-address-fields,.pg-lan .pg-lan-ip6-fields,.pg-firewall .pg-firewall-policy-fields{grid-template-columns:1fr}}
+
+.pg-lan .pg-lan-switch-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 24px;margin-bottom:12px}
+.pg-lan .pg-lan-switch-grid>.pg-control-row{min-width:0;border-bottom:1px solid var(--pg-line)}
+.pg-lan .pg-lan-bindings{grid-template-columns:1fr}
+.pg-lan .pg-lan-bindings>.pg-basic-lease{display:grid;grid-template-columns:minmax(120px,1fr) minmax(0,2fr) auto;gap:16px;align-items:center;padding:9px 13px}
+.pg-lan .pg-lan-bindings>.pg-basic-lease>.pg-network-facts{margin:0}
+.pg-lan .pg-lan-bindings>.pg-basic-lease>.pg-toolbar-row{margin:0}
+.pg-lan .pg-lan-bindings .pg-network-kv{padding:4px 0}
+@media(max-width:740px){.pg-lan .pg-lan-switch-grid,.pg-lan .pg-lan-bindings>.pg-basic-lease{grid-template-columns:1fr;gap:0}}
+
+.pg-lan-live6{display:flex;align-items:flex-start;gap:8px;margin:8px 0 0;overflow-wrap:anywhere}.pg-lan-live6 .pg-icon{flex:0 0 16px;width:16px;height:16px}
+
+.pg-firewall .pg-firewall-default-fields,.pg-firewall .pg-firewall-switch-grid{display:grid;gap:12px 18px;margin:10px 0;min-width:0;align-items:start}
+.pg-firewall .pg-firewall-default-fields{grid-template-columns:repeat(3,minmax(0,1fr))}
+.pg-firewall .pg-firewall-switch-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 24px}
+.pg-firewall .pg-firewall-switch-grid>.pg-control-row{min-width:0;border-bottom:1px solid var(--pg-line)}
+@media(max-width:740px){.pg-firewall .pg-firewall-default-fields,.pg-firewall .pg-firewall-switch-grid{grid-template-columns:1fr}}
+
+/* Basic broadband and setup wizard share one compact control surface. */
+.pg-basic-wan .pg-wan-form{display:grid;gap:12px;min-width:0}
+.pg-basic-wan .pg-wan-form[hidden],.pg-basic-wan .pg-wan-form [hidden]{display:none!important}
+.pg-basic-wan .pg-wan-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 18px;align-items:start;min-width:0}
+.pg-basic-wan .pg-wan-credentials{display:block;min-width:0}
+.pg-basic-wan .pg-wan-fixed-line{display:grid;gap:8px;min-width:0}
+.pg-basic-wan .pg-wan-line-value{display:flex;align-items:center;gap:10px;min-height:34px;color:var(--pg-fg)}
+.pg-basic-wan .pg-wan-line-value .pg-icon{width:17px;height:17px;color:var(--pg-muted)}
+.pg-basic-wan .pg-wan-vlan-slot{min-width:0}
+.pg-basic-wan .pg-wan-options{align-items:stretch}
+.pg-basic-wan .pg-wan-options .pg-control-row{height:100%;box-sizing:border-box}
+@media(max-width:680px){.pg-basic-wan .pg-wan-vlan-slot:has(>[hidden]){display:none}}
+@media(max-width:680px){.pg-basic-wan .pg-wan-fields{grid-template-columns:1fr}}
+
+/* Native WAN telemetry, shared by broadband settings and initial setup. */
+.pg-wan-dial{display:flex;align-items:center;gap:9px 18px;flex-wrap:wrap;background:var(--pg-surface2);border:1px solid var(--pg-line);border-radius:9px;padding:10px 12px;margin:0 0 14px;min-width:0}
+.pg-wan-dial-head,.pg-wan-dial-code{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}.pg-wan-dial-head>.pg-icon{width:16px;height:16px;flex:0 0 16px;color:var(--pg-muted)}
+.pg-wan-dial-head>strong{font-size:12px}.pg-wan-dial-code>small{color:var(--pg-muted);font-size:11px}.pg-wan-dial-code>code{overflow-wrap:anywhere;font-size:11px}.pg-wan-dial-hint{font-size:11px;flex:1 1 100%;line-height:1.5}

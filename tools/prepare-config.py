@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Keep upstream package choices, but build exactly one device."""
 import argparse
+import os
 import fnmatch
+import json
 import re
 from pathlib import Path
 
@@ -12,9 +14,11 @@ def prepare(text, soc, device, extras):
         raise ValueError(f"Device not enabled in upstream configs/{soc}.config: {device}")
     overrides = dict(line.split("=", 1) for line in extras)
     excluded = (Path(__file__).resolve().parents[1] / "excluded-packages.txt").read_text().split()
+    light_staged={p["name"] for p in json.loads((Path(__file__).resolve().parent/"light-services/inputs.json").read_text())["packages"] if not p["name"].startswith("libevent")}
     for key in re.findall(r"(?:^|\n)(?:# )?(CONFIG_PACKAGE_[^ =]+)", text):
         name = key.removeprefix("CONFIG_PACKAGE_")
-        if any(fnmatch.fnmatchcase(name, pattern) for pattern in excluded):
+        if os.environ.get("PONWRT_LUCKY_ONLY")=="1" and name in ("lucky","luci-app-lucky","luci-i18n-lucky-zh-cn"):continue
+        if name in light_staged or any(fnmatch.fnmatchcase(name, pattern) for pattern in excluded):
             overrides[key] = "n"
     overrides.update({"CONFIG_FEED_lucky": "n", "CONFIG_CCACHE": "y", "CONFIG_DEVEL": "y"})
     if device == "all":

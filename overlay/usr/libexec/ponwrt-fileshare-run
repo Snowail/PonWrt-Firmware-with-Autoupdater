@@ -1,0 +1,30 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Actual BusyBox/procd TERM handler; nixio.signal cannot install Lua callbacks.
+# The engine validates root-owned paths before making or acting on markers.
+umask 077
+case "$1" in smb|ftp) protocol="$1";; *) exit 1;; esac
+engine=/usr/libexec/ponwrt-fileshare-engine
+pid=
+stopping=0
+stop_share() {
+	stopping=1
+	"$engine" stop "$protocol" >/dev/null 2>&1 || :
+	# wait is interrupted when a signal arrives; resume waiting for the same
+	# child to finish its own guard/bind/daemon cleanup, never start another.
+}
+trap stop_share TERM INT
+"$engine" supervise "$protocol" &
+pid=$!
+wait "$pid"
+rc=$?
+# A trapped signal may interrupt wait before the engine exits. Wait once
+# more for this shell's own child; never signal a recycled PID.
+if [ "$stopping" -eq 1 ] && [ "$rc" -ge 128 ]; then
+	wait "$pid"
+	rc=$?
+fi
+# If engine unexpectedly dies, recover only exact root-owned markers.
+# This does not re-enable a share.
+"$engine" recover "$protocol" >/dev/null 2>&1 || :
+exit "$rc"

@@ -1,0 +1,13 @@
+diff --git a/airoha-pon-frontends/Makefile b/airoha-pon-frontends/Makefile
+index b6088a8..87a88d3 100644
+--- a/airoha-pon-frontends/Makefile
++++ b/airoha-pon-frontends/Makefile
+@@ -45,7 +45,7 @@ endef
+ define KernelPackage/airoha-paged-bosa
+   SUBMENU:=Network Devices
+   TITLE:=GN28L95 and UX3363 PON frontends
+-  DEPENDS:=@TARGET_airoha_an7581 +kmod-airoha-pon-frontend
++  DEPENDS:=@(TARGET_airoha_an7581||TARGET_airoha_an7583) +kmod-airoha-pon-frontend
+   FILES:=$(PKG_BUILD_DIR)/airoha-paged-bosa.ko
+   AUTOLOAD:=$(call AutoProbe,airoha-paged-bosa)
+ endef

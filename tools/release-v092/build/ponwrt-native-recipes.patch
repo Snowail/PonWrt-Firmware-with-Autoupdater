@@ -1,0 +1,47 @@
+diff --git a/include/kernel-version.mk b/include/kernel-version.mk
+index 5e2bff4..1f0b2c9 100644
+--- a/include/kernel-version.mk
++++ b/include/kernel-version.mk
+@@ -1,6 +1,6 @@
+ 
+ # Use the default kernel version if the Makefile doesn't override it
+-LINUX_RELEASE?=1
++LINUX_RELEASE?=2
+ 
+ ifdef CONFIG_TESTING_KERNEL
+   KERNEL_PATCHVER:=$(KERNEL_TESTING_PATCHVER)
+diff --git a/package/libs/libffi/Makefile b/package/libs/libffi/Makefile
+index cfb1f68..f566fa2 100644
+--- a/package/libs/libffi/Makefile
++++ b/package/libs/libffi/Makefile
+@@ -20,7 +20,7 @@ PKG_LICENSE_FILES:=LICENSE
+ PKG_CPE_ID:=cpe:/a:libffi_project:libffi
+ 
+ PKG_INSTALL:=1
+-PKG_BUILD_PARALLEL:=1
++PKG_BUILD_PARALLEL:=0
+ PKG_BUILD_FLAGS:=no-mips16
+ 
+ include $(INCLUDE_DIR)/package.mk
+diff --git a/package/system/apk/Makefile b/package/system/apk/Makefile
+index 5673b31..a5712ea 100644
+--- a/package/system/apk/Makefile
++++ b/package/system/apk/Makefile
+@@ -1,7 +1,7 @@
+ include $(TOPDIR)/rules.mk
+ 
+ PKG_NAME:=apk
+-PKG_RELEASE:=5
++PKG_RELEASE:=6
+ 
+ PKG_SOURCE_URL=https://gitlab.alpinelinux.org/alpine/apk-tools.git
+ PKG_SOURCE_PROTO:=git
+@@ -26,7 +26,7 @@ define Package/apk/default
+   SECTION:=base
+   CATEGORY:=Base system
+   TITLE:=apk package manager
+-  DEPENDS:=+zlib +libuclient
++  DEPENDS:=+zlib +libuclient +curl
+   URL:=$(PKG_SOURCE_URL)
+   PROVIDES:=apk
+ endef

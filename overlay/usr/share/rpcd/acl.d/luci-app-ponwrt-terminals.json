@@ -1,0 +1,43 @@
+{
+  "luci-app-ponwrt-terminals": {
+    "description": "Read bounded LAN terminal inventory, customize router-local device profiles",
+    "read": {
+      "ubus": {
+        "ponwrt.terminals": [
+          "snapshot"
+        ],
+        "luci-rpc": [
+          "getHostHints"
+        ],
+        "luci.airoha_npu": [
+          "getPpeEntries"
+        ],
+        "luci.upnp": [
+          "get_status"
+        ],
+        "ponwrt.guest": [
+          "status"
+        ],
+        "ponwrt.topology": [
+          "read"
+        ],
+        "ponwrt.wanvlan": [
+          "switch_status"
+        ]
+      },
+      "uci": [
+        "ponwrt_terminals"
+      ]
+    },
+    "write": {
+      "uci": [
+        "ponwrt_terminals"
+      ],
+      "ubus": {
+        "ponwrt.topology": [
+          "save"
+        ]
+      }
+    }
+  }
+}

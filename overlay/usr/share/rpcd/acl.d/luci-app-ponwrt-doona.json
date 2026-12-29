@@ -1,0 +1,7 @@
+{
+ "luci-app-ponwrt-doona": {
+  "description":"Enable and open the local Doona dashboard",
+  "read":{"ubus":{"ponwrt.doona":["status"]}},
+  "write":{"ubus":{"ponwrt.doona":["auto_enable","auto_disable","runtime_start","runtime_stop","enable","disable","token","service_start","service_stop","repair"]}}
+ }
+}

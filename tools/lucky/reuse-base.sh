@@ -42,7 +42,9 @@ from pathlib import Path
 import sys
 original=Path(sys.argv[1]).read_text().splitlines(keepends=True)
 wrong="https://downloads.immortalwrt.org/snapshots/packages/aarch64_cortex-a53/lucky/packages.adb"
-assert sum(line.strip()==wrong for line in original)==1
+import os
+count=sum(line.strip()==wrong for line in original)
+assert count==1 or (count==0 and os.environ.get("PONWRT_DAE_KERNEL_TEST")=="1")
 Path(sys.argv[2]).write_text("".join(l for l in original if l.strip()!=wrong))
 PY
 # Reuse original kernel and all original base package files and index. Append

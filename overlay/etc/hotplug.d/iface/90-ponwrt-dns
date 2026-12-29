@@ -1,0 +1,2 @@
+#!/bin/sh
+case "$ACTION" in ifup|ifupdate|ifdown) /etc/init.d/ponwrt-dns reload;; esac

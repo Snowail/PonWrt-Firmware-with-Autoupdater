@@ -1,0 +1,45 @@
+/* Graphite ordinary switch overview, all telemetry from the target kernel. */
+.pg-switch-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(136px,100%),1fr));gap:10px;min-width:0}
+.pg-switch-detail{border:1px solid var(--pg-line);background:var(--pg-surface2);border-radius:10px;padding:14px;min-width:0}
+.pg-switch-head{display:grid;grid-template-columns:38px minmax(0,1fr) auto;gap:9px;align-items:center}
+.pg-switch-jack{width:38px;height:38px;display:grid;place-items:center;border:1px solid var(--pg-line);border-radius:7px;color:var(--pg-muted)}
+.pg-switch-jack>.pg-icon{width:23px;height:23px}
+.pg-switch-head strong{font-size:15px;font-weight:620;overflow-wrap:anywhere}
+.pg-switch-head small{display:block;color:var(--pg-muted);font-size:10px;margin-top:3px}
+.pg-switch-head .pg-state-chip{font-size:10px;white-space:normal;max-width:84px}
+.pg-switch-main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:15px;padding-bottom:13px;border-bottom:1px solid var(--pg-line)}
+.pg-switch-main span,.pg-switch-traces small{font-size:11px;color:var(--pg-muted);display:block}
+.pg-switch-main strong{font-size:clamp(14px,1.7vw,19px);font-weight:600;color:var(--pg-fg);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;display:block;margin-top:3px}
+.pg-switch-traces{display:grid;gap:6px;margin:11px 0}
+.pg-switch-traces>div{display:grid;grid-template-columns:44px minmax(0,1fr) minmax(0,1fr);gap:6px;align-items:center;font-size:11px;min-width:0}
+.pg-switch-traces strong{font-size:12px;font-weight:570;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;text-align:right}
+.pg-switch-page .pg-switch-detail .pg-network-facts{grid-template-columns:1fr;gap:0;margin:8px 0 0}
+.pg-switch-detail .pg-network-kv{padding:6px 0;gap:7px}
+.pg-switch-detail .pg-network-kv dt,.pg-switch-detail .pg-network-kv dd{font-size:11px}
+.pg-switch-detail .pg-network-kv:last-child{border:0}
+.pg-switch-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(248px,100%),1fr));gap:12px}
+.pg-switch-option{min-width:0;display:grid;gap:7px;background:var(--pg-surface2);border:1px solid var(--pg-line);border-radius:9px;padding:13px}
+.pg-switch-option h4{margin:0;font-size:13px}
+.pg-switch-option .pg-network-facts{grid-template-columns:1fr!important;gap:0;margin:0}
+.pg-switch-option .pg-network-kv{padding:6px 0}
+.pg-switch-option select{width:100%;min-width:0}
+.pg-switch-state{font-size:12px;color:var(--pg-muted);overflow-wrap:anywhere}
+.pg-switch-page .pg-toolbar-row{display:flex;flex-wrap:wrap;gap:9px;align-items:center}
+@media(max-width:480px){.pg-switch-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.pg-switch-detail{padding:11px}.pg-switch-head .pg-state-chip{max-width:none}}
+
+.pg-switch-port{display:grid;gap:8px;text-align:left;min-width:0;padding:10px;border:1px solid var(--pg-line);border-radius:9px;background:var(--pg-surface2);color:var(--pg-fg);cursor:pointer}
+.pg-switch-port:hover,.pg-switch-port[aria-pressed="true"]{border-color:var(--pg-muted)}
+.pg-switch-port[aria-pressed="true"]{box-shadow:inset 0 0 0 1px var(--pg-muted)}
+.pg-switch-port:focus-visible{outline:2px solid var(--pg-muted);outline-offset:2px}
+.pg-switch-card-top,.pg-switch-card-bottom{display:flex;align-items:center;gap:6px;min-width:0;justify-content:space-between}
+.pg-switch-card-top strong{flex:1;font-size:13px}
+.pg-switch-card-top .pg-switch-jack{width:26px;height:26px;border:0}
+.pg-switch-card-top .pg-switch-jack .pg-icon{width:21px;height:21px}
+.pg-switch-card-top .pg-state-dot[data-tone="good"]{background:var(--pg-green,#79a58f)}
+.pg-switch-card-bottom small{color:var(--pg-muted);font-size:11px}
+.pg-switch-card-bottom strong{font-size:11px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.pg-switch-detail-slot{margin-top:12px}
+.pg-switch-page .pg-switch-detail .pg-network-facts{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 20px}
+@media(max-width:480px){.pg-switch-page .pg-switch-detail .pg-network-facts{grid-template-columns:1fr}}
+
+.pg-switch-traces>div:first-child small:not(:first-child){text-align:right}

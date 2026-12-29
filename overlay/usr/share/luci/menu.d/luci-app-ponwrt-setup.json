@@ -1,0 +1,35 @@
+{
+  "admin/pon/setup": {
+    "title": "首次配置向导",
+    "order": 1,
+    "action": {
+      "type": "view",
+      "path": "system/ponwrt-setup"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-ponwrt-setup"
+      ],
+      "fs": {
+        "/www/luci-static/resources/view/system/ponwrt-setup.js": "file",
+        "/usr/libexec/rpcd/ponwrt.setup": "executable"
+      }
+    }
+  },
+  "admin/system/ponwrt_setup": {
+    "action": {
+      "type": "alias",
+      "path": "admin/pon/setup"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-ponwrt-setup"
+      ],
+      "fs": {
+        "/www/luci-static/resources/view/system/ponwrt-setup.js": "file",
+        "/usr/libexec/rpcd/ponwrt.setup": "executable"
+      }
+    },
+    "firstchild_ineligible": true
+  }
+}

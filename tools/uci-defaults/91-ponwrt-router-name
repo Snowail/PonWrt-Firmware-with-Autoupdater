@@ -1,0 +1,61 @@
+#!/bin/sh
+# First boot and keep-config migration: rename only a recognizable old default
+# management hostname. dnsmasq derives router.lan from the actual LAN address.
+# Do not add a stale static host entry or change the network/DNS/TLS config.
+case "$(uci -q get 'system.@system[0].hostname')" in
+    ponwrt|PonWrt|immortalwrt|ImmortalWrt) ;;
+    *) exit 0 ;;
+esac
+[ "$(uci -q get 'system.@system[0]')" = system ] || exit 0
+! uci -q get 'system.@system[1]' >/dev/null 2>&1 || exit 0
+[ "$(uci -q get network.lan.proto)" = static ] &&
+[ "$(uci -q get network.lan.device)" = br-lan ] &&
+[ "$(uci -q get network.lan.ipaddr)" = 10.0.0.1 ] &&
+[ "$(uci -q get network.lan.netmask)" = 255.255.255.0 ] || exit 0
+[ "$(uci -q get 'dhcp.@dnsmasq[0]')" = dnsmasq ] || exit 0
+! uci -q get 'dhcp.@dnsmasq[1]' >/dev/null 2>&1 || exit 0
+[ "$(uci -q get 'dhcp.@dnsmasq[0].domain')" = lan ] &&
+[ "$(uci -q get 'dhcp.@dnsmasq[0].local')" = /lan/ ] &&
+[ "$(uci -q get 'dhcp.@dnsmasq[0].expandhosts')" = 1 ] &&
+[ "$(uci -q get 'dhcp.@dnsmasq[0].resolvfile')" = /tmp/resolv.conf.d/resolv.conf.auto ] &&
+[ "$(uci -q get dhcp.lan.interface)" = lan ] || exit 0
+for option in add_local_hostname add_local_domain; do
+    case "$(uci -q get "dhcp.@dnsmasq[0].$option")" in ''|1) ;; *) exit 0;; esac
+done
+case "$(uci -q get 'dhcp.@dnsmasq[0].add_local_fqdn')" in ''|1) ;; *) exit 0;; esac
+case "$(uci -q get 'dhcp.@dnsmasq[0].port')" in ''|53) ;; *) exit 0;; esac
+case "$(uci -q get 'dhcp.@dnsmasq[0].noresolv')" in ''|0) ;; *) exit 0;; esac
+# Custom upstream/listeners and host mappings may intentionally select another
+# resolver or use the new label. Do not modify those installations.
+for option in server address addnhosts confdir hostsdir interface notinterface listen_address hostrecord cname; do
+    [ -z "$(uci -q get "dhcp.@dnsmasq[0].$option")" ] || exit 0
+done
+for option in dhcp.lan.dhcp_option dhcp.lan.dhcp_option_force dhcp.lan.dns network.lan.dns; do
+    [ -z "$(uci -q get "$option")" ] || exit 0
+done
+for section in domain hostrecord cname srvhost mxhost; do
+    ! uci -q get "dhcp.@$section[0]" >/dev/null 2>&1 || exit 0
+done
+# Preserve unrelated static leases but never reuse a client hostname.
+i=0
+while uci -q get "dhcp.@host[$i]" >/dev/null 2>&1; do
+    [ "$i" -lt 256 ] || exit 0
+    name="$(uci -q get "dhcp.@host[$i].name" | tr A-Z a-z)"
+    case "$name" in router|router.lan|ponwrt|ponwrt.lan|immortalwrt|immortalwrt.lan) exit 0;; esac
+    i=$((i + 1))
+done
+if [ -f /etc/hosts ] && awk '
+    { sub(/#.*/, ""); for (i=2;i<=NF;i++) {
+        n=tolower($i); if (n ~ /^(router|ponwrt|immortalwrt)(\.lan)?$/) found=1
+    }} END {exit !found}' /etc/hosts; then
+    exit 0
+fi
+if [ -f /etc/dnsmasq.conf ] && grep -qvE '^[[:space:]]*(#|$)' /etc/dnsmasq.conf; then
+    exit 0
+fi
+uci -q set 'system.@system[0].hostname=router' || exit 1
+if ! uci -q commit system; then
+    uci -q revert 'system.@system[0].hostname'
+    exit 1
+fi
+exit 0

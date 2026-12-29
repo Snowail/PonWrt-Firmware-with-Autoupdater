@@ -1,0 +1,20 @@
+#!/usr/bin/lua5.1
+-- SPDX-License-Identifier: MIT
+local J,N=require('luci.jsonc'),require('nixio')
+N.umask('077')
+local spec={status={},start={protocol='',path='',uuid='',password='',autostart=true,ack=true},stop={protocol=''},forget={protocol='',ack=true}}
+if arg[1]=='list' then print((J.stringify(spec):gsub('"status":%[%]','"status":{}')));return end
+if arg[1]~='call' or not spec[arg[2]] then os.exit(1) end
+local raw=io.read(4097) or '';local ok,q=pcall(J.parse,raw)
+if #raw>4096 or not raw:match('^%s*{.*}%s*$') or not ok or type(q)~='table' then print('{"ok":false,"error":"invalid"}');return end
+-- The HTTP ubus transport injects the authenticated session token after ACL
+-- checks. It is metadata only, never an input to a privileged operation.
+for k,v in pairs(q) do
+ if k=='ubus_rpc_session' then
+  if type(v)~='string' or #v~=32 or not v:match('^[0-9a-fA-F]+$') then print('{"ok":false,"error":"invalid"}');return end
+ elseif spec[arg[2]][k]==nil or type(v)~=type(spec[arg[2]][k]) then print('{"ok":false,"error":"invalid"}');return end
+end
+q.ubus_rpc_session=nil
+local mod=require('luci.ponwrt_fileshare')
+local success,res=pcall(arg[2]=='status' and mod.status or mod.action,arg[2],q)
+print(J.stringify(success and res or {ok=false,error='operation-failed'}))

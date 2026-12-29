@@ -1,0 +1,12 @@
+#!/bin/sh
+umask 077
+case "$1" in
+ start-check|redirect-check) exec /usr/bin/lua5.1 /usr/libexec/ponwrt-tls.lua "$1";;
+ tv-check-lan) [ "$#" = 1 ] && [ "$(id -u)" = 0 ] || exit 1
+  exec /usr/bin/lua5.1 /usr/libexec/ponwrt-tls.lua tv-check-lan;;
+ tv-issue) [ "$#" = 1 ] && [ "$(id -u)" = 0 ] || exit 1
+  exec /usr/bin/flock -n -o /var/lock/ponwrt-tls.lock /usr/bin/lua5.1 /usr/libexec/ponwrt-tls.lua tv-issue;;
+ boot|tick) exec /usr/bin/flock -n -o /var/lock/ponwrt-tls.lock /usr/bin/lua5.1 /usr/libexec/ponwrt-tls.lua "$1";;
+ loop) while :; do /usr/libexec/ponwrt-tls-control tick >/dev/null 2>&1; sleep 30; done;;
+ *) exit 1;;
+esac

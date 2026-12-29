@@ -45,6 +45,19 @@ class ConfigurationTests(unittest.TestCase):
         self.assertIn("CONFIG_PACKAGE_luci-app-ddns=n", result)
         self.assertIn("CONFIG_PACKAGE_frpc=n", result)
 
+    def test_lucky_is_optional_but_feed_only_build_can_select(self):
+        from unittest.mock import patch
+        config=f"CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_{DEVICE}=y\nCONFIG_PACKAGE_lucky=y\nCONFIG_PACKAGE_luci-app-lucky=y\n"
+        with patch.dict(os.environ,{"PONWRT_LUCKY_ONLY":"0"}):
+            result=prepare(config,"an7581",DEVICE,[])
+            self.assertIn("CONFIG_PACKAGE_lucky=n",result)
+            self.assertIn("CONFIG_PACKAGE_luci-app-lucky=n",result)
+        with patch.dict(os.environ,{"PONWRT_LUCKY_ONLY":"1"}):
+            result=prepare(config,"an7581",DEVICE,["CONFIG_PACKAGE_lucky=y","CONFIG_PACKAGE_luci-app-lucky=y","CONFIG_PACKAGE_luci-i18n-lucky-zh-cn=y"])
+            self.assertIn("CONFIG_PACKAGE_lucky=y",result)
+            self.assertIn("CONFIG_PACKAGE_luci-app-lucky=y",result)
+            self.assertIn("CONFIG_PACKAGE_luci-i18n-lucky-zh-cn=y",result)
+
     def test_only_requested_device_and_required_package(self):
         base = "\n".join([
             f"CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_{DEVICE}=y",
@@ -120,9 +133,48 @@ class ArtifactTests(unittest.TestCase):
 
     def test_imagebuilder_accepts_sysupgrade_without_initramfs(self):
         (self.binary / f"{PREFIX}-initramfs-recovery.itb").unlink()
-        collect("imagebuilder", self.source, self.out, "an7581", DEVICE)
+        from unittest.mock import patch
+        # Test the legacy collector contract independently of CI's workflow
+        # environment; a V3 manifest has its own explicit regression below.
+        with patch.dict(os.environ, {"PONWRT_FIRST_PARTY_UI": "0", "PONWRT_DUAL_UI": "0"}):
+            collect("imagebuilder", self.source, self.out, "an7581", DEVICE)
         self.assertTrue((self.out / f"{PREFIX}-squashfs-sysupgrade.itb").exists())
         self.assertFalse((self.out / f"{PREFIX}-initramfs-recovery.itb").exists())
+
+    def test_first_party_imagebuilder_requires_each_new_module(self):
+        from unittest.mock import patch
+        manifest = self.binary / f"{PREFIX}.manifest"
+        (self.binary / f"{PREFIX}-initramfs-recovery.itb").unlink()
+        packages = ("ponwrt-ui", "ponwrt-ui-system", "ponwrt-ui-network",
+                    "ponwrt-ui-services", "ponwrt-ui-hardware", "curl", "jsonfilter", "ca-bundle")
+        with patch.dict(os.environ, {"PONWRT_FIRST_PARTY_UI": "1", "PONWRT_DUAL_UI": "0"}):
+            with self.assertRaisesRegex(ValueError, "Missing image packages"):
+                collect("imagebuilder", self.source, self.out, "an7581", DEVICE)
+            for omitted in packages[:5]:
+                manifest.write_text("\n".join(f"{p} - 1.0" for p in packages if p != omitted))
+                with self.assertRaisesRegex(ValueError, omitted):
+                    collect("imagebuilder", self.source, self.out, "an7581", DEVICE)
+                self.assertFalse(self.out.exists())
+            manifest.write_text("\n".join(f"{p} - 1.0" for p in packages))
+            collect("imagebuilder", self.source, self.out, "an7581", DEVICE)
+        self.assertTrue((self.out / f"{PREFIX}-squashfs-sysupgrade.itb").exists())
+
+    def test_dual_imagebuilder_requires_original_native_owners_and_each_basic_module(self):
+        from unittest.mock import patch
+        manifest = self.binary / f"{PREFIX}.manifest"
+        (self.binary / f"{PREFIX}-initramfs-recovery.itb").unlink()
+        required = ("luci-app-ponwrt-update", "curl", "jsonfilter", "ca-bundle", "luci-mod-system",
+                    "ponwrt-ui", "ponwrt-ui-network", "ponwrt-ui-services", "ponwrt-ui-system",
+                    "luci-app-airoha-npu", "luci-mod-admin-full")
+        with patch.dict(os.environ, {"PONWRT_FIRST_PARTY_UI": "0", "PONWRT_DUAL_UI": "1"}):
+            for omitted in required:
+                manifest.write_text("\n".join(f"{p} - 1.0" for p in required if p != omitted))
+                with self.assertRaisesRegex(ValueError, omitted):
+                    collect("imagebuilder", self.source, self.out, "an7581", DEVICE)
+                self.assertFalse(self.out.exists())
+            manifest.write_text("\n".join(f"{p} - 1.0" for p in required))
+            collect("imagebuilder", self.source, self.out, "an7581", DEVICE)
+        self.assertTrue((self.out / f"{PREFIX}-squashfs-sysupgrade.itb").exists())
 
     def test_target_manifest_layout_from_run16(self):
         # The pinned upstream's Image/Manifest writes this target-level name.

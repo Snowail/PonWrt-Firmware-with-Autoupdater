@@ -1,0 +1,61 @@
+#!/usr/bin/lua5.1
+-- SPDX-License-Identifier: MIT
+local J,N,F=require('luci.jsonc'),require('nixio'),require('nixio.fs')
+local V=require('luci.ponwrt_topology')
+local function emit(v) print(J.stringify(v)) end
+if arg[1]=='list' then print('{"read":{},"save":{"revision":0,"graph":"str","positions":"str"}}');return end
+local method=arg[2]
+if arg[1]~='call' or not ({read=true,save=true})[method] then os.exit(1) end
+local raw=io.read(65537) or ''
+local good,q=pcall(J.parse,raw)
+if #raw>65536 or not good or type(q)~='table' or not raw:match('^%s*{.*}%s*$') then emit({ok=false,error='invalid'});return end
+for k,v in pairs(q) do
+ if k=='ubus_rpc_session' then
+  if type(v)~='string' or #v~=32 or not v:match('^%x+$') then emit({ok=false,error='invalid'});return end
+ elseif method~='save' or (k~='graph' and k~='revision' and k~='positions') then emit({ok=false,error='invalid'});return end
+end
+local file='/etc/ponwrt-topology.json'
+local function readbounded(path,limit)
+ local f=io.open(path,'r');if not f then return nil end
+ local s=f:read(limit+1);f:close();if not s or #s>limit then return nil end;return s
+end
+local ports={}
+local board=readbounded('/etc/board.json',65536)
+if board then
+ local ok,b=pcall(J.parse,board)
+ if ok and type(b)=='table' then
+  local ps=b.network and b.network.lan and b.network.lan.ports
+  if type(ps)=='table' then for _,p in ipairs(ps)do if type(p)=='string' and p:match('^lan[1-9][0-9]*$') then ports[p]=true end end end
+ end
+end
+local function current()
+ local st=F.lstat(file)
+ if not st then return {revision=0,nodes={},positions={}} end
+ if st.type~='reg' then return nil end
+ local s=readbounded(file,65536);if not s then return nil end
+ local ok,x=pcall(J.parse,s)
+ if not ok or type(x)~='table' or type(x.revision)~='number' or x.revision%1~=0 or x.revision<1 or x.revision>2147483646 or not V.validate(x.nodes,ports) or x.positions~=nil and not V.positions(x.positions) then return nil end
+ x.positions=x.positions or {};return x
+end
+N.umask('077')
+local lock=N.open('/var/lock/ponwrt-topology.lock','w','600')
+if not lock or not lock:lock('tlock') then emit({ok=false,error='busy'});return end
+local function run()
+ local state=current();if not state then return {ok=false,error='stored-invalid'} end
+ if method=='read' then return {ok=true,revision=state.revision,nodes=state.nodes,positions=state.positions,ports=ports} end
+ if type(q.revision)~='number' or q.revision~=state.revision then return {ok=false,error='stale'} end
+ if not next(ports) or type(q.graph)~='string' or #q.graph>60000 or not q.graph:match('^%s*%[.*%]%s*$') then return {ok=false,error='invalid'} end
+ local ok,g=pcall(J.parse,q.graph);if not ok or not V.validate(g,ports) then return {ok=false,error='invalid'} end
+ local positions=state.positions
+ if q.positions~=nil then
+  if type(q.positions)~='string' or #q.positions>20000 or not q.positions:match('^%s*{.*}%s*$') then return {ok=false,error='invalid'} end
+  local ok,p=pcall(J.parse,q.positions);if not ok or not V.positions(p) then return {ok=false,error='invalid'} end;positions=p
+ end
+ local tmp=file..'.next';local st=F.lstat(tmp);if st then if st.type~='reg' or not F.unlink(tmp) then return {ok=false,error='write'} end end
+ local output=J.stringify({revision=state.revision+1,nodes=g,positions=positions})
+ local f=N.open(tmp,'w','600');if not f then return {ok=false,error='write'} end
+ local w=f:writeall(output);if w then f:sync() end;f:close()
+ if not w or not F.rename(tmp,file) then F.unlink(tmp);return {ok=false,error='write'} end
+ return {ok=true,revision=state.revision+1,nodes=g,positions=positions,ports=ports}
+end
+local ok,res=pcall(run);lock:close();emit(ok and res or {ok=false,error='internal'})

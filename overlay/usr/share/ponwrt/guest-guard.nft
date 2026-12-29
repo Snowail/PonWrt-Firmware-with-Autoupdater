@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: MIT
+# Only included by the Graphite-owned guest network. Run before native fw4
+# chain-pre includes (e.g. ZeroTier's globally listening transport ports).
+chain pw_guest_guard_input {
+ type filter hook input priority -5; policy accept;
+ iifname "br-pw-guest.30" meta l4proto { tcp, udp } th dport 53 accept comment "!ponwrt: guest DNS"
+ iifname "br-pw-guest.30" meta nfproto ipv4 udp sport 68 udp dport 67 accept comment "!ponwrt: guest DHCPv4"
+ iifname "br-pw-guest.30" meta nfproto ipv6 udp sport 546 udp dport 547 accept comment "!ponwrt: guest DHCPv6"
+ iifname "br-pw-guest.30" meta nfproto ipv6 icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert } accept comment "!ponwrt: guest NDP"
+ iifname "br-pw-guest.30" drop comment "!ponwrt: guest input boundary"
+}
+chain pw_guest_guard_forward {
+ type filter hook forward priority -5; policy accept;
+ iifname "br-pw-guest.30" jump accept_to_wan comment "!ponwrt: guest WAN only"
+ iifname "br-pw-guest.30" drop comment "!ponwrt: guest forward boundary"
+ oifname "br-pw-guest.30" iifname "br-lan" drop comment "!ponwrt: guest trusted LAN boundary"
+ oifname "br-pw-guest.30" iifname "zt*" drop comment "!ponwrt: guest ZeroTier boundary"
+ oifname "br-pw-guest.30" ct state != { established, related } drop comment "!ponwrt: guest ingress boundary"
+}

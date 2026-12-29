@@ -1,0 +1,973 @@
+diff --git a/airoha-xpon/src/airoha-xpon-diagnostics.c b/airoha-xpon/src/airoha-xpon-diagnostics.c
+index 0408f3b..2f3b156 100644
+--- a/airoha-xpon/src/airoha-xpon-diagnostics.c
++++ b/airoha-xpon/src/airoha-xpon-diagnostics.c
+@@ -4,6 +4,7 @@
+ #include <linux/airoha-eth.h>
+ #include <linux/bitfield.h>
+ #include <linux/debugfs.h>
++#include <linux/jiffies.h>
+ #include <linux/device.h>
+ #include <linux/jiffies.h>
+ #include <linux/minmax.h>
+@@ -13,6 +14,7 @@
+ 
+ #include "airoha-xpon-private.h"
+ #include "airoha-xpon-epon.h"
++#include "airoha-xpon-xgpon.h"
+ 
+ static const char *airoha_xpon_lifecycle_name(enum airoha_xpon_lifecycle state)
+ {
+@@ -510,6 +512,51 @@ out:
+ }
+ DEFINE_SHOW_ATTRIBUTE(pon_mac_debug);
+ 
++static int pon_mbi_debug_show(struct seq_file *m, void *unused)
++{
++	struct airoha_xpon *xpon = m->private;
++	struct airoha_xpon_mbi_monitor *o = &xpon->mbi;
++
++	mutex_lock(&xpon->state_lock);
++	seq_printf(m, "supported: %d\nvalid: %d\ndelta_valid: %d\n"
++		      "samples: %u\nlast_error: %d\nrx_mbi_events: %llu\n",
++		   o->supported, o->valid, o->delta_valid, o->samples,
++		   o->last_error, (unsigned long long)atomic64_read(&o->overrun_events));
++	seq_printf(m,
++		   "experiment_enabled: %d\nwrite_path_retention_verified: 0\n"
++		   "candidate_count: %llu\nretention_blocked: %llu\n"
++		   "last_decision: %s\nlast_result: %d\nlast_duration_us: %llu\n"
++		   "window_overrun_events: %u\nfec_clean_streak: %u\nfailed_closed: %d\n",
++		   airoha_xpon_mbi_experiment_enabled(),
++		   (unsigned long long)o->candidates,
++		   (unsigned long long)o->retention_blocked,
++		   airoha_mbi_reason_name(o->last_decision), o->last_result,
++		   (unsigned long long)o->last_duration_us, o->window_events,
++		   o->fec_clean_streak, o->fail_closed);
++	if (o->valid)
++		seq_printf(m,
++			   "sample_age_ms: %u\n"
++			   "hw_onu_state: %u\noptical_signal: %d\npcs_synced: %d\n"
++			   "mac_stop: 0x%08x\nmac_rx_error: 0x%08x\n"
++			   "fe_mbi_state: 0x%08x\nfe_sticky_error: 0x%08x\n"
++			   "fe_iq_used: %u\nfe_rx_ok_raw: %u\nfe_overflow_raw: %u\n"
++			   "fe_rx_ok_delta: %u\nfe_overflow_delta: %u\n"
++			   "fec_uncorrected_raw: %u\nfec_total_raw: %u\n"
++			   "fec_uncorrected_delta: %u\nfec_total_delta: %u\n"
++			   "rx_mbi_event_delta: %llu\nconsecutive_stall: %u\n",
++			   jiffies_to_msecs(jiffies - o->sampled_at),
++			   o->hw_state, o->optical, o->synced,
++			   o->mac_stop, o->mac_rx_error, o->fe.channel_state,
++			   o->fe.sticky_error, o->fe.iq_used, o->fe.rx_ok,
++			   o->fe.rx_overflow, o->rx_ok_delta, o->rx_overflow_delta,
++			   o->fec_uncorrected, o->fec_total,
++			   o->fec_uncorrected_delta, o->fec_total_delta,
++			   (unsigned long long)o->event_delta, o->consecutive_stall);
++	mutex_unlock(&xpon->state_lock);
++	return 0;
++}
++DEFINE_SHOW_ATTRIBUTE(pon_mbi_debug);
++
+ static int pon_crypto_debug_show(struct seq_file *m, void *unused)
+ {
+ 	struct airoha_xpon *xpon = m->private;
+@@ -663,6 +710,8 @@ void airoha_xpon_debugfs_init(struct airoha_xpon *xpon)
+ 	                    &pon_crypto_debug_fops);
+ 	debugfs_create_file("registration", 0400, xpon->debug_dir, xpon,
+ 	                    &pon_registration_debug_fops);
++	debugfs_create_file("mbi", 0400, xpon->debug_dir, xpon,
++			    &pon_mbi_debug_fops);
+ 	debugfs_create_file("datapath", 0400, xpon->debug_dir, xpon,
+ 	                    &pon_datapath_debug_fops);
+ }
+diff --git a/airoha-xpon/src/airoha-xpon-main.c b/airoha-xpon/src/airoha-xpon-main.c
+index 9623c27..87d10f6 100644
+--- a/airoha-xpon/src/airoha-xpon-main.c
++++ b/airoha-xpon/src/airoha-xpon-main.c
+@@ -3,6 +3,7 @@
+ #include <airoha-pon-frontend.h>
+ #include <linux/airoha-eth.h>
+ #include <linux/atomic.h>
++#include <linux/device.h>
+ #include <linux/interrupt.h>
+ #include <linux/module.h>
+ #include <linux/mutex.h>
+@@ -206,6 +207,7 @@ static int airoha_xpon_controller_start(void *priv)
+ 		goto out_unlock;
+ 	}
+ 	xpon->stopping = false;
++	xpon->mbi.fail_closed = false;
+ 	xpon->active_mode = xpon->configured_mode;
+ 	xpon->active_mode_valid = true;
+ 	xpon->identity.active_identity = xpon->identity.pending_identity;
+@@ -251,6 +253,7 @@ static void airoha_xpon_controller_stop(void *priv)
+ 	/* Workers drain outside state_lock so their exit path can acquire it. */
+ 	cancel_work_sync(&xpon->start_work);
+ 	cancel_delayed_work_sync(&xpon->link_work);
++	airoha_xpon_mbi_cancel(xpon);
+ 
+ 	/* Mask IRQs again after workers that may have changed enable bits. */
+ 	if (epon)
+@@ -275,6 +278,9 @@ static void airoha_xpon_controller_stop(void *priv)
+ 	xpon->optical_signal = false;
+ 	xpon->rx_active = false;
+ 	xpon->service_ready = false;
++	xpon->mbi.valid = false;
++	xpon->mbi.delta_valid = false;
++	xpon->mbi.consecutive_stall = 0;
+ 	xpon->lifecycle = AIROHA_XPON_STOPPED;
+ 	xpon->active_mode_valid = false;
+ 	airoha_xpon_leds_update(xpon);
+@@ -420,7 +426,7 @@ static void airoha_xpon_link_work(struct work_struct *work)
+ 	/* Provider sampling may sleep and runs outside state_lock. */
+ 	ret = airoha_pon_frontend_get_signal_status(xpon->frontend, &optical);
+ 	mutex_lock(&xpon->state_lock);
+-	if (xpon->stopping)
++	if (xpon->stopping || xpon->mbi.fail_closed)
+ 		goto out_no_requeue;
+ 
+ 	if (ret) {
+@@ -458,8 +464,10 @@ static void airoha_xpon_link_work(struct work_struct *work)
+ 	airoha_xpon_advance_rx_locked(xpon, phy_events, &delay);
+ 
+ out_requeue:
+-	if (!airoha_xpon_mode_is_epon(xpon->active_mode))
++	if (!airoha_xpon_mode_is_epon(xpon->active_mode)) {
+ 		airoha_xpon_xgpon_counters_update(xpon);
++		airoha_xpon_mbi_observe_locked(xpon);
++	}
+ 	requeue = !xpon->stopping;
+ 	mutex_unlock(&xpon->state_lock);
+ 	if (requeue)
+@@ -558,6 +566,20 @@ static int airoha_xpon_get_data_path(struct device *dev,
+ 	 * The phandle identifies airoha_eth's PON GDM2 instance. Carrier remains
+ 	 * down until O5 and a valid GEM mapping publish the data path.
+ 	 */
++	/*
++	 * The held netdev reference alone does not keep the supplier's devm
++	 * registers alive on driver unbind. A managed device link orders PON
++	 * consumer removal before FE teardown. Diagnostics fail closed if
++	 * this relationship cannot be established.
++	 */
++	if (xpon->mbi.supported &&
++	    (!xpon->pon_netdev->dev.parent ||
++	     !device_link_add(dev, xpon->pon_netdev->dev.parent,
++			      DL_FLAG_AUTOREMOVE_CONSUMER))) {
++		xpon->mbi.supported = false;
++		dev_warn(dev, "FE supplier link unavailable; MBI observation disabled\n");
++	}
++
+ 	ret = airoha_eth_pon_configure(xpon->pon_netdev, 0, 0, false);
+ 	if (ret)
+ 		return dev_err_probe(
+@@ -579,6 +601,9 @@ static int airoha_xpon_probe(struct platform_device *pdev)
+ 		return -ENOMEM;
+ 
+ 	xpon->dev = dev;
++	xpon->mbi.supported = of_device_is_compatible(dev->of_node,
++						      "airoha,an7581-xpon-mac");
++	atomic64_set(&xpon->mbi.overrun_events, 0);
+ 	mutex_init(&xpon->state_lock);
+ 	mutex_init(&xpon->ploam_lock);
+ 	INIT_LIST_HEAD(&xpon->netlink_node);
+@@ -652,6 +677,7 @@ static int airoha_xpon_probe(struct platform_device *pdev)
+ 	ret = airoha_xpon_get_data_path(dev, xpon);
+ 	if (ret)
+ 		return ret;
++	airoha_xpon_mbi_init(xpon);
+ 	ret = airoha_xpon_create_device_links(xpon);
+ 	if (ret)
+ 		return dev_err_probe(
+diff --git a/airoha-xpon/src/airoha-xpon-ploam.c b/airoha-xpon/src/airoha-xpon-ploam.c
+index cc82c52..1c109ce 100644
+--- a/airoha-xpon/src/airoha-xpon-ploam.c
++++ b/airoha-xpon/src/airoha-xpon-ploam.c
+@@ -177,6 +177,67 @@ static int airoha_xpon_get_tcont(struct airoha_xpon *xpon, u8 index,
+ 	return 0;
+ }
+ 
++/*
++ * Indirect hardware metadata READ commands. CMD=0 selects a read, rather
++ * than bit31 WRITE. This is not an ordinary MMIO-only observation: command
++ * registers are written and the PLOAM/table mutex is mandatory.
++ * Call only after the future lab/retention gate, never in polling/debugfs.
++ * Public SDK gponDevGetGemInfo() documents DONE bit31 and status[2:0].
++ */
++int airoha_xpon_mbi_snapshot_tables_locked(
++	struct airoha_xpon *xpon, struct airoha_xpon_mbi_tables *snapshot)
++{
++	unsigned int i;
++	int ret;
++
++	lockdep_assert_held(&xpon->state_lock);
++	lockdep_assert_held(&xpon->ploam_lock);
++	if (!xpon->data_path.configured || !xpon->data_path.count ||
++	    xpon->data_path.count > AIROHA_XPON_MAX_DATA_PATHS ||
++	    xpon->data_path.pending_count)
++		return -ENOLINK;
++	memset(snapshot, 0, sizeof(*snapshot));
++	for (i = 0; i < ARRAY_SIZE(snapshot->tcont_id); i++) {
++		bool valid;
++
++		ret = airoha_xpon_get_tcont(xpon, i, &snapshot->tcont_id[i],
++						&valid);
++		if (ret)
++			return ret;
++		if (valid)
++			snapshot->tcont_valid |= BIT(i);
++		else
++			snapshot->tcont_id[i] = 0;
++	}
++	snapshot->gem_count = xpon->data_path.count;
++	for (i = 0; i < snapshot->gem_count; i++) {
++		const struct airoha_xpon_data_path_entry *entry =
++			&xpon->data_path.entries[i];
++		u32 status;
++
++		if (!entry->multicast &&
++		    (entry->tcont >= 32 ||
++		     !(snapshot->tcont_valid & BIT(entry->tcont)) ||
++		     snapshot->tcont_id[entry->tcont] != entry->alloc_id))
++			return -EIO;
++		snapshot->gem_id[i] = entry->gem_id;
++		/* A zero-based command with only the documented logical ID. */
++		airoha_xgpon_write(xpon, AIROHA_XGPON_GEM_PORT_CFG,
++				   FIELD_PREP(AIROHA_XGPON_GEM_ID_MASK,
++					      entry->gem_id));
++		ret = airoha_xpon_wait_command(xpon, AIROHA_XGPON_GEM_PORT_STS,
++					       AIROHA_XGPON_GEM_CMD_DONE);
++		if (ret)
++			return ret;
++		status = airoha_xgpon_read(xpon, AIROHA_XGPON_GEM_PORT_STS);
++		/* Compare the documented bits exactly, without interpreting type. */
++		snapshot->gem_status[i] = status & GENMASK(2, 0);
++		if (!(snapshot->gem_status[i] & BIT(2)))
++			return -EIO;
++	}
++	return 0;
++}
++
+ /*
+  * T-CONT 0 shadows ONU-ID; ordinary Alloc-IDs start at index 1. first_free,
+  * when given, receives the first unused index or 0xff.
+diff --git a/airoha-xpon/src/airoha-xpon-private.h b/airoha-xpon/src/airoha-xpon-private.h
+index eabcd9c..1beb4b3 100644
+--- a/airoha-xpon/src/airoha-xpon-private.h
++++ b/airoha-xpon/src/airoha-xpon-private.h
+@@ -3,6 +3,7 @@
+ #define _AIROHA_XPON_PRIVATE_H_
+ 
+ #include <airoha-pon-frontend.h>
++#include <linux/airoha-eth.h>
+ #include <linux/atomic.h>
+ #include <linux/bitfield.h>
+ #include <linux/io.h>
+@@ -12,6 +13,7 @@
+ #include <linux/types.h>
+ #include <linux/workqueue.h>
+ 
++#include "airoha-xpon-mbi-policy.h"
+ #include "airoha-xpon-netlink.h"
+ #include "airoha-xpon-regs.h"
+ 
+@@ -222,6 +224,53 @@ struct airoha_xpon_data_path_state {
+ 	bool configured;
+ };
+ 
++/*
++ * Read-only AN7581 XG-PON observations. state_lock protects all fields
++ * except the IRQ event counter. No policy consumes them by default.
++ */
++struct airoha_xpon_mbi_monitor {
++	struct airoha_pon_mbi_sample fe;
++	struct workqueue_struct *decision_wq;
++	struct work_struct decision_work;
++	struct {
++		unsigned long sampled_at;
++		u32 events;
++		bool valid;
++	} recent[10];
++	unsigned int recent_pos;
++	unsigned int window_events;
++	unsigned int fec_clean_streak;
++	unsigned long next_candidate;
++	u64 candidates;
++	u64 retention_blocked;
++	u64 last_duration_us;
++	enum airoha_mbi_reason last_decision;
++	int last_result;
++	bool fail_closed;
++	atomic64_t overrun_events;
++	u64 previous_events;
++	u64 event_delta;
++	unsigned long sampled_at;
++	unsigned long next_sample;
++	u32 samples;
++	u32 consecutive_stall;
++	u32 rx_ok_delta;
++	u32 rx_overflow_delta;
++	u32 fec_uncorrected;
++	u32 fec_total;
++	u32 fec_uncorrected_delta;
++	u32 fec_total_delta;
++	u32 mac_stop;
++	u32 mac_rx_error;
++	u32 hw_state;
++	int last_error;
++	bool supported;
++	bool valid;
++	bool delta_valid;
++	bool synced;
++	bool optical;
++};
++
+ struct airoha_xpon {
+ 	struct device *dev;
+ 	struct dentry *debug_dir;
+@@ -241,6 +290,7 @@ struct airoha_xpon {
+ 	struct airoha_xpon_data_path_state data_path;
+ 	struct airoha_xpon_epon epon;
+ 	struct airoha_xpon_stats stats;
++	struct airoha_xpon_mbi_monitor mbi;
+ 	struct mutex state_lock;
+ 	struct mutex ploam_lock;
+ 	struct work_struct start_work;
+@@ -379,6 +429,18 @@ int airoha_xpon_replace_data_paths(
+ 	unsigned int count);
+ int airoha_xpon_clear_data_path(struct airoha_xpon *xpon);
+ void airoha_xpon_retry_data_paths(struct airoha_xpon *xpon);
++/* Candidate-only metadata: no key bytes and no external reporting. */
++struct airoha_xpon_mbi_tables {
++	u16 tcont_id[32];
++	u32 tcont_valid;
++	u16 gem_id[AIROHA_XPON_MAX_DATA_PATHS];
++	u8 gem_status[AIROHA_XPON_MAX_DATA_PATHS];
++	u8 gem_count;
++};
++
++int airoha_xpon_mbi_snapshot_tables_locked(
++	struct airoha_xpon *xpon, struct airoha_xpon_mbi_tables *snapshot);
++
+ void airoha_xpon_clear_tconts(struct airoha_xpon *xpon);
+ unsigned int airoha_xpon_drain_ploamd(struct airoha_xpon *xpon);
+ 
+diff --git a/airoha-xpon/src/airoha-xpon-regs.h b/airoha-xpon/src/airoha-xpon-regs.h
+index f505ff8..5e7d974 100644
+--- a/airoha-xpon/src/airoha-xpon-regs.h
++++ b/airoha-xpon/src/airoha-xpon-regs.h
+@@ -195,6 +195,9 @@
+ #define AIROHA_XGPON_PHY_PSBU_INFO_BASE   0x0a5c
+ #define AIROHA_XGPON_PHY_XG_CONTINUE_CTRL 0x0a78
+ #define AIROHA_XGPON_PHY_DBG_RX_SYNC_ST   0x0b1c
++/* EN7581 direct read-only PHY FEC counters; no latch or clear required. */
++#define AIROHA_XGPON_PHY_FEC_UNCORRECTED_CW 0x0b24
++#define AIROHA_XGPON_PHY_FEC_TOTAL_CW       0x0ba4
+ #define AIROHA_XGPON_PHY_SFP_STA          0x0b4c
+ #define AIROHA_XGPON_PHY_XG_PHY_STA       0x0b54
+ 
+diff --git a/airoha-xpon/src/airoha-xpon-xgpon.c b/airoha-xpon/src/airoha-xpon-xgpon.c
+index fb86a12..bf4b9c2 100644
+--- a/airoha-xpon/src/airoha-xpon-xgpon.c
++++ b/airoha-xpon/src/airoha-xpon-xgpon.c
+@@ -3,7 +3,12 @@
+ #include <airoha-pon-frontend.h>
+ #include <linux/bitfield.h>
+ #include <linux/delay.h>
++#include <linux/device.h>
+ #include <linux/iopoll.h>
++#include <linux/jiffies.h>
++#include <linux/ktime.h>
++#include <linux/module.h>
++#include <linux/netdevice.h>
+ #include <linux/workqueue.h>
+ 
+ #include "airoha-xpon-private.h"
+@@ -292,6 +297,12 @@ irqreturn_t airoha_xpon_xgpon_irq(struct airoha_xpon *xpon)
+ 			xpon->stats.rx_mbi_header_overrun_irq_count++;
+ 		if (fifo_error & AIROHA_XGPON_FIFO_ERR_RX_MBI_PAYLOAD_OVERRUN)
+ 			xpon->stats.rx_mbi_payload_overrun_irq_count++;
++		/* One observation per IRQ, even when both overrun bits are set. */
++		if (READ_ONCE(xpon->mbi.supported) &&
++		    READ_ONCE(xpon->active_mode) == AIROHA_XPON_MODE_XGPON &&
++		    (fifo_error & (AIROHA_XGPON_FIFO_ERR_RX_MBI_HEADER_OVERRUN |
++				   AIROHA_XGPON_FIFO_ERR_RX_MBI_PAYLOAD_OVERRUN)))
++			atomic64_inc(&xpon->mbi.overrun_events);
+ 
+ 		airoha_xgpon_write(xpon, AIROHA_XGPON_FIFO_ERR_STS, U32_MAX);
+ 		airoha_xgpon_write(xpon, AIROHA_XGPON_TX_ERR_STS, U32_MAX);
+@@ -558,11 +569,446 @@ static const u32 airoha_xpon_xgpon_counter_registers[AIROHA_XPON_MIB_COUNT] = {
+ 	[AIROHA_XPON_MIB_XGEM_TX] = AIROHA_XGPON_TX_XGEM_CNT,
+ };
+ 
++/* Opt-in admits a guarded candidate; it never overrides retention safety. */
++static bool mbi_experiment;
++module_param_named(mbi_experiment, mbi_experiment, bool, 0600);
++MODULE_PARM_DESC(mbi_experiment, "Evaluate guarded AN7581 XG-PON MBI recovery");
++
++bool airoha_xpon_mbi_experiment_enabled(void)
++{
++	return READ_ONCE(mbi_experiment);
++}
++
++static bool mbi_pending(struct airoha_xpon *xpon)
++{
++	return READ_ONCE(xpon->stopping) ||
++	       atomic_read(&xpon->mac_restart_pending) ||
++	       atomic_read(&xpon->tx_resync_pending) ||
++	       atomic_read(&xpon->data_path_retry_pending) ||
++	       (atomic_read(&xpon->phy_events) &
++		(AIROHA_XGPON_PHY_INT_RX_LOS | AIROHA_XGPON_PHY_INT_RX_LOF)) ||
++	       (airoha_xgpon_read(xpon, AIROHA_XGPON_PLOAMD_FIFO_STS) &
++		AIROHA_XGPON_PLOAMD_FIFO_USED_MASK);
++}
++
++static bool mbi_sync_ok(struct airoha_xpon *xpon)
++{
++	return !airoha_xpon_xgpon_los(xpon) &&
++	       FIELD_GET(AIROHA_XGPON_PHY_RX_SYNC_MASK,
++			 airoha_pon_phy_read(xpon, AIROHA_XGPON_PHY_DBG_RX_SYNC_ST)) ==
++			AIROHA_XGPON_PHY_RX_SYNC_IN;
++}
++
++/*
++ * Hard safety gate. The Linux source provides an indirect T-CONT read
++ * command and public SDK documents a GEM metadata read. The candidate
++ * can compare metadata, but key SRAM contents cannot be inferred from
++ * validity flags. OLT grant and crypto epoch continuity still require
++ * isolated hardware proof. Neither the parameter nor O5 proves them.
++ */
++static int mbi_verify_retention_locked(struct airoha_xpon *xpon)
++{
++	lockdep_assert_held(&xpon->state_lock);
++	lockdep_assert_held(&xpon->ploam_lock);
++	return -EOPNOTSUPP;
++}
++
++/*
++ * Compilable local recovery candidate for a future verified retention
++ * implementation. The preceding mandatory gate prevents all writes in
++ * this version. Never force ACTIVATION_ST/O5, replay assignments, or copy
++ * key material. Failure after a disruptive step requires operator down/up.
++ */
++static int mbi_local_reset_locked(struct airoha_xpon *xpon)
++{
++	const u32 done = AIROHA_XGPON_MBI_TX_STOP_DONE |
++			 AIROHA_XGPON_MPI_TX_STOP_DONE |
++			 AIROHA_XGPON_MPI_RX_STOP_DONE;
++	const u32 kidx_mask = AIROHA_XGPON_CUR_PIK_INDEX |
++			      AIROHA_XGPON_CUR_OIK_INDEX;
++	const u32 sel_mask = AIROHA_XGPON_SW_SET_PIK_INDEX |
++			      AIROHA_XGPON_SW_SET_OIK_INDEX |
++			      AIROHA_XGPON_SW_SET_PIK_ENABLE |
++			      AIROHA_XGPON_SW_SET_OIK_ENABLE;
++	struct airoha_xpon_mbi_tables before, after;
++	u32 onu, eqd, kidx, us_valid, ds_valid, profiles, irq_enable, value, sel;
++	int ret;
++
++	lockdep_assert_held(&xpon->state_lock);
++	mutex_lock(&xpon->ploam_lock);
++	ret = mbi_verify_retention_locked(xpon);
++	if (ret) {
++		mutex_unlock(&xpon->ploam_lock);
++		return ret;
++	}
++	mutex_unlock(&xpon->ploam_lock);
++
++	netif_tx_disable(xpon->pon_netdev);
++	ret = airoha_pon_frontend_set_tx_enable(xpon->frontend, false);
++	if (ret)
++		goto fail_closed;
++	WRITE_ONCE(xpon->tx_armed, false);
++	airoha_xpon_update_omci_link(xpon);
++
++	/* Drain IRQ outside ploam_lock; the threaded handler uses that lock. */
++	irq_enable = airoha_xgpon_read(xpon, AIROHA_XGPON_INT_ENABLE);
++	airoha_xgpon_write(xpon, AIROHA_XGPON_INT_ENABLE, 0);
++	synchronize_irq(xpon->mac_irq);
++	mutex_lock(&xpon->ploam_lock);
++	ret = mbi_verify_retention_locked(xpon);
++	if (ret || mbi_pending(xpon) || !mbi_sync_ok(xpon)) {
++		ret = ret ?: -EAGAIN;
++		goto fail_unlock;
++	}
++
++	/*
++	 * Snapshot after masking/draining the MAC IRQ, under table lock, so
++	 * PLOAM cannot change the compared metadata before the local reset.
++	 * This command-port observation remains behind the retention gate.
++	 */
++	ret = airoha_xpon_mbi_snapshot_tables_locked(xpon, &before);
++	if (ret)
++		goto fail_unlock;
++	onu = airoha_xgpon_read(xpon, AIROHA_XGPON_ONU_ID);
++	eqd = airoha_xgpon_read(xpon, AIROHA_XGPON_EQD);
++	kidx = airoha_xgpon_read(xpon, AIROHA_XGPON_CUR_KIDX) & kidx_mask;
++	us_valid = airoha_xgpon_read(xpon, AIROHA_XGPON_US_AES_KEY_CTRL);
++	ds_valid = airoha_xgpon_read(xpon, AIROHA_XGPON_DS_AES_KEY_VLD);
++	profiles = airoha_xgpon_read(xpon, AIROHA_XGPON_US_PROF_VLD);
++
++	/* RX MBI DONE may be wedged. Both TX DONE and MPI RX DONE are mandatory. */
++	airoha_xgpon_update_bits(xpon, AIROHA_XGPON_MBI_MPI_STOP,
++				 AIROHA_XGPON_MBI_MPI_STOP_MASK,
++				 AIROHA_XGPON_MBI_MPI_STOP_MASK);
++	ret = readl_poll_timeout_atomic(xpon->xgpon_base +
++					  AIROHA_XGPON_MBI_MPI_STOP, value,
++					(value & done) == done, 1, 3000);
++	if (ret || READ_ONCE(xpon->stopping)) {
++		ret = ret ?: -ESHUTDOWN;
++		goto fail_unlock;
++	}
++	/* Local XG MAC only; not PHY, global FE, PPE or QDMA reset. */
++	airoha_xgpon_update_bits(xpon, AIROHA_XGPON_SW_RST,
++				 AIROHA_XGPON_MAC_RESET_RELEASED, 0);
++	if (airoha_xgpon_read(xpon, AIROHA_XGPON_SW_RST) &
++	    AIROHA_XGPON_MAC_RESET_RELEASED) {
++		ret = -EIO;
++		goto fail_unlock;
++	}
++	ret = airoha_eth_pon_mbi_terminate_rx(xpon->pon_netdev, xpon, true);
++	if (ret && ret != -EALREADY)
++		goto fail_unlock;
++	airoha_xgpon_update_bits(xpon, AIROHA_XGPON_SW_RST,
++				 AIROHA_XGPON_MAC_RESET_RELEASED,
++				 AIROHA_XGPON_MAC_RESET_RELEASED);
++
++	/* Verify O5 and the previous non-secret state passively, not by rewriting. */
++	ret = mbi_verify_retention_locked(xpon);
++	if (ret || !(airoha_xgpon_read(xpon, AIROHA_XGPON_SW_RST) &
++		     AIROHA_XGPON_MAC_RESET_RELEASED) ||
++	    FIELD_GET(AIROHA_XGPON_ACTIVATION_STATE_MASK,
++		      airoha_xgpon_read(xpon, AIROHA_XGPON_ACTIVATION_ST)) !=
++				AIROHA_XGPON_O5 ||
++	    !(onu & AIROHA_XGPON_ONU_ID_VALID) ||
++	    airoha_xgpon_read(xpon, AIROHA_XGPON_ONU_ID) != onu ||
++	    airoha_xgpon_read(xpon, AIROHA_XGPON_EQD) != eqd ||
++	    airoha_xgpon_read(xpon, AIROHA_XGPON_US_AES_KEY_CTRL) != us_valid ||
++	    airoha_xgpon_read(xpon, AIROHA_XGPON_DS_AES_KEY_VLD) != ds_valid ||
++	    airoha_xgpon_read(xpon, AIROHA_XGPON_US_PROF_VLD) != profiles) {
++		ret = ret ?: -EIO;
++		goto fail_unlock;
++	}
++	ret = airoha_xpon_mbi_snapshot_tables_locked(xpon, &after);
++	if (ret || memcmp(&before, &after, sizeof(before))) {
++		ret = ret ?: -EIO;
++		goto fail_unlock;
++	}
++	if ((airoha_xgpon_read(xpon, AIROHA_XGPON_CUR_KIDX) & kidx_mask) != kidx) {
++		sel = AIROHA_XGPON_SW_SET_PIK_ENABLE | AIROHA_XGPON_SW_SET_OIK_ENABLE;
++		if (kidx & AIROHA_XGPON_CUR_PIK_INDEX)
++			sel |= AIROHA_XGPON_SW_SET_PIK_INDEX;
++		if (kidx & AIROHA_XGPON_CUR_OIK_INDEX)
++			sel |= AIROHA_XGPON_SW_SET_OIK_INDEX;
++		airoha_xgpon_update_bits(xpon, AIROHA_XGPON_SW_SET_KIDX, sel_mask, sel);
++	}
++	if ((airoha_xgpon_read(xpon, AIROHA_XGPON_CUR_KIDX) & kidx_mask) != kidx ||
++	    mbi_pending(xpon) || !mbi_sync_ok(xpon) ||
++	    airoha_pon_phy_read(xpon, AIROHA_XGPON_PHY_FEC_UNCORRECTED_CW) !=
++			xpon->mbi.fec_uncorrected) {
++		ret = -EAGAIN;
++		goto fail_unlock;
++	}
++	airoha_xpon_xgpon_release_mac_interfaces(xpon);
++	if (airoha_xgpon_read(xpon, AIROHA_XGPON_MBI_MPI_STOP) &
++	    AIROHA_XGPON_MBI_MPI_STOP_MASK) {
++		ret = -EIO;
++		goto fail_unlock;
++	}
++	airoha_xgpon_write(xpon, AIROHA_XGPON_INT_ENABLE, irq_enable);
++	mutex_unlock(&xpon->ploam_lock);
++	ret = airoha_xpon_try_arm_upstream(xpon);
++	if (ret || !READ_ONCE(xpon->tx_armed)) {
++		ret = ret ?: -EIO;
++		goto fail_closed;
++	}
++	netif_tx_wake_all_queues(xpon->pon_netdev);
++	return 0;
++
++fail_unlock:
++	mutex_unlock(&xpon->ploam_lock);
++fail_closed:
++	/* No implicit registration reset or BEN reopening. */
++	airoha_xgpon_write(xpon, AIROHA_XGPON_INT_ENABLE, 0);
++	xpon->xgpon_irq_enabled = false;
++	airoha_xpon_disarm_upstream(xpon, "MBI candidate failed closed");
++	airoha_xpon_set_data_path_link(xpon, false);
++	xpon->mbi.fail_closed = true;
++	xpon->lifecycle = AIROHA_XPON_ERROR;
++	xpon->last_start_error = ret;
++	return ret;
++}
++
++static void mbi_decision_work(struct work_struct *work)
++{
++	struct airoha_xpon_mbi_monitor *m =
++		container_of(work, struct airoha_xpon_mbi_monitor, decision_work);
++	struct airoha_xpon *xpon = container_of(m, struct airoha_xpon, mbi);
++	struct airoha_mbi_policy_input i = {};
++	struct airoha_pon_mbi_sample fresh;
++	ktime_t started = ktime_get();
++	enum airoha_mbi_reason reason;
++	int ret = -EAGAIN;
++
++	mutex_lock(&xpon->state_lock);
++	i.enabled = airoha_xpon_mbi_experiment_enabled();
++	i.supported = m->supported && xpon->active_mode_valid &&
++			xpon->active_mode == AIROHA_XPON_MODE_XGPON && !xpon->stopping;
++	i.fresh = m->valid && m->delta_valid && !m->fail_closed &&
++		  time_before(jiffies, m->sampled_at + 2 * HZ);
++	if (!i.enabled || !i.supported || !i.fresh)
++		goto result;
++	if (airoha_eth_pon_get_mbi_sample(xpon->pon_netdev, xpon, &fresh)) {
++		i.fresh = false;
++		goto result;
++	}
++	mutex_lock(&xpon->ploam_lock);
++	i.o5 = xpon->onu_state == AIROHA_XGPON_O5 &&
++		xpon->mac_initialized && xpon->rx_active &&
++		FIELD_GET(AIROHA_XGPON_ACTIVATION_STATE_MASK,
++			  airoha_xgpon_read(xpon, AIROHA_XGPON_ACTIVATION_ST)) ==
++					AIROHA_XGPON_O5;
++	i.line_stable = m->optical && m->synced && mbi_sync_ok(xpon);
++	i.pending_event = mbi_pending(xpon);
++	i.data_ready = xpon->lifecycle == AIROHA_XPON_OPERATIONAL &&
++		       xpon->service_ready && xpon->data_path.configured &&
++		       xpon->data_path.count && !xpon->data_path.pending_count &&
++		       READ_ONCE(xpon->tx_armed);
++	i.key_stable = xpon->crypto.default_ploam_ik_programmed &&
++		       xpon->crypto.activation_keys_programmed &&
++		       xpon->crypto.exchange_state != AIROHA_XGPON_KEY_WAIT_CONFIRM;
++	i.fec_healthy = m->fec_clean_streak >= 6 &&
++		airoha_pon_phy_read(xpon, AIROHA_XGPON_PHY_FEC_UNCORRECTED_CW) ==
++							m->fec_uncorrected;
++	i.stall_samples = fresh.iq_used >= 128 && fresh.rx_ok == m->fe.rx_ok ?
++				m->consecutive_stall : 0;
++	i.overrun_events = m->window_events;
++	i.aging_expected = (fresh.channel_state & 0x06060000) == 0x06060000;
++	i.rx_busy = !!(fresh.channel_state & BIT(27));
++	i.already_stopped = !!(airoha_xgpon_read(xpon, AIROHA_XGPON_MBI_MPI_STOP) &
++				AIROHA_XGPON_MBI_MPI_STOP_MASK);
++	mutex_unlock(&xpon->ploam_lock);
++
++result:
++	reason = airoha_mbi_policy(&i);
++	if (reason == AIROHA_MBI_READY) {
++		ret = mbi_local_reset_locked(xpon);
++		if (ret == -EOPNOTSUPP) {
++			reason = AIROHA_MBI_RETENTION_UNVERIFIED;
++			m->retention_blocked++;
++		} else if (ret) {
++			reason = AIROHA_MBI_FAILED_CLOSED;
++		}
++	}
++	m->last_decision = reason;
++	m->last_result = ret;
++	m->last_duration_us = ktime_to_us(ktime_sub(ktime_get(), started));
++	m->candidates++;
++	dev_info(xpon->dev, "MBI candidate %llu: %s result=%d duration_us=%llu\n",
++		 (unsigned long long)m->candidates, airoha_mbi_reason_name(reason),
++		 ret, (unsigned long long)m->last_duration_us);
++	mutex_unlock(&xpon->state_lock);
++}
++
++static void mbi_destroy_wq(void *data)
++{
++	struct airoha_xpon *xpon = data;
++
++	destroy_workqueue(xpon->mbi.decision_wq);
++	xpon->mbi.decision_wq = NULL;
++}
++
++void airoha_xpon_mbi_init(struct airoha_xpon *xpon)
++{
++	struct airoha_xpon_mbi_monitor *m = &xpon->mbi;
++
++	if (!m->supported)
++		return;
++	INIT_WORK(&m->decision_work, mbi_decision_work);
++	m->decision_wq = alloc_ordered_workqueue("airoha-mbi-%s",
++						WQ_MEM_RECLAIM, dev_name(xpon->dev));
++	if (!m->decision_wq)
++		dev_warn(xpon->dev, "MBI candidate queue unavailable; observation only\n");
++	else if (devm_add_action_or_reset(xpon->dev, mbi_destroy_wq, xpon))
++		dev_warn(xpon->dev, "MBI candidate queue lifetime unavailable; observation only\n");
++}
++
++void airoha_xpon_mbi_cancel(struct airoha_xpon *xpon)
++{
++	if (xpon->mbi.decision_wq)
++		cancel_work_sync(&xpon->mbi.decision_work);
++}
++
++static void mbi_policy_sample_locked(struct airoha_xpon *xpon)
++{
++	struct airoha_xpon_mbi_monitor *m = &xpon->mbi;
++	unsigned long now = jiffies;
++	u64 total = 0;
++	unsigned int n;
++
++	if (!airoha_xpon_mbi_experiment_enabled() || !m->delta_valid) {
++		memset(m->recent, 0, sizeof(m->recent));
++		m->recent_pos = 0;
++		m->window_events = 0;
++		m->fec_clean_streak = 0;
++		return;
++	}
++	n = m->recent_pos++ % ARRAY_SIZE(m->recent);
++	m->recent[n].sampled_at = now;
++	m->recent[n].events = min_t(u64, m->event_delta, U32_MAX);
++	m->recent[n].valid = true;
++	for (n = 0; n < ARRAY_SIZE(m->recent); n++)
++		if (m->recent[n].valid &&
++		    time_before(now, m->recent[n].sampled_at + 10 * HZ))
++			total += m->recent[n].events;
++	m->window_events = min_t(u64, total, U32_MAX);
++	if (m->fec_total_delta && !m->fec_uncorrected_delta &&
++	    m->optical && m->synced && m->hw_state == AIROHA_XGPON_O5) {
++		if (m->fec_clean_streak < 6)
++			m->fec_clean_streak++;
++	} else {
++		m->fec_clean_streak = 0;
++	}
++	if (!m->decision_wq || m->fail_closed || READ_ONCE(xpon->stopping) ||
++	    m->consecutive_stall < 6 || m->window_events < 10 ||
++	    (m->next_candidate && time_before(now, m->next_candidate)))
++		return;
++	if (queue_work(m->decision_wq, &m->decision_work))
++		m->next_candidate = now + 60 * HZ ?: 1;
++}
++
++/*
++ * Sample once per second in the existing line worker. The FE-owned API
++ * reads only registers already observed by the vendor diagnostics; it
++ * never acknowledges sticky/W1C interrupts. The PHY FEC counters are
++ * direct read-only EN7581 counters (public SDK PON_GET_PHY_RX_FEC_COUNTER).
++ */
++void airoha_xpon_mbi_observe_locked(struct airoha_xpon *xpon)
++{
++	struct airoha_xpon_mbi_monitor *m = &xpon->mbi;
++	struct airoha_pon_mbi_sample fe;
++	unsigned long now = jiffies;
++	u32 fec_uncorrected, fec_total;
++	u64 events;
++	bool comparable;
++	int ret;
++
++	lockdep_assert_held(&xpon->state_lock);
++	if (!m->supported || !xpon->active_mode_valid || xpon->stopping ||
++	    xpon->active_mode != AIROHA_XPON_MODE_XGPON ||
++	    !xpon->rx_active || !xpon->mac_initialized) {
++		m->valid = false;
++		m->delta_valid = false;
++		m->consecutive_stall = 0;
++		return;
++	}
++	if (m->next_sample && time_before(now, m->next_sample))
++		return;
++	m->next_sample = now + HZ ?: 1;
++
++	ret = airoha_eth_pon_get_mbi_sample(xpon->pon_netdev, xpon, &fe);
++	m->last_error = ret;
++	if (ret) {
++		m->valid = false;
++		m->delta_valid = false;
++		m->consecutive_stall = 0;
++		return;
++	}
++
++	events = atomic64_read(&m->overrun_events);
++	fec_uncorrected = airoha_pon_phy_read(xpon,
++					AIROHA_XGPON_PHY_FEC_UNCORRECTED_CW);
++	fec_total = airoha_pon_phy_read(xpon, AIROHA_XGPON_PHY_FEC_TOTAL_CW);
++	m->hw_state = FIELD_GET(AIROHA_XGPON_ACTIVATION_STATE_MASK,
++			       airoha_xgpon_read(xpon, AIROHA_XGPON_ACTIVATION_ST));
++	m->mac_stop = airoha_xgpon_read(xpon, AIROHA_XGPON_MBI_MPI_STOP);
++	m->mac_rx_error = airoha_xgpon_read(xpon, AIROHA_XGPON_RX_ERR_STS);
++	m->synced = FIELD_GET(AIROHA_XGPON_PHY_RX_SYNC_MASK,
++			airoha_pon_phy_read(xpon, AIROHA_XGPON_PHY_DBG_RX_SYNC_ST)) ==
++		    AIROHA_XGPON_PHY_RX_SYNC_IN;
++	m->optical = xpon->optical_signal && !airoha_xpon_xgpon_los(xpon);
++
++	/* Compare only within a live epoch and a reasonably short sampling gap. */
++	comparable = m->valid && time_before(now, m->sampled_at + 3 * HZ);
++	m->delta_valid = comparable;
++	m->rx_ok_delta = comparable ? (u32)(fe.rx_ok - m->fe.rx_ok) : 0;
++	m->rx_overflow_delta = comparable ?
++		(u32)(fe.rx_overflow - m->fe.rx_overflow) : 0;
++	m->fec_uncorrected_delta = comparable ?
++		(u32)(fec_uncorrected - m->fec_uncorrected) : 0;
++	m->fec_total_delta = comparable ? (u32)(fec_total - m->fec_total) : 0;
++	m->event_delta = comparable ? events - m->previous_events : 0;
++
++	/* Vendor FE watchdog signature, for evidence only. Saturate the streak. */
++	if (comparable && m->optical && m->synced &&
++	    m->hw_state == AIROHA_XGPON_O5 &&
++	    READ_ONCE(xpon->onu_state) == AIROHA_XGPON_O5 && fe.iq_used >= 128 &&
++	    !m->rx_ok_delta && m->rx_overflow_delta) {
++		if (m->consecutive_stall != U32_MAX)
++			m->consecutive_stall++;
++	} else {
++		m->consecutive_stall = 0;
++	}
++
++	m->fe = fe;
++	m->fec_uncorrected = fec_uncorrected;
++	m->fec_total = fec_total;
++	m->previous_events = events;
++	m->sampled_at = now;
++	m->samples++;
++	m->valid = true;
++	mbi_policy_sample_locked(xpon);
++}
++
++static void airoha_xpon_mbi_invalidate(struct airoha_xpon *xpon)
++{
++	struct airoha_xpon_mbi_monitor *m = &xpon->mbi;
++
++	m->valid = false;
++	m->delta_valid = false;
++	m->next_sample = 0;
++	m->consecutive_stall = 0;
++	memset(m->recent, 0, sizeof(m->recent));
++	m->recent_pos = 0;
++	m->window_events = 0;
++	m->fec_clean_streak = 0;
++}
++
+ void airoha_xpon_xgpon_counters_start(struct airoha_xpon *xpon)
+ {
+ 	unsigned int i;
+ 
+ 	lockdep_assert_held(&xpon->state_lock);
++	airoha_xpon_mbi_invalidate(xpon);
+ 	for (i = 0; i < ARRAY_SIZE(airoha_xpon_xgpon_counter_registers); i++)
+ 		xpon->stats.mib_last[i] = airoha_xgpon_read(
+ 			xpon, airoha_xpon_xgpon_counter_registers[i]);
+@@ -592,6 +1038,8 @@ void airoha_xpon_xgpon_stop_rx(struct airoha_xpon *xpon)
+ 	u32 rx_ctrl;
+ 	int ret;
+ 
++	airoha_xpon_mbi_invalidate(xpon);
++
+ 	atomic_set(&xpon->tx_resync_pending, 0);
+ 	if (xpon->xgpon_irq_enabled) {
+ 		airoha_xgpon_write(xpon, AIROHA_XGPON_INT_ENABLE, 0);
+@@ -624,6 +1072,7 @@ void airoha_xpon_xgpon_stop_rx(struct airoha_xpon *xpon)
+ 
+ void airoha_xpon_xgpon_restart_mac(struct airoha_xpon *xpon, const char *reason)
+ {
++	airoha_xpon_mbi_invalidate(xpon);
+ 	airoha_xpon_xgpon_counters_update(xpon);
+ 	atomic_set(&xpon->tx_resync_pending, 0);
+ 	airoha_xgpon_write(xpon, AIROHA_XGPON_INT_ENABLE, 0);
+diff --git a/airoha-xpon/src/airoha-xpon-xgpon.h b/airoha-xpon/src/airoha-xpon-xgpon.h
+index 095775c..650cd11 100644
+--- a/airoha-xpon/src/airoha-xpon-xgpon.h
++++ b/airoha-xpon/src/airoha-xpon-xgpon.h
+@@ -16,6 +16,10 @@ irqreturn_t airoha_xpon_xgpon_irq(struct airoha_xpon *xpon);
+ irqreturn_t airoha_xpon_xgpon_phy_irq(struct airoha_xpon *xpon);
+ void airoha_xpon_xgpon_restart_mac(struct airoha_xpon *xpon,
+                                    const char *reason);
++void airoha_xpon_mbi_observe_locked(struct airoha_xpon *xpon);
++void airoha_xpon_mbi_init(struct airoha_xpon *xpon);
++void airoha_xpon_mbi_cancel(struct airoha_xpon *xpon);
++bool airoha_xpon_mbi_experiment_enabled(void);
+ void airoha_xpon_xgpon_advance(struct airoha_xpon *xpon, u32 phy_events,
+                                unsigned long *delay);
+ 
+diff --git a/airoha-xpon/src/airoha-xpon-mbi-policy.h b/airoha-xpon/src/airoha-xpon-mbi-policy.h
+new file mode 100644
+index 0000000..7ffe328
+--- /dev/null
++++ b/airoha-xpon/src/airoha-xpon-mbi-policy.h
+@@ -0,0 +1,92 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef AIROHA_XPON_MBI_POLICY_H
++#define AIROHA_XPON_MBI_POLICY_H
++
++#ifndef __KERNEL__
++#include <stdbool.h>
++#endif
++
++/* Pure gate shared by the kernel worker and the host regression test. */
++enum airoha_mbi_reason {
++	AIROHA_MBI_DISABLED,
++	AIROHA_MBI_UNSUPPORTED,
++	AIROHA_MBI_STALE,
++	AIROHA_MBI_NOT_O5,
++	AIROHA_MBI_LINE_UNSTABLE,
++	AIROHA_MBI_PENDING_EVENT,
++	AIROHA_MBI_NO_DATA_PATH,
++	AIROHA_MBI_KEY_EXCHANGE,
++	AIROHA_MBI_FEC_UNHEALTHY,
++	AIROHA_MBI_NO_EVIDENCE,
++	AIROHA_MBI_AGING_UNEXPECTED,
++	AIROHA_MBI_NOT_BUSY,
++	AIROHA_MBI_ALREADY_STOPPED,
++	AIROHA_MBI_COOLDOWN,
++	AIROHA_MBI_READY,
++	AIROHA_MBI_RETENTION_UNVERIFIED,
++	AIROHA_MBI_FAILED_CLOSED,
++};
++
++struct airoha_mbi_policy_input {
++	bool enabled;
++	bool supported;
++	bool fresh;
++	bool o5;
++	bool line_stable;
++	bool pending_event;
++	bool data_ready;
++	bool key_stable;
++	bool fec_healthy;
++	bool aging_expected;
++	bool rx_busy;
++	bool already_stopped;
++	bool cooldown;
++	unsigned int stall_samples;
++	unsigned int overrun_events;
++};
++
++static inline enum airoha_mbi_reason
++airoha_mbi_policy(const struct airoha_mbi_policy_input *i)
++{
++	if (!i->enabled) return AIROHA_MBI_DISABLED;
++	if (!i->supported) return AIROHA_MBI_UNSUPPORTED;
++	if (!i->fresh) return AIROHA_MBI_STALE;
++	if (!i->o5) return AIROHA_MBI_NOT_O5;
++	if (!i->line_stable) return AIROHA_MBI_LINE_UNSTABLE;
++	if (i->pending_event) return AIROHA_MBI_PENDING_EVENT;
++	if (!i->data_ready) return AIROHA_MBI_NO_DATA_PATH;
++	if (!i->key_stable) return AIROHA_MBI_KEY_EXCHANGE;
++	if (!i->fec_healthy) return AIROHA_MBI_FEC_UNHEALTHY;
++	if (i->stall_samples < 6 || i->overrun_events < 10)
++		return AIROHA_MBI_NO_EVIDENCE;
++	if (!i->aging_expected) return AIROHA_MBI_AGING_UNEXPECTED;
++	if (!i->rx_busy) return AIROHA_MBI_NOT_BUSY;
++	if (i->already_stopped) return AIROHA_MBI_ALREADY_STOPPED;
++	if (i->cooldown) return AIROHA_MBI_COOLDOWN;
++	return AIROHA_MBI_READY;
++}
++
++static inline const char *airoha_mbi_reason_name(enum airoha_mbi_reason r)
++{
++	switch (r) {
++	case AIROHA_MBI_DISABLED: return "disabled";
++	case AIROHA_MBI_UNSUPPORTED: return "unsupported";
++	case AIROHA_MBI_STALE: return "stale";
++	case AIROHA_MBI_NOT_O5: return "not-o5";
++	case AIROHA_MBI_LINE_UNSTABLE: return "line-unstable";
++	case AIROHA_MBI_PENDING_EVENT: return "pending-olt-phy-or-tx-event";
++	case AIROHA_MBI_NO_DATA_PATH: return "no-operational-data-path";
++	case AIROHA_MBI_KEY_EXCHANGE: return "key-exchange-or-invalid-key-state";
++	case AIROHA_MBI_FEC_UNHEALTHY: return "fec-not-demonstrably-healthy";
++	case AIROHA_MBI_NO_EVIDENCE: return "insufficient-stall-and-overrun-evidence";
++	case AIROHA_MBI_AGING_UNEXPECTED: return "aging-readback-unexpected";
++	case AIROHA_MBI_NOT_BUSY: return "rx-mbi-not-busy";
++	case AIROHA_MBI_ALREADY_STOPPED: return "mac-interface-already-stopped";
++	case AIROHA_MBI_COOLDOWN: return "cooldown";
++	case AIROHA_MBI_READY: return "preflight-ready";
++	case AIROHA_MBI_RETENTION_UNVERIFIED: return "blocked-table-key-olt-retention-unverified";
++	case AIROHA_MBI_FAILED_CLOSED: return "failed-closed";
++	}
++	return "unknown";
++}
++#endif

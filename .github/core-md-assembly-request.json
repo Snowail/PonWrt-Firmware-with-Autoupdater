@@ -1,0 +1,14 @@
+{
+  "release": false,
+  "reuse_old_kernel": false,
+  "reuse_successful_new_base": true,
+  "source": "b370f14d5135af0f9126df9211ec6dd23f86167c",
+  "base_run": 52065407280,
+  "base_job": 160987758843,
+  "base_artifact": 17966635948,
+  "base_artifact_sha256": "f9e90fc69eabb89d01c65f66e57d63b6cb02931c385205ae33e4fc0d2e0cbc16",
+  "kernel_abi": "6.18.67~97586bc25c510f1853d5f097fe8aeda0-r1",
+  "target": "nokia_xg-040g-md-ubi",
+  "repair": "Official DAE same-version rebuild; four signed APK indexes/archives refreshed, original eight payload hashes, versions, deps and other repository locks unchanged.; fix legacy IPTV import branch allowlist with mandatory DAE test flag; no runtime or package changes.; QA-only Lucky transport now downloads from actual signed HTTPS index via bounded curl retries and verifies exact allowlist, APK signatures, ADB/size/identity; retain actual target APK HTTPS/proxy tests.",
+  "retry_of": 52088172916
+}

@@ -1,0 +1,12 @@
+#!/bin/sh
+# Create an ordinary locked Unix service identity via native OpenWrt helpers.
+# Never change an existing account or assign a password/shell.
+[ -x /usr/sbin/vsftpd ] || [ -x /usr/sbin/ksmbd.mountd ] || exit 0
+. /lib/functions.sh
+if ! user_exists ponwrtshare; then
+	gid="$(group_add_next ponwrtshare)" || exit 1
+	case "$gid" in ''|*[!0-9]*) exit 1;; esac
+	[ "$gid" -ge 32768 ] && [ "$gid" -lt 65534 ] || exit 1
+	user_add ponwrtshare '' "$gid" 'PonWrt locked file share' /var/empty /bin/false || exit 1
+fi
+exit 0

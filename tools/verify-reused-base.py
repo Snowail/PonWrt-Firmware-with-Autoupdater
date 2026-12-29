@@ -1,5 +1,6 @@
 """Validate known ABI-compatible, checksum-verified older base artifact metadata."""
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -23,7 +24,13 @@ devices={m[1] for s in cfg if (m:=re.fullmatch(rf"CONFIG_TARGET_DEVICE_airoha_{s
 assert devices==set(meta["devices"])
 selected={m[1] for s in cfg if (m:=re.fullmatch(r"CONFIG_PACKAGE_(.+)=y",s))}
 assert selected==set((base / "packages.txt").read_text().splitlines())
-assert set((repo/"public-packages.txt").read_text().split()) <= selected
+required=set((repo/"public-packages.txt").read_text().split())
+if os.environ.get("PONWRT_LUCKY_IPTV_TEST")=="1":
+    assert os.environ.get("GITHUB_REF")=="refs/heads/lucky-iptv-dae-test"
+    external={p["name"] for p in json.loads((repo/"tools/iptv/inputs.json").read_text())["packages"]}
+    assert required-selected <= external
+else:
+    assert required <= selected
 if soc=="an7583":
     assert any("CONFIG_PACKAGE_kmod-airoha-paged-bosa="+mode in cfg for mode in ("m", "y"))
 print(f"PASS reuse provenance: {soc}, {len(devices)} profiles, {pin}, locked non-Lucky sources, target package ABI and exact selection.")

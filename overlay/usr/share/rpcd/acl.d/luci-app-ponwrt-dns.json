@@ -1,0 +1,25 @@
+{
+  "luci-app-ponwrt-dns": {
+    "description": "Explicit bounded validation query to the local SmartDNS backend only",
+    "read": {
+      "ubus": {
+        "service": [
+          "list"
+        ],
+        "luci-rpc": [
+          "getNetworkDevices"
+        ],
+        "ponwrt.smartdns": [
+          "status"
+        ]
+      }
+    },
+    "write": {
+      "ubus": {
+        "ponwrt.smartdns": [
+          "probe"
+        ]
+      }
+    }
+  }
+}

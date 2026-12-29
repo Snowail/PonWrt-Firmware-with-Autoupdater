@@ -1,0 +1,7 @@
+{
+ "luci-app-ponwrt-fileshare": {
+  "description": "PonWrt locally scoped USB file sharing",
+  "read": {"ubus":{"ponwrt.fileshare":["status"]}},
+  "write": {"ubus":{"ponwrt.fileshare":["start","stop","forget"]}}
+ }
+}

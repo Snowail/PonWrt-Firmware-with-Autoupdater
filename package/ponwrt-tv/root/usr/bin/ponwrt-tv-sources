@@ -1,0 +1,9 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+umask 077
+case "$1" in
+ preview|commit) [ "$#" -eq 2 ] || exit 2;;
+ clear) [ "$#" -eq 1 ] || exit 2;;
+ *) echo 'Usage: ponwrt-tv-sources preview /tmp/private-list.m3u | commit <approval-token> | clear' >&2; exit 2;;
+esac
+exec flock -x -o /var/lock/ponwrt-tv-admin.lock /usr/bin/lua5.1 /usr/libexec/ponwrt-tv.lua "ott-$1" "${2:-}"

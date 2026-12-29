@@ -1,0 +1,185 @@
+#!/usr/bin/lua5.1
+-- SPDX-License-Identifier: MIT
+-- One read-only RPC. Validate every argument, read the kernel stream once, return one page.
+-- Native luci.sys.conntrack_list (df794c7) drops TIME_WAIT, reply tuples and status flags,
+-- so it cannot implement this richer view or bound the ubus payload for big tables.
+local json = require 'luci.jsonc'
+local MAX_ENTRIES, MAX_BYTES, MAX_CPU = 262144, 64*1024*1024, 2.0
+local MAX_START = 1048576  -- admits continuation beyond the bounded per-call segment
+local PROC = '/proc/net/nf_conntrack'
+local function emit(t) print(json.stringify(t)) end
+if arg[1] == 'list' then
+  print('{"snapshot":{"start":0,"offset":0,"limit":0,"family":"","protocol":"","state":"","query":"","devices":""}}')
+  return
+end
+if arg[1] ~= 'call' or arg[2] ~= 'snapshot' then os.exit(1) end
+local s = io.read(4097) or ''
+if #s > 4096 then emit({ok=false, error='invalid'}); return end
+local parsed, q = pcall(json.parse, s)
+local spec={start=0,offset=0,limit=0,family='',protocol='',state='',query='',devices=''}
+if not parsed or not require('luci.ponwrt_rpc').clean(q,spec) then emit({ok=false,error='invalid'}); return end
+local function int(v, d, max)
+  if v == nil then return d end
+  if type(v)=='number' and v>=0 and v<=max and v==math.floor(v) then return v end
+end
+local function member(v,list)
+  if v == nil then return '' end
+  if type(v)=='string' and list[v] then return v end
+end
+local fam=member(q.family,{['']=true,ipv4=true,ipv6=true})
+local function safe_string(v,n,pattern)
+  if v == nil then return '' end
+  if type(v)=='string' and #v<=n and not v:find(pattern) then return v end
+end
+local proto=safe_string(q.protocol,3,'[^0-9]')
+local state=safe_string(q.state,24,'[^A-Z_0-9]')
+local query=safe_string(q.query,80,'[^a-fA-F0-9:.]')
+local devices=safe_string(q.devices,1024,'[^a-fA-F0-9:.,]')
+local limit=int(q.limit,25,50)
+local offset=int(q.offset,0,MAX_ENTRIES)
+local start=int(q.start,0,MAX_START)
+if not (fam and proto and state and query and devices and limit and limit>=1 and offset and start and
+        (proto=='' or tonumber(proto)<=255 and tostring(tonumber(proto))==proto)) then
+  emit({ok=false,error='invalid'});return
+end
+
+-- /proc uses %pI6 (fully expanded); browsers, DHCP and getHostHints use compressed IPv6.
+-- Canonicalise both forms (including embedded IPv4) for comparison, filter and display.
+local function ipv6(s)
+  s=s:lower()
+  local a,b,c,d=s:match('(%d+)%.(%d+)%.(%d+)%.(%d+)$')
+  if a then
+    a,b,c,d=tonumber(a),tonumber(b),tonumber(c),tonumber(d)
+    if math.max(a,b,c,d)>255 then return nil end
+    s=s:gsub('%d+%.%d+%.%d+%.%d+$',string.format('%x:%x',a*256+b,c*256+d))
+  end
+  if s:find('[^a-f0-9:]') or s:find(':::',1,true) then return nil end
+  local sep=s:find('::',1,true)
+  if sep and s:find('::',sep+2,true) then return nil end
+  local l,r={},{}
+  local function words(t,x)
+    if x:sub(1,1)==':' or x:sub(-1)==':' then return false end
+    for w in x:gmatch('[^:]+') do if #w>4 then return false end; t[#t+1]=tonumber(w,16) end
+    return true
+  end
+  if not words(l,sep and s:sub(1,sep-1) or s) or not words(r,sep and s:sub(sep+2) or '') then return nil end
+  local gap=8-#l-#r
+  if sep then
+    if gap<1 then return nil end
+    for _=1,gap do l[#l+1]=0 end
+  elseif gap~=0 then return nil end
+  for _,v in ipairs(r) do l[#l+1]=v end
+  local start,count,best,len=nil,0,nil,1
+  for i=1,8 do
+    if l[i]==0 then start=start or i;count=count+1;if count>len then best,len=start,count end
+    else start,count=nil,0 end
+  end
+  local parts={};for i=1,8 do parts[i]=string.format('%x',l[i]) end
+  if not best then return table.concat(parts,':') end
+  return table.concat(parts,':',1,best-1)..'::'..table.concat(parts,':',best+len,8)
+end
+local function ip(s)
+  if s:find(':',1,true) then return ipv6(s) end
+  local a,b,c,d=s:match('^(%d+)%.(%d+)%.(%d+)%.(%d+)$')
+  if not a or math.max(tonumber(a),tonumber(b),tonumber(c),tonumber(d))>255 then return nil end
+  return table.concat({tonumber(a),tonumber(b),tonumber(c),tonumber(d)},'.')
+end
+local wanted,nd={},0
+for x in devices:gmatch('[^,]+') do
+  x=ip(x); nd=nd+1
+  if not x or nd>16 then emit({ok=false,error='invalid'});return end
+  wanted[x]=true
+end
+query=(ip(query) or query):lower()
+local portQ=query:match('^%d+$') and tonumber(query)
+if portQ and portQ>65535 then emit({ok=false,error='invalid'});return end
+local knownProto = {[1]='ICMP',[2]='IGMP',[6]='TCP',[17]='UDP',[33]='DCCP',[41]='IPv6',[47]='GRE',[50]='ESP',[51]='AH',[58]='ICMPv6',[132]='SCTP',[136]='UDP-Lite'}
+local f=io.open(PROC,'r')
+if not f then emit({ok=false,error='unavailable'});return end
+local totals={total=0,ipv4=0,ipv6=0,hw=0,sw=0,protocols={},states={}}
+-- The kernel count is sampled separately: it can differ slightly while the table changes.
+local counter=io.open('/proc/sys/net/netfilter/nf_conntrack_count','r')
+local count
+if counter then local v=counter:read(32); counter:close(); if v then count=tonumber(v:match('^(%d+)')) end end
+-- A large table can exceed one CPU budget. Resume by *raw record index*, not by
+-- a seek into byte offsets (variable rows could shift mid-line). Skipping is cheap:
+-- C's buffered line reader, no tuple allocation/filtering. Still enforce a hard bound.
+local skipbeg=os.clock()
+for i=1,start do
+  local line,err=f:read('*l')
+  if not line then
+    if err then f:close();emit({ok=false,error='read-failed'});return end
+    break
+  end
+  if i%1024==0 and os.clock()-skipbeg>2.5 then f:close();emit({ok=false,error='cursor-budget'});return end
+end
+local matched,read,bytes,skipped=0,0,0,0
+local rows,partial,started={},false,os.clock()
+local function endpoint(line)
+  local t,nt={},0
+  for k,v in line:gmatch('([%w_]+)=([^%s]+)') do
+    if k=='src' then nt=nt+1;if nt>2 then break end;t[nt]={src=ip(v)}
+    elseif t[nt] then
+      if k=='dst' then t[nt].dst=ip(v)
+      elseif k=='sport' or k=='dport' or k=='type' or k=='code' or k=='id' then t[nt][k]=tonumber(v) end
+    end
+  end
+  return t[1],t[2]
+end
+local function hits(t)
+  if not t then return false end
+  if portQ then return portQ==t.sport or portQ==t.dport end
+  return t.src and t.src:find(query,1,true) or t.dst and t.dst:find(query,1,true)
+end
+local function device(t) return t and (wanted[t.src] or wanted[t.dst]) end
+while true do
+  local line,msg=f:read('*l')
+  if not line then
+    if msg then f:close();emit({ok=false,error='read-failed'});return end
+    break
+  end
+  if read>=MAX_ENTRIES or bytes+#line>MAX_BYTES or (read>0 and read%256==0 and os.clock()-started>MAX_CPU) then partial=true;break end
+  read=read+1;bytes=bytes+#line+1
+  local family,id,l4,ipproto,rest=line:match('^(ipv[46])%s+(%d+)%s+([%w_%-]+)%s+(%d+)%s+()')
+  if not family or #line>8192 or #ipproto>3 or tonumber(ipproto)>255 then skipped=skipped+1
+  else
+    local n=tonumber(ipproto)
+    local timeout,stateWord=line:match('^(%d+)%s+(%S+)',rest)
+    if not timeout then stateWord=line:match('^(%S+)',rest) end
+    local ctState=stateWord and stateWord:match('^[A-Z_0-9]+$') and #stateWord<=24 and stateWord or nil
+    local flag=line:find('[HW_OFFLOAD]',rest,true) and 'HW_OFFLOAD' or line:find('[OFFLOAD]',rest,true) and 'OFFLOAD' or nil
+    local disposition=line:find('[UNREPLIED]',rest,true) and 'UNREPLIED' or line:find('[ASSURED]',rest,true) and 'ASSURED' or nil
+    local stateKey=ctState or disposition or 'UNSPECIFIED'
+    totals.total=totals.total+1;totals[family]=totals[family]+1
+    local pk=totals.protocols[ipproto]
+    if not pk then pk={id=n,name=knownProto[n] or (l4~='unknown' and l4~='generic' and l4:upper() or 'IP '..n),count=0};totals.protocols[ipproto]=pk end
+    pk.count=pk.count+1;totals.states[stateKey]=(totals.states[stateKey] or 0)+1
+    if flag=='HW_OFFLOAD' then totals.hw=totals.hw+1 elseif flag=='OFFLOAD' then totals.sw=totals.sw+1 end
+    if (fam=='' or fam==family) and (proto=='' or proto==ipproto) and (state=='' or state==stateKey) then
+      local original,reply,accept=nil,nil,true
+      if nd>0 or query~='' then
+        original,reply=endpoint(line)
+        accept=(nd==0 or device(original) or device(reply)) and (query=='' or hits(original) or hits(reply))
+      end
+      if accept then
+        matched=matched+1
+        if matched>offset and #rows<limit then
+          if not original then original,reply=endpoint(line) end
+          local snat,dnat
+          if original and reply and original.src and original.dst and reply.src and reply.dst then
+            snat=original.src~=reply.dst or original.sport~=reply.dport
+            dnat=original.dst~=reply.src or original.dport~=reply.sport
+          end
+          rows[#rows+1]={family=family,proto=n,protocol=pk.name,state=ctState,status=disposition,offload=flag,
+            timeout=tonumber(timeout),original=original,reply=reply,snat=snat,dnat=dnat}
+        end
+      end
+    end
+  end
+end
+f:close()
+local protocols={};for _,v in pairs(totals.protocols) do protocols[#protocols+1]=v end
+table.sort(protocols,function(a,b) return a.count>b.count or a.count==b.count and a.id<b.id end);totals.protocols=protocols
+emit({ok=true,totals=totals,matched=matched,rows=rows,offset=offset,limit=limit,partial=partial,
+  kernelCount=count,start=start,scanned=read,nextStart=partial and start+read<=MAX_START and start+read or nil,
+  skipped=skipped,ts=os.time()})

@@ -1,0 +1,12 @@
+{
+  "release": false,
+  "reuse_old_kernel": false,
+  "source": "32b68ee37359946a9b881648347692799d082a78",
+  "pin": "c2dec6dfb81255ba739eec13f186573318316fb8",
+  "targets": [
+    "nokia_xg-040g-md-ubi"
+  ],
+  "request": "core-candidate-md-test-v2-iptv-conflict",
+  "failed_run": 52062366734,
+  "repair": "versioned APK negative dependency, no functional change"
+}

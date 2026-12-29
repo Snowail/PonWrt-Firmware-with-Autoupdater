@@ -1,0 +1,21 @@
+#!/bin/sh
+# Mark only a clearly fresh/default network. The marker is deliberately
+# nonblocking; restored configuration must never be sent through setup again.
+state=/etc/ponwrt-setup.state
+[ ! -e "$state" ] && [ ! -L "$state" ] || exit 0
+umask 077
+next=quiet
+if [ ! -e /sysupgrade.tgz ] && [ ! -e /tmp/sysupgrade.tar ] &&
+   [ "$(uci -q get network.lan.ipaddr)" = 10.0.0.1 ] &&
+   [ "$(uci -q get network.lan.netmask)" = 255.255.255.0 ] &&
+   [ "$(uci -q get network.wan.device)" = pon0 ] &&
+   [ "$(uci -q get network.wan.proto)" = dhcp ] &&
+   [ "$(uci -q get pon.line0.device)" = pon0 ] &&
+   [ -z "$(uci -q get network.wan.username)$(uci -q get network.wan.password)" ] &&
+   [ -z "$(uci -q get pon.line0.mode)$(uci -q get pon.line0.serial_number)$(uci -q get pon.line0.registration_id)" ] &&
+   [ -z "$(uci -q get pon.line0_omci.loid)$(uci -q get pon.line0_omci.loid_password)$(uci -q get pon.line0_oam.loid)$(uci -q get pon.line0_oam.loid_password)" ]; then
+    next=pending
+fi
+tmp="$(mktemp /etc/.ponwrt-setup.XXXXXX)" || exit 1
+printf '%s\n' "$next" > "$tmp" && mv -f "$tmp" "$state" || { rm -f "$tmp"; exit 1; }
+exit 0

@@ -1,0 +1,16 @@
+#!/bin/sh /etc/rc.common
+START=18
+USE_PROCD=1
+# SmartDNS S19 consumes the generated config; later UCI/interface events reload
+# only when resolver payload changes. No UCI commits for unchanged policy/WAN DNS alone.
+start_service() {
+ /usr/bin/flock -w 8 /var/lock/ponwrt-dns.lock /usr/libexec/ponwrt-dns-sync
+ case "$?" in 0|10|11) return 0;; *) return 1;; esac
+}
+reload_service() {
+ /usr/bin/flock -w 8 /var/lock/ponwrt-dns.lock /usr/libexec/ponwrt-dns-sync
+ case "$?" in 11) /etc/init.d/smartdns reload && /etc/init.d/dnsmasq reload;; 10) /etc/init.d/smartdns reload;; 0) :;; *) return 1;; esac
+}
+service_triggers() {
+ procd_add_reload_trigger smartdns dhcp network
+}

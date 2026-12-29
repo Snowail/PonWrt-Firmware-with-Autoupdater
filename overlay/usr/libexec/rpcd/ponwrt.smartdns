@@ -1,0 +1,23 @@
+#!/bin/sh
+# Only a fixed, bounded explicit query to the configured local alternate port.
+# No shell interpolation or arbitrary DNS host from the browser.
+case "$1:$2" in
+ list:) printf '%s\n' '{"probe":{},"status":{}}';;
+ call:status)
+  /usr/bin/lua5.1 /usr/libexec/ponwrt-rpc-args.lua smartdns "$2" >/dev/null || { printf '%s\n' '{"ok":false,"error":"invalid"}'; exit 0; }
+  [ -r /tmp/ponwrt-dns/status.json ] && [ "$(uci -q get smartdns.ponwrt_policy.enabled)" = 1 ] && cat /tmp/ponwrt-dns/status.json || printf '%s\n' '{"servers":[],"learned":[]}';;
+ call:probe)
+  /usr/bin/lua5.1 /usr/libexec/ponwrt-rpc-args.lua smartdns "$2" >/dev/null || { printf '%s\n' '{"ok":false,"error":"invalid"}'; exit 0; }
+  [ "$(uci -q get smartdns.@smartdns[0].enabled)" = 1 ] &&
+  [ "$(uci -q get smartdns.@smartdns[0].port)" = 6053 ] &&
+  [ "$(uci -q get smartdns.@smartdns[0].auto_set_dnsmasq)" = 0 ] &&
+  [ "$(uci -q get smartdns.@smartdns[0].bind_device)" = 1 ] &&
+  [ "$(uci -q get smartdns.@smartdns[0].bind_device_name)" = br-lan ] || {
+   printf '%s\n' '{"ok":false,"error":"configuration"}'; exit 0;
+  }
+  result="$(/usr/bin/flock -n -o /var/lock/ponwrt-smartdns-probe.lock /usr/bin/timeout -k 1 5 /usr/bin/dig @127.0.0.1 -p 6053 example.com A +time=2 +tries=1 +noall +comments +answer 2>/dev/null)" || {
+   printf '%s\n' '{"ok":false,"error":"unreachable"}'; exit 0;
+  }
+  if printf '%s\n' "$result" | grep -q 'status: NOERROR' && printf '%s\n' "$result" | grep -Eq '^[^;[:space:]][^[:space:]]*[[:space:]]+[0-9]+[[:space:]]+IN[[:space:]]+A[[:space:]]+'; then printf '%s\n' '{"ok":true}';else printf '%s\n' '{"ok":false,"error":"resolution"}';fi;;
+ *) exit 1;;
+esac

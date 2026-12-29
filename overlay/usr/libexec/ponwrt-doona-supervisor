@@ -1,0 +1,22 @@
+#!/bin/sh
+# No listeners unless the current API, owned config and managed HTTPS pass.
+umask 077
+d=/var/run/ponwrt-doona
+pid=; current=
+stop_child() {
+ [ -z "$pid" ] || { kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; }
+ pid=; current=; rm -f "$d/ready"
+}
+trap 'stop_child; /usr/sbin/nft delete table inet ponwrt_doona >/dev/null 2>&1 || true; exit 0' TERM INT EXIT
+while :; do
+ if /usr/bin/flock -n -o /var/lock/ponwrt-doona-rpc.lock /usr/bin/lua5.1 /usr/libexec/ponwrt-doona.lua prepare >/dev/null 2>&1; then
+  spec="$(sha256sum "$d/stunnel.conf")"
+  if [ "$spec" != "$current" ] || [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
+   stop_child
+   /usr/libexec/ponwrt-doona-stunnel "$d/stunnel.conf" >/dev/null 2>&1 &
+   pid=$!; current="$spec"; sleep 1
+  fi
+  if kill -0 "$pid" 2>/dev/null && /usr/bin/lua5.1 /usr/libexec/ponwrt-doona.lua probe >/dev/null 2>&1; then : > "$d/ready"; else stop_child; fi
+ else stop_child; fi
+ sleep 15
+done

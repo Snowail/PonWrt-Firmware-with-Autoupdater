@@ -1,0 +1,7 @@
+{
+  "luci-app-ponwrt-tv": {
+    "description": "PonWrt TV local-only client service",
+    "read": {"ubus": {"ponwrt.tv": ["status"]}},
+    "write": {"ubus": {"ponwrt.tv": ["enable","disable","ott_preview","ott_commit","ott_clear"]}}
+  }
+}

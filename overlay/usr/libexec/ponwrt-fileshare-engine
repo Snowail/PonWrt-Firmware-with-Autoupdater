@@ -1,0 +1,9 @@
+#!/usr/bin/lua5.1
+-- Internal fixed protocol entry points only; no arbitrary command/path.
+local N=require('nixio')
+N.umask('077')
+local M=require('luci.ponwrt_fileshare')
+local method=arg[1]=='supervise' and M.supervise or arg[1]=='stop' and M.mark_stop or arg[1]=='recover' and M.recover
+if not method or (arg[2]~='smb' and arg[2]~='ftp') then os.exit(1) end
+local ok,v=pcall(method,arg[2])
+os.exit(ok and v and 0 or 1)

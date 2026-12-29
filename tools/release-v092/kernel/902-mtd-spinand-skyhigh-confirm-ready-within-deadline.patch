@@ -1,0 +1,180 @@
+From: Vitaliy Sochnev <sochnev.v.74@gmail.com>
+Subject: [PATCH] mtd: spinand: confirm SkyHigh S35ML ready twice within one deadline
+
+Based on Vitaliy Sochnev and Mikhail Zhilkin's OpenWrt PR 24847,
+revision 93cd14a9b7d3866d92575e36c480c4f922526dc6, and the linux-mtd
+submission of 2026-10-30. SkyHigh AN223239 / 002-23239 section 3
+describes two consecutive ready status reads, without prescribing a
+fixed 15 us delay. Only four S35ML0xG3 entries are affected.
+
+Adapt to this Airoha 6.18.67 tree: preserve the existing status poll,
+including controller offload, but pass the remaining part of a single
+400 ms monotonic deadline for retries. Confirm via a separate C0h
+read, returning its complete status byte. Preserve the unflagged path
+and original errors; initial pre-detection reset stays unflagged.
+The workaround is not a proven long-term hardware fix.
+
+Suggested-by: Mikhail Zhilkin <csharper2005@gmail.com>
+Original-work-by: Vitaliy Sochnev <sochnev.v.74@gmail.com>
+Adapted-by: PonWrt QA <ponwrt-qa@local.invalid>
+---
+--- a/drivers/mtd/nand/spi/core.c
++++ b/drivers/mtd/nand/spi/core.c
+@@ -11,6 +11,7 @@
+ 
+ #include <linux/device.h>
+ #include <linux/jiffies.h>
++#include <linux/ktime.h>
+ #include <linux/kernel.h>
+ #include <linux/module.h>
+ #include <linux/mtd/spinand.h>
+@@ -554,10 +555,11 @@
+ }
+ 
+ /**
+- * spinand_wait() - Poll memory device status
++ * spinand_wait_timeout() - Poll memory device status
+  * @spinand: the spinand device
+  * @initial_delay_us: delay in us before starting to poll
+  * @poll_delay_us: time to sleep between reads in us
++ * @timeout_ms: maximum status polling time, excluding the initial delay
+  * @s: the pointer to variable to store the value of REG_STATUS
+  *
+  * This function polls a status register (REG_STATUS) and returns when
+@@ -565,8 +567,10 @@
+  *
+  * Return: 0 on success, a negative error code otherwise.
+  */
+-int spinand_wait(struct spinand_device *spinand, unsigned long initial_delay_us,
+-		 unsigned long poll_delay_us, u8 *s)
++static int spinand_wait_timeout(struct spinand_device *spinand,
++				unsigned long initial_delay_us,
++				unsigned long poll_delay_us,
++				u16 timeout_ms, u8 *s)
+ {
+ 	struct spi_mem_op op = SPINAND_GET_FEATURE_1S_1S_1S_OP(REG_STATUS,
+ 							       spinand->scratchbuf);
+@@ -576,7 +580,7 @@
+ 	ret = spi_mem_poll_status(spinand->spimem, &op, STATUS_BUSY, 0,
+ 				  initial_delay_us,
+ 				  poll_delay_us,
+-				  SPINAND_WAITRDY_TIMEOUT_MS);
++				  timeout_ms);
+ 	if (ret)
+ 		return ret;
+ 
+@@ -597,6 +601,62 @@
+ 		*s = status;
+ 
+ 	return status & STATUS_BUSY ? -ETIMEDOUT : 0;
++}
++
++/*
++ * S35ML0xG3 can transiently clear OIP. Confirm a second C0h status sample
++ * before accepting the operation result (SkyHigh AN223239, section 3).
++ * Keep the original polling/offload path and operation-specific delay.
++ * All waits for a flagged part share one original 400 ms budget, including
++ * the initial delay; don't start a second full timeout or assume a fixed
++ * undocumented settling delay. Other parts use the unchanged path.
++ */
++int spinand_wait(struct spinand_device *spinand, unsigned long initial_delay_us,
++		 unsigned long poll_delay_us, u8 *s)
++{
++	ktime_t deadline;
++	s64 remaining_us;
++	u16 timeout_ms;
++	u8 status;
++	int ret;
++
++	if (!(spinand->flags & SPINAND_PREMATURE_READY_QUIRK))
++		return spinand_wait_timeout(spinand, initial_delay_us,
++					    poll_delay_us,
++					    SPINAND_WAITRDY_TIMEOUT_MS, s);
++
++	deadline = ktime_add_ms(ktime_get(), SPINAND_WAITRDY_TIMEOUT_MS);
++	for (;;) {
++		remaining_us = ktime_us_delta(deadline, ktime_get());
++		if (remaining_us <= (s64)initial_delay_us)
++			return -ETIMEDOUT;
++
++		/* spi_mem_poll_status() takes milliseconds; never pass zero. */
++		timeout_ms = (remaining_us - (s64)initial_delay_us) / USEC_PER_MSEC;
++		if (!timeout_ms)
++			return -ETIMEDOUT;
++
++		ret = spinand_wait_timeout(spinand, initial_delay_us,
++					    poll_delay_us, timeout_ms, &status);
++		if (ret)
++			return ret;
++		if (ktime_compare(ktime_get(), deadline) >= 0)
++			return -ETIMEDOUT;
++
++		ret = spinand_read_status(spinand, &status);
++		if (ret)
++			return ret;
++		if (ktime_compare(ktime_get(), deadline) >= 0)
++			return -ETIMEDOUT;
++
++		if (!(status & STATUS_BUSY)) {
++			if (s)
++				*s = status;
++			return 0;
++		}
++
++		initial_delay_us = 0;
++	}
+ }
+ 
+ static int spinand_read_id_op(struct spinand_device *spinand, u8 naddr,
+--- a/drivers/mtd/nand/spi/skyhigh.c
++++ b/drivers/mtd/nand/spi/skyhigh.c
+@@ -88,7 +88,8 @@
+ 		     SPINAND_INFO_OP_VARIANTS(&read_cache_variants,
+ 					      &write_cache_variants,
+ 					      &update_cache_variants),
+-		     SPINAND_NO_RAW_ACCESS,
++		     SPINAND_NO_RAW_ACCESS |
++		     SPINAND_PREMATURE_READY_QUIRK,
+ 		     SPINAND_ECCINFO(&skyhigh_spinand_ooblayout,
+ 				     skyhigh_spinand_ecc_get_status)),
+ 	SPINAND_INFO("S35ML01G300",
+@@ -98,7 +99,8 @@
+ 		     SPINAND_INFO_OP_VARIANTS(&read_cache_variants,
+ 					      &write_cache_variants,
+ 					      &update_cache_variants),
+-		     SPINAND_NO_RAW_ACCESS,
++		     SPINAND_NO_RAW_ACCESS |
++		     SPINAND_PREMATURE_READY_QUIRK,
+ 		     SPINAND_ECCINFO(&skyhigh_spinand_ooblayout,
+ 				     skyhigh_spinand_ecc_get_status)),
+ 	SPINAND_INFO("S35ML02G300",
+@@ -108,7 +110,8 @@
+ 		     SPINAND_INFO_OP_VARIANTS(&read_cache_variants,
+ 					      &write_cache_variants,
+ 					      &update_cache_variants),
+-		     SPINAND_NO_RAW_ACCESS,
++		     SPINAND_NO_RAW_ACCESS |
++		     SPINAND_PREMATURE_READY_QUIRK,
+ 		     SPINAND_ECCINFO(&skyhigh_spinand_ooblayout,
+ 				     skyhigh_spinand_ecc_get_status)),
+ 	SPINAND_INFO("S35ML04G300",
+@@ -118,7 +121,8 @@
+ 		     SPINAND_INFO_OP_VARIANTS(&read_cache_variants,
+ 					      &write_cache_variants,
+ 					      &update_cache_variants),
+-		     SPINAND_NO_RAW_ACCESS,
++		     SPINAND_NO_RAW_ACCESS |
++		     SPINAND_PREMATURE_READY_QUIRK,
+ 		     SPINAND_ECCINFO(&skyhigh_spinand_ooblayout,
+ 				     skyhigh_spinand_ecc_get_status)),
+ };
+--- a/include/linux/mtd/spinand.h
++++ b/include/linux/mtd/spinand.h
+@@ -422,6 +422,7 @@
+ #define SPINAND_HAS_PROG_PLANE_SELECT_BIT		BIT(2)
+ #define SPINAND_HAS_READ_PLANE_SELECT_BIT		BIT(3)
+ #define SPINAND_NO_RAW_ACCESS				BIT(4)
++#define SPINAND_PREMATURE_READY_QUIRK			BIT(5)
+ 
+ /**
+  * struct spinand_ondie_ecc_conf - private SPI-NAND on-die ECC engine structure

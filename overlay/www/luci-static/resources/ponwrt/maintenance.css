@@ -1,0 +1,153 @@
+.pg-maintenance{min-width:0;max-width:100%;display:grid;gap:1rem}
+.pg-maintenance .pg-page-header{margin:0}.pg-maintenance .pg-card{min-width:0;overflow-wrap:anywhere}
+.pg-maint-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
+.pg-maint-grid>.pg-card{margin:0}
+.pg-maint-metrics{display:flex;gap:1.3rem;flex-wrap:wrap;padding:.25rem 0}
+.pg-maint-metric{min-width:6rem}.pg-maint-metric small,.pg-maint-sub{display:block;opacity:.72;font-size:.85em}.pg-maint-metric strong{display:block;font-size:1.5rem;line-height:1.5;font-variant-numeric:tabular-nums}
+.pg-maint-controls{display:flex;flex-wrap:wrap;align-items:center;gap:.55rem;margin:.65rem 0}
+.pg-maint-controls label{display:flex;align-items:center;gap:.45rem}.pg-maint-controls input[type=search]{min-width:0;max-width:100%}
+.pg-maintenance textarea,.pg-maintenance input[type=text],.pg-maintenance input[type=search]{max-width:100%;min-width:0}
+.pg-maint-code,.pg-maintenance textarea.pg-maint-code{box-sizing:border-box;white-space:pre-wrap;overflow-wrap:anywhere;width:100%;font-family:ui-monospace,monospace;font-size:.9em;line-height:1.5;min-width:0}
+.pg-maint-log{max-height:65vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-family:ui-monospace,monospace;font-size:.82rem;padding:.6rem}
+.pg-maint-table{table-layout:auto;width:100%;min-width:0}.pg-maint-table th,.pg-maint-table td{overflow-wrap:anywhere;text-align:left;padding:.5rem}.pg-maint-table td:last-child{white-space:normal}.pg-maint-table .btn{font-size:.85em}
+.pg-maint-key{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:.65rem;border-bottom:1px solid color-mix(in srgb,currentColor 12%,transparent);padding:.7rem 0}.pg-maint-key code{white-space:normal;overflow-wrap:anywhere;background:none;color:inherit}
+.pg-maint-compat a{overflow-wrap:anywhere}.pg-maintenance [hidden]{display:none!important}
+.pg-maintenance .btn:disabled{opacity:.45;cursor:default}
+@media(max-width:760px){.pg-maint-grid{grid-template-columns:1fr}.pg-maint-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.pg-maint-table,.pg-maint-table tbody,.pg-maint-table tr,.pg-maint-table td{display:block;width:auto}.pg-maint-table tr{border-bottom:1px solid color-mix(in srgb,currentColor 12%,transparent);padding:.5rem 0}.pg-maint-table td{padding:.2rem 0}.pg-maint-table td[data-label]:not([data-label=""])::before{content:attr(data-label);font-size:.8em;opacity:.68;margin-right:.5rem}.pg-maintenance .btn{min-height:44px}}
+
+.pg-maintenance input[type=file]{max-width:100%;min-width:0;box-sizing:border-box}
+
+/* Native flash SectionValue content occupies a full grid track. The base
+ * theme is shared by both modes; narrow page-local safeguards prevent long
+ * status/filename/APK strings or native action rows enlarging the page. */
+.ponwrt-graphite #view .pg-native-flash .cbi-value > .cbi-section,
+.ponwrt-graphite #view .pg-native-flash .cbi-value > .cbi-tblsection,
+.ponwrt-graphite #view .pg-native-flash .cbi-value > .cbi-value-field:only-child{
+  grid-column:1/-1;width:100%;min-width:0;max-width:100%;box-sizing:border-box
+}
+.ponwrt-graphite #view .pg-native-flash .cbi-section,
+.ponwrt-graphite #view .pg-native-flash #ponwrt-update{
+  min-width:0;max-width:100%;box-sizing:border-box
+}
+.ponwrt-graphite #view .pg-native-flash #ponwrt-update .table{table-layout:fixed;width:100%}
+.ponwrt-graphite #view .pg-native-flash #ponwrt-update td{white-space:normal;overflow-wrap:anywhere}
+.ponwrt-graphite #view .pg-native-flash #ponwrt-update .cbi-page-actions{display:flex;flex-wrap:wrap;gap:.5em;position:static}
+.ponwrt-graphite #view .pg-native-flash .cbi-value-field input,.ponwrt-graphite #view .pg-native-flash .cbi-value-field textarea{max-width:100%;min-width:0;box-sizing:border-box}
+.pg-native-packages .controls>div{min-width:0;white-space:normal}
+.pg-native-packages .controls>div>label{min-width:0;white-space:normal}
+.pg-native-packages .controls .control-group{min-width:0;display:flex;flex-wrap:wrap;gap:.35rem}
+.pg-native-packages .controls input[type=text]{min-width:0;max-width:100%;flex:1}
+@media(max-width:760px){
+ .pg-native-packages .controls>div{flex:1 1 100%;padding:.35rem 0}
+ .ponwrt-graphite #view .pg-native-flash #ponwrt-update .table .td{max-width:100%}
+ .ponwrt-graphite #view .pg-native-flash #ponwrt-update .cbi-page-actions>button{white-space:normal;max-width:100%}
+}
+/* Basic mode separates three common native tasks without nested card frames. */
+.ponwrt-graphite #view .pg-basic-flash > .cbi-section:not(#ponwrt-update){
+ background:transparent;border:0;padding:0!important
+}
+.ponwrt-graphite #view .pg-basic-flash .cbi-value:has(> .cbi-section){
+ border:0;padding:0
+}
+.ponwrt-graphite #view .pg-basic-flash .cbi-value > .cbi-section{
+ background:var(--pg-surface);border:1px solid var(--pg-stroke);border-radius:12px;margin:0 0 12px;padding:15px 18px
+}
+/* The native APK progress caption uses ::before with white-space:pre. A
+ * flex half-column can overflow 100+px despite all element rects fitting.
+ * Real /overlay summary and progress now share a full-width bounded row. */
+.pg-native-packages .controls > div:has(> #disk-space-label){
+ display:grid;grid-template-columns:minmax(0,1fr);gap:.3rem;min-width:0;white-space:normal
+}
+.pg-native-packages .controls > div:has(> #disk-space-label)>*{min-width:0;max-width:100%;white-space:normal}
+.pg-native-packages .cbi-progressbar{width:100%;min-width:0;max-width:100%}
+.pg-native-packages .cbi-progressbar::before{right:0;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+@media(max-width:760px){
+ .pg-native-packages .controls>div>div:not(.cbi-progressbar){min-width:0;max-width:100%;display:flex;flex-wrap:wrap;gap:.25rem .5rem;white-space:normal}
+ .pg-native-packages .controls>div>div label,.pg-native-packages .controls .control-group button{min-width:0;max-width:100%;white-space:normal}
+ .pg-native-packages .controls .control-group{flex:1 1 100%}
+}
+
+/* Basic tasks share V2's neutral semantic icons and verified status chips.
+ * These rules neither apply to native Pro forms nor manufacture health data. */
+.pg-maint-title{display:inline-flex;align-items:center;gap:7px;min-width:0;max-width:100%;white-space:normal}
+.pg-maint-title>.pg-icon{width:17px;height:17px;flex:0 0 17px;color:var(--pg-muted)}
+.pg-basic-security-grid>.pg-card{display:flex;flex-direction:column;min-height:132px}
+.pg-basic-security-grid .pg-section-actions{margin-left:auto}
+.pg-basic-system-status{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+.pg-basic-system-status>span{min-width:0;display:flex;align-items:flex-start;gap:7px;flex-direction:column}
+.pg-basic-system-status small{color:var(--pg-dim);font-size:11px}
+.ponwrt-graphite #view .pg-basic-system .pg-section{margin-bottom:14px}
+.ponwrt-graphite #view .pg-basic-password>.cbi-section{max-width:920px}
+.pg-basic-packages #ponwrt-overlay-space{font-variant-numeric:tabular-nums;font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+@media(max-width:600px){.pg-basic-system-status{grid-template-columns:1fr;gap:8px}
+ .pg-basic-system-status>span{flex-direction:row;justify-content:space-between;align-items:center}
+ .pg-basic-security-grid>.pg-card{min-height:0}.pg-basic-security-grid .pg-section-head{flex-wrap:wrap}}
+/* The Basic security overview already presents its two tasks. Its native
+ * dispatcher child tabs remain available on password/SSH pages themselves. */
+
+/* Basic backup/update V4: meaningful actual status and native tasks, not a
+ * faux table. Pro's original table and controls remain untouched. */
+.pg-basic-update{min-width:0;max-width:100%}
+.pg-basic-update .pg-card{min-width:0;overflow-wrap:anywhere}
+.pg-basic-update-versions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-bottom:10px}
+.pg-basic-update-fact{min-width:0;display:flex;flex-direction:column;gap:4px;line-height:1.4}
+.pg-basic-update-fact small,.pg-basic-update-check small,.pg-basic-update-state small,.pg-basic-update-setting>small{font-size:11px;color:var(--pg-dim)}
+.pg-basic-update-versions .pg-basic-update-fact{background:var(--pg-surface2);border-radius:8px;padding:12px 13px;min-width:0}
+.pg-basic-update-versions .pg-basic-update-fact>span{font-size:17px;font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.pg-basic-update-check{display:flex;gap:12px;align-items:baseline;padding:4px 0 10px;font-size:12px;color:var(--pg-muted);overflow-wrap:anywhere}
+.pg-basic-update-check small{flex:none}
+.pg-basic-update-progress{border-top:1px solid var(--pg-line);padding-top:10px;display:flex;flex-direction:column;gap:5px;min-width:0}
+.pg-basic-update-state{display:flex;align-items:center;justify-content:space-between;gap:7px;flex-wrap:wrap}
+.pg-basic-update-progress>span{font-size:12px;color:var(--pg-muted);line-height:1.45;overflow-wrap:anywhere}
+.pg-basic-update-meter{display:flex;align-items:center;gap:10px;margin-top:3px;color:var(--pg-dim);font-variant-numeric:tabular-nums;font-size:11px}
+.pg-basic-update-meter progress{appearance:none;height:6px;min-width:0;flex:1;border:0;border-radius:4px;background:var(--pg-line);overflow:hidden}
+.pg-basic-update-meter progress::-webkit-progress-bar{background:var(--pg-line);border-radius:4px}
+.pg-basic-update-meter progress::-webkit-progress-value{background:var(--pg-accent);border-radius:4px}
+.pg-basic-update-meter progress::-moz-progress-bar{background:var(--pg-accent);border-radius:4px}
+.pg-basic-update [hidden]{display:none!important}
+.pg-basic-update-actions{display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.pg-basic-update-actions .cbi-button{white-space:normal}
+.pg-basic-update-support{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);align-items:start;gap:12px}
+.pg-basic-update-support>.pg-card{margin:0 0 12px}
+.pg-basic-update-setting{display:flex;justify-content:space-between;gap:10px;align-items:center;min-width:0;padding:9px 0;border-bottom:1px solid var(--pg-line)}
+.pg-basic-update-setting:last-child{border:0;padding-bottom:0}
+.pg-basic-update-setting>small{flex:none}
+.pg-basic-update-setting .pg-basic-update-fact>span{font-size:12px;overflow-wrap:anywhere}
+.pg-basic-update-setting>div:not(.pg-basic-update-fact){min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px;justify-content:flex-end}
+.pg-basic-update-setting select{max-width:100%}
+.pg-basic-update-setting button{margin:0!important;flex:none;white-space:normal}
+.pg-basic-update-support .pg-section-content>span{font-size:12px;color:var(--pg-muted);overflow-wrap:anywhere}
+.ponwrt-graphite #view .pg-basic-flash .pg-basic-flash-actions .cbi-value>.pg-basic-flash-task{
+ background:var(--pg-surface);border:1px solid var(--pg-stroke);border-radius:12px;padding:13px 16px;margin:0 0 10px
+}
+.ponwrt-graphite #view .pg-basic-flash-task>h3,.ponwrt-graphite #view .pg-basic-flash-task>legend{margin:0 0 5px;border:0;padding:0}
+.ponwrt-graphite #view .pg-basic-flash-task .cbi-section-descr{margin:0 0 6px;font-size:12px;color:var(--pg-muted)}
+.ponwrt-graphite #view .pg-basic-flash-task .cbi-value{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:7px 0}
+.ponwrt-graphite #view .pg-basic-flash-task .cbi-value-title{flex:none;padding:7px 0 0}
+.ponwrt-graphite #view .pg-basic-flash-task .cbi-value-field{display:flex;align-items:flex-start;justify-content:flex-end;flex:1;flex-wrap:wrap;min-width:0;gap:4px}
+.ponwrt-graphite #view .pg-basic-flash-task .cbi-value-description{flex-basis:100%;text-align:right;max-width:100%;overflow-wrap:anywhere}
+@media(max-width:760px){
+ .pg-basic-update-support{grid-template-columns:1fr;gap:0}
+ .pg-basic-update-versions{gap:7px}
+ .pg-basic-update-versions .pg-basic-update-fact{padding:10px}
+ .pg-basic-update-versions .pg-basic-update-fact>span{font-size:14px}
+ .pg-basic-update-actions .cbi-button{max-width:100%;min-height:36px}
+ .pg-basic-update-setting>small{flex:0 0 auto}
+ .ponwrt-graphite #view .pg-basic-flash-task .cbi-value{display:grid;gap:5px;grid-template-columns:1fr}
+ .ponwrt-graphite #view .pg-basic-flash-task .cbi-value-title{padding:0}
+ .ponwrt-graphite #view .pg-basic-flash-task .cbi-value-field{justify-content:flex-start}
+ .ponwrt-graphite #view .pg-basic-flash-task .cbi-value-description{text-align:left}
+}
+
+@media(min-width:1100px){.pg-basic-security-grid:has(> .pg-card:nth-child(3)){grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+/* V5.6 independent ordinary account and clock cards. Never style Pro CBI. */
+.pg-account-view .pg-section-content,.pg-basic-system-v56 .pg-section-content{display:flex;flex-direction:column;gap:12px;min-width:0}
+.pg-account-view .pg-grid,.pg-basic-system-v56 .pg-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.pg-account-view .pg-grid>.pg-section,.pg-basic-system-v56 .pg-grid>.pg-section{margin:0 0 12px;min-width:0}
+.pg-account-view .pg-field input,.pg-basic-system-v56 .pg-field input,.pg-basic-system-v56 .pg-field select,.pg-basic-system-v56 .pg-field textarea{width:100%;max-width:100%;box-sizing:border-box;min-width:0}
+.pg-account-view .pg-section-content p,.pg-basic-system-v56 .pg-section-content p{margin:0;overflow-wrap:anywhere}
+.pg-basic-system-v56 #pg-system-clock{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.pg-basic-system-v56 .pg-section-content textarea{resize:vertical;min-height:82px}
+@media(max-width:720px){.pg-account-view .pg-grid,.pg-basic-system-v56 .pg-grid{grid-template-columns:1fr;gap:0}}

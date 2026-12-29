@@ -1,0 +1,264 @@
+name: PonWrt V5.5 dual mode Nokia MD test (no release)
+on:
+  push:
+    branches: [ponwrt-v55-graphite-test]
+    paths: [.github/v55-md-request.json]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: v55-md-test
+  cancel-in-progress: false
+jobs:
+  assemble:
+    if: github.repository == 'Snowail/PonWrt-Firmware-with-Autoupdater' && github.ref == 'refs/heads/ponwrt-v55-graphite-test'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - soc: an7581
+            device: nokia_xg-040g-md-ubi
+    name: Test ${{ matrix.soc }} / ${{ matrix.device }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    env:
+      PONWRT_SOC: ${{ matrix.soc }}
+      PONWRT_DEVICE: ${{ matrix.device }}
+      PONWRT_PIN: c2dec6dfb81255ba739eec13f186573318316fb8
+      UPSTREAM_TIME: '2026-12-22T12:32:36Z'
+      BASE_DIR: ${{ github.workspace }}/base
+      PONWRT_REUSE_LUCKY_BASE: '1'
+      PONWRT_APK_PROXY_ASSEMBLY: '1'
+      PONWRT_LUCKY_IPTV_TEST: '1'
+      PONWRT_DAE_KERNEL_TEST: '1'
+      PONWRT_DUAL_UI: '1'
+      PROXY_PACKAGES: '-'
+      LUCKY_APK_PUBLIC_KEY: ${{ vars.LUCKY_APK_PUBLIC_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 3}
+      - name: Recheck exact authorized candidate source and target
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "$(jq -er .base_commit .github/v55-md-request.json)"
+          git diff --exit-code HEAD^ HEAD -- version.json lucky-feed.json
+          test "$GITHUB_REF" = refs/heads/ponwrt-v55-graphite-test
+          node --check overlay/www/luci-static/resources/menu-ponwrt.js
+          node tests/test-phone-ui.js
+          node tests/test-player-gameblock-ui.js
+          node tests/test-first-setup-ui.js
+          node tests/test-v4-wan-sampler.js
+          node tests/test-basic-firewall-model.js
+          node tests/test-basic-lan-model.js
+          python3 -m unittest discover -s tests -p 'test_*.py' -v 2>&1 | tee source-validation.log
+          test "$PONWRT_SOC/$PONWRT_DEVICE" = an7581/nokia_xg-040g-md-ubi
+          jq -e '.release==false and .reuse_test_kernel==true and .smb_kernel==true and .targets==["nokia_xg-040g-md-ubi"] and (.base_commit|test("^[0-9a-f]{40}$")) and .dual_ui==true' .github/v55-md-request.json
+      - name: Verify exact reviewed successful new AN7581 SMB base artifact
+        id: kernel_base
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          lock=tools/ksmbd-kernel/reviewed-base.json
+          test -s "$lock" # written only after the independent base build and byte validation
+          jq -e '.schema==1 and .soc=="an7581" and .name=="v5-ksmbd-imagebuilder-an7581" and (.head_sha|test("^[0-9a-f]{40}$")) and (.archive_sha256|test("^[0-9a-f]{64}$")) and (.kernel_abi|startswith("6.18.67~")) and .kernel_abi!="6.18.67~97586bc25c510f1853d5f097fe8aeda0-r1"' "$lock"
+          run=$(jq -er .run_id "$lock"); job=$(jq -er .job_id "$lock"); artifact=$(jq -er .artifact_id "$lock")
+          head=$(jq -er .head_sha "$lock"); size=$(jq -er .size_in_bytes "$lock"); digest=$(jq -er .archive_sha256 "$lock")
+          gh api "repos/Snowail/PonWrt-Firmware-with-Autoupdater/actions/runs/$run" | jq -e --arg head "$head" '.head_sha==$head and .status=="completed" and .conclusion=="success" and .head_branch=="ponwrt-v5-ksmbd-kernel-test"' >/dev/null
+          gh api "repos/Snowail/PonWrt-Firmware-with-Autoupdater/actions/jobs/$job" | jq -e --argjson run "$run" '.run_id==$run and .conclusion=="success"' >/dev/null
+          gh api "repos/Snowail/PonWrt-Firmware-with-Autoupdater/actions/artifacts/$artifact" | jq -e --argjson id "$artifact" --argjson size "$size" --arg digest "sha256:$digest" '.id==$id and .name=="v5-ksmbd-imagebuilder-an7581" and .size_in_bytes==$size and .digest==$digest and .expired==false' >/dev/null
+          echo "run_id=$run" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          name: v5-ksmbd-imagebuilder-an7581
+          path: base
+          run-id: ${{ steps.kernel_base.outputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Verify new base internal checksums, exact ABI and BTF
+        run: |
+          set -euo pipefail
+          (cd base && sha256sum -c sha256sums)
+          python3 tools/ksmbd-kernel/verify-reviewed.py base tools/ksmbd-kernel/reviewed-base.json
+      - name: Install assembly and ARM64 QA dependencies
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends build-essential libncurses-dev zlib1g-dev libssl-dev gawk gettext rsync unzip zstd file python3 python3-venv patch jq lua5.1 qemu-user-static binfmt-support squashfs-tools fonts-noto-cjk nftables ffmpeg libnss3-tools
+          sudo update-binfmts --enable qemu-aarch64
+          python3 -m venv "$RUNNER_TEMP/graphite-browser-venv"
+          "$RUNNER_TEMP/graphite-browser-venv/bin/python" -m pip install --disable-pip-version-check playwright==1.62.0
+          test -x "$(command -v google-chrome)"
+          echo "PONWRT_WEB_QA_PYTHON=$RUNNER_TEMP/graphite-browser-venv/bin/python" >> "$GITHUB_ENV"
+          echo "PONWRT_LIVE_BROWSER=1" >> "$GITHUB_ENV"
+          echo "CHROMIUM=$(command -v google-chrome)" >> "$GITHUB_ENV"
+      - name: Assemble exact new Image Builder and signed vetted userland APKs
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          set -o pipefail
+          bash tools/assemble-image.sh 2>&1 | tee imagebuilder.log
+      - name: Obtain exact official static QEMU for multicast-specific QA
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/iptv-qemu"; mkdir -p "$d"
+          curl -fsSL --retry 4 --retry-all-errors https://deb.debian.org/debian/pool/main/q/qemu/qemu-user_10.0.13+ds-0+deb13u1_amd64.deb -o "$d/qemu.deb"
+          echo "ca6ede739327a20ae5a3498230c8a3a9a072c586e131bc6bcc1201eb1725e336  $d/qemu.deb" | sha256sum -c -
+          dpkg-deb --fsys-tarfile "$d/qemu.deb" | tar -xO ./usr/bin/qemu-aarch64 > "$d/qemu-aarch64"
+          echo "73cc2584f119f9e74c85c0a8549dbb6fd104ae3897a06a7500797f9e5b4d0943  $d/qemu-aarch64" | sha256sum -c -
+          chmod 0755 "$d/qemu-aarch64"
+      - name: Verify real ARM64 regressions, new FIT BTF and exact kernel ABI
+        id: qa
+        run: |
+          set -euo pipefail
+          bash tools/apk-proxy/qa-production.sh
+          rootfs="$(cat "$HOME/imagebuilder-work/test-rootfs-path")"
+          cmp overlay/usr/libexec/ponwrt-gameblock.lua "$rootfs/usr/libexec/ponwrt-gameblock.lua"
+          cmp overlay/usr/libexec/rpcd/ponwrt.local "$rootfs/usr/libexec/rpcd/ponwrt.local"
+          "$HOME/imagebuilder-work/ib/staging_dir/host/bin/apk" adbdump --format json "$HOME/imagebuilder-work/proxy-userspace/feed/luci-app-ponwrt-iptv-0.1.0-r6.apk" | jq -e '.info.depends|index("!luci-app-iptv>=0")!=null'
+          "$RUNNER_TEMP/iptv-qemu/qemu-aarch64" -L "$rootfs" "$rootfs/usr/bin/lua5.1" tests/test-gameblock-toggle.lua | tee "$HOME/out/gameblock-validation.log"
+          python3 tests/test-phone-tether.py | tee "$HOME/out/phone-source-validation.log"
+          qemu="$RUNNER_TEMP/iptv-qemu/qemu-aarch64"
+          # Each unprivileged Chromium fixture gets its own writable profile,
+          # crashpad database and XDG directories. Earlier isolated root QA may
+          # have created shared Chrome config paths with different ownership.
+          # Keep the actual browser binary, arguments, assertions and network
+          # namespaces unchanged; the two TV media fixtures already set their
+          # own isolated HOME (including the test CA/NSS database).
+          run_browser_fixture() (
+            browser_home=$(mktemp -d "$RUNNER_TEMP/ponwrt-browser.XXXXXX")
+            trap 'rm -rf -- "$browser_home"' EXIT
+            export HOME="$browser_home/home"
+            export XDG_CONFIG_HOME="$browser_home/config" XDG_CACHE_HOME="$browser_home/cache"
+            export XDG_DATA_HOME="$browser_home/data" XDG_RUNTIME_DIR="$browser_home/runtime"
+            mkdir -m 0700 "$HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME" "$XDG_RUNTIME_DIR"
+            "$@"
+          )
+          for name in header footer sysauth; do
+            "$qemu" -L "$rootfs" "$rootfs/usr/bin/ucode" -L "$rootfs/usr/lib/ucode" -L "$rootfs/usr/share/ucode" -T -c,dynlink=luci.core -o "$RUNNER_TEMP/graphite-$name.uc" "$rootfs/usr/share/ucode/luci/template/themes/ponwrt/$name.ut"
+          done
+          {
+            test -x "$rootfs/usr/libexec/rpcd/ponwrt.connections"
+            test -x "$rootfs/usr/libexec/rpcd/ponwrt.calibration"
+            test -x "$rootfs/usr/libexec/rpcd/ponwrt.diagnostics"
+            test -x "$rootfs/usr/libexec/rpcd/ponwrt.wanvlan"
+            for pkg in ponwrt-ui ponwrt-ui-network ponwrt-ui-system ponwrt-ui-services; do grep -Fxq "$pkg - 3.2.0-r1" "$HOME/out/"*.manifest; done
+            grep -Fxq 'luci-app-airoha-npu - 1.4.0-r5' "$HOME/out/"*.manifest
+            grep -Fxq 'luci-app-ponwrt-iptv - 0.1.0-r6' "$HOME/out/"*.manifest
+            grep -Fxq 'ponwrt-tv - 0.1.0-r8' "$HOME/out/"*.manifest
+            for pkg in luci-mod-system luci-mod-admin-full luci-mod-network luci-app-firewall luci-app-package-manager luci-app-ponwrt-update luci-app-dae luci-app-ddns luci-app-natmap luci-app-xfrpc luci-app-zerotier; do grep -Eq "^$pkg - " "$HOME/out/"*.manifest; done
+            ! grep -Eq '^(luci-theme-argon|luci-theme-aurora|ponwrt-ui-hardware) ' "$HOME/out/"*.manifest
+            node --check "$rootfs/www/luci-static/resources/menu-ponwrt.js"
+            node tests/test-airoha-npu-view.js "$rootfs/www/luci-static/resources/view/airoha_npu/status.js"
+            "$qemu" -L "$rootfs" "$rootfs/usr/bin/lua5.1" tests/test-wanvlan-diagnostics.lua
+            "$qemu" -L "$rootfs" "$rootfs/usr/bin/lua5.1" tests/test-basic-wan.lua
+            python3 tests/test-realtime-connections.py --rootfs "$rootfs" --qemu "$qemu"
+            python3 tests/test-usb-storage-arm.py "$rootfs" "$qemu"
+            "$qemu" -L "$rootfs" "$rootfs/usr/bin/lua5.1" tests/test-rpc-transport.lua
+            python3 tests/test-basic-lan-uci.py "$rootfs" "$qemu"
+            sudo unshare --net -- sh -eu -c 'ip link set lo up; exec python3 tests/test-smartdns-managed.py "$1" "$2"' sh "$rootfs" "$qemu"
+            python3 tests/test-dae-guard.py "$rootfs" "$qemu"
+            sudo unshare --net -- sh -eu -c 'ip link set lo up; exec python3 tests/test-smartdns-failclosed.py "$1" "$2"' sh "$rootfs" "$qemu"
+            sudo unshare --net -- python3 tests/test-smartdns-managed-network.py "$rootfs" "$qemu"
+            python3 tests/test-v55-disks-arm.py "$rootfs" "$qemu"
+            python3 tests/test-v55-disks-native.py "$rootfs" "$qemu" --providers "$rootfs"
+            # GitHub-hosted disposable runner only; no user or host USB device is used.
+            test "$RUNNER_ENVIRONMENT" = github-hosted
+            sudo -E python3 tests/test-v55-disks-loop.py "$rootfs" "$qemu" --isolated-runner
+
+            "$qemu" -L "$rootfs" "$rootfs/usr/bin/lua5.1" tests/test-zerotier-plan.lua overlay
+            "$qemu" -L "$rootfs" "$rootfs/usr/bin/lua5.1" tests/test-zerotier-rpc.lua overlay "$rootfs"
+            ztfixture="$(mktemp -d)"; mkdir "$ztfixture/delta"
+            "$qemu" -L "$rootfs" "$rootfs/usr/bin/lua5.1" tests/test-zerotier-native-uci.lua overlay "$rootfs" "$ztfixture"
+            bash tests/test-zerotier-defaults.sh "$rootfs" "$qemu" overlay
+            "$qemu" -L "$rootfs" "$rootfs/usr/bin/lua5.1" tests/test-basic-bridge.lua
+            "$qemu" -L "$rootfs" "$rootfs/usr/bin/lua5.1" tests/test-basic-bridge-rpc.lua
+            "$qemu" -L "$rootfs" "$rootfs/usr/bin/lua5.1" tests/test-switch-ports.lua
+            "$qemu" -L "$rootfs" "$rootfs/usr/bin/lua5.1" tests/test-iptv-guided-txn.lua "$PWD"
+            "$qemu" -L "$rootfs" "$rootfs/usr/bin/lua5.1" tests/test-iptv-mixed.lua "$rootfs" installed
+            test -x "$rootfs/etc/init.d/ponwrt-iptv-preset"
+            test -x "$rootfs/usr/libexec/ponwrt-iptv-preset-timer"
+            ! compgen -G "$rootfs/etc/rc.d/S*ponwrt-iptv-preset" >/dev/null
+            test ! -e "$rootfs/etc/ponwrt-iptv-playlist/preset-jsyd.json"
+            python3 tests/test-basic-dmz-fw4.py "$rootfs" "$qemu"
+            python3 tools/smartdns-preinstall/verify-root.py "$rootfs" "$(find "$HOME/out" -maxdepth 1 -name '*.manifest' -print -quit)"
+            python3 tools/fileshare/verify-root.py "$rootfs" "$(find "$HOME/out" -maxdepth 1 -name '*.manifest' -print -quit)" --smb
+            cmp tools/uci-defaults/91-ponwrt-router-name "$rootfs/etc/uci-defaults/91-ponwrt-router-name"
+            test -x "$rootfs/etc/uci-defaults/91-ponwrt-router-name"
+            sudo unshare --net -- sh -eu -c 'ip link set lo up; exec python3 tests/test-management-name.py "$1" "$2" --require-query' sh "$rootfs" "$qemu"
+            sudo unshare --net -- python3 tests/test-fileshare-nft.py "$rootfs" "$qemu"
+            python3 tests/test-fileshare-supervisor.py
+            python3 tests/test-fileshare-arm.py "$rootfs" "$qemu" --ib "$HOME/imagebuilder-work/ib" --vsftpd "$rootfs/usr/sbin/vsftpd"
+            python3 tests/test-management-tls-init.py "$rootfs/etc/init.d/uhttpd"
+            bash tests/test-management-tls-backup.sh
+            sudo unshare --net -- sh -eu -c 'ip link set lo up; exec python3 tests/test-management-tls-arm.py "$1" "$2"' sh "$rootfs" "$qemu"
+            sudo bash tests/test-management-tls-nft.sh "$rootfs" "$qemu"
+            run_browser_fixture "$RUNNER_TEMP/graphite-browser-venv/bin/python" tests/test-graphite-controls.py --rootfs "$rootfs" --staged "$rootfs" --chromium "$CHROMIUM"
+            run_browser_fixture "$RUNNER_TEMP/graphite-browser-venv/bin/python" tests/test-dae-guard-browser.py "$rootfs" "$qemu" "$CHROMIUM"
+            run_browser_fixture "$RUNNER_TEMP/graphite-browser-venv/bin/python" tests/test-graphite-browser.py --rootfs "$rootfs" --staged "$rootfs" --chromium "$CHROMIUM" --npu "$rootfs/www/luci-static/resources/view/airoha_npu/status.js" --qemu "$qemu"
+            run_browser_fixture "$RUNNER_TEMP/graphite-browser-venv/bin/python" tests/test-network-ui-browser.py --rootfs "$rootfs" --staged "$rootfs" --shared "$rootfs" --chromium "$CHROMIUM" --qemu "$qemu" --shell
+            run_browser_fixture "$RUNNER_TEMP/graphite-browser-venv/bin/python" tests/test-basic-services-browser.py --rootfs "$rootfs" --staged "$rootfs" --shared "$rootfs" --chromium "$CHROMIUM" --qemu "$qemu" --screens "$RUNNER_TEMP/services-qa"
+            for action in zt-native-only zt-actions-only iptv-actions-only; do
+              run_browser_fixture "$RUNNER_TEMP/graphite-browser-venv/bin/python" tests/test-basic-services-browser.py --rootfs "$rootfs" --staged "$rootfs" --shared "$rootfs" --chromium "$CHROMIUM" --qemu "$qemu" --screens "$RUNNER_TEMP/$action" "--$action"
+            done
+            run_browser_fixture "$RUNNER_TEMP/graphite-browser-venv/bin/python" tests/test-switch-ports-browser.py --rootfs "$rootfs" --staged "$rootfs" --shared "$rootfs" --chromium "$CHROMIUM"
+
+            run_browser_fixture "$RUNNER_TEMP/graphite-browser-venv/bin/python" tests/test-system-v4-browser.py --rootfs "$rootfs" --staged "$rootfs" --shared "$rootfs" --chromium "$CHROMIUM" --qemu "$qemu"
+            run_browser_fixture "$RUNNER_TEMP/graphite-browser-venv/bin/python" tests/test-usb-storage-browser.py --rootfs "$rootfs" --staged "$rootfs" --shared "$rootfs" --chromium "$CHROMIUM" --qemu "$qemu"
+            run_browser_fixture "$RUNNER_TEMP/graphite-browser-venv/bin/python" tests/test-management-tls-browser.py --rootfs "$rootfs" --staged "$rootfs" --shared "$rootfs" --chromium "$CHROMIUM"
+            run_browser_fixture "$RUNNER_TEMP/graphite-browser-venv/bin/python" tests/test-iptv-mixed-browser.py --rootfs "$rootfs" --staged "$rootfs" --shared "$rootfs" --chromium "$CHROMIUM" --qemu "$qemu"
+            # Exact installed TV bytes are attested before any synthetic media
+            # fixture. Playback uses only private loopback, generated H.264
+            # test patterns, trusted ephemeral CA, no real channel or WAN.
+            python3 tools/ponwrt-tv/verify-root.py "$rootfs" "$(find "$HOME/out" -maxdepth 1 -name '*.manifest' -print -quit)" "$HOME/imagebuilder-work/first-party/tv" --image "$HOME/out/$(jq -er .file "$HOME/out/version.json")"
+            node package/ponwrt-tv/tests/test-ott-denial.js "$rootfs/usr/share/ponwrt-tv/www"
+            sudo sh package/ponwrt-tv/tests/test-nft-guard.sh
+            "$qemu" -L "$rootfs" "$rootfs/usr/bin/lua5.1" package/ponwrt-tv/tests/test-ott.lua "$rootfs/usr/libexec/ponwrt-tv-ott.lua"
+            for check in test-tv-admin.py test-watchdog.py; do
+              "$RUNNER_TEMP/graphite-browser-venv/bin/python" "package/ponwrt-tv/tests/$check" --rootfs "$rootfs" --qemu "$qemu" --work "$RUNNER_TEMP/${check%.py}"
+            done
+            for check in test-browser.py test-ott-browser.py; do
+              tv_fixture_args=(); [[ "$check" != test-ott-browser.py ]] || tv_fixture_args=(--r5)
+              sudo unshare --net -- sh -eu -c 'ip link set lo up; exec "$@"' sh "$RUNNER_TEMP/graphite-browser-venv/bin/python" "package/ponwrt-tv/tests/$check" --rootfs "$rootfs" --qemu "$qemu" --chromium "$CHROMIUM" --work "$RUNNER_TEMP/tv-${check%.py}" "${tv_fixture_args[@]}"
+            done
+            run_browser_fixture "$RUNNER_TEMP/graphite-browser-venv/bin/python" package/ponwrt-tv/tests/test-tv-ui.py --rootfs "$rootfs" --shared "$rootfs" --qemu "$qemu" --chromium "$CHROMIUM" --screens "$RUNNER_TEMP/tv-client-qa"
+            run_browser_fixture "$RUNNER_TEMP/graphite-browser-venv/bin/python" tests/test-fileshare-browser.py --rootfs "$rootfs" --staged "$rootfs" --shared "$rootfs" --chromium "$CHROMIUM" --qemu "$qemu"
+            caltemp="$(mktemp -d)"
+            lua5.1 tests/test-pon-calibration.lua "$GITHUB_WORKSPACE" "$caltemp/test"
+            sudo bash tests/test-wanvlan-real-rpcd.sh "$rootfs" "$qemu"
+            "$qemu" -L "$rootfs" "$rootfs/usr/bin/ucode" -L "$rootfs/usr/lib/ucode" -L "$rootfs/usr/share/ucode" -c,module,dynlink=luci.core -o "$RUNNER_TEMP/graphite-dispatcher.uc" "$rootfs/usr/share/ucode/luci/dispatcher.uc"
+            echo "PASS Graphite target templates, unmodified native dispatcher discovery and Basic/Professional route ownership, native NPU, conntrack, diagnostics, calibration fixture and isolated rpcd"
+          } 2>&1 | tee "$HOME/out/graphite-validation.log"
+
+
+          sudo unshare --net -- python3 -u tools/iptv/test-image.py "$HOME/out" "$RUNNER_TEMP/iptv-qemu/qemu-aarch64" | tee "$HOME/out/iptv-validation.log"
+          python3 tools/dae-kernel/verify-image.py "$BASE_DIR" "$HOME/imagebuilder-work/ib" "$(cat "$HOME/imagebuilder-work/test-rootfs-path")" "$HOME/out"
+          python3 tools/ksmbd-kernel/verify-reviewed.py "$BASE_DIR" tools/ksmbd-kernel/reviewed-base.json --image "$HOME/imagebuilder-work/ib" "$rootfs" "$(find "$HOME/out" -maxdepth 1 -name '*.manifest' -print -quit)"
+          cp "$BASE_DIR/dae-kernel-proof.json" "$BASE_DIR/linux.config" "$BASE_DIR/ksmbd-kernel-proof.json" "$HOME/out/"
+          (cd "$HOME/out"; sha256sum iptv-validation.log gameblock-validation.log phone-source-validation.log graphite-validation.log dae-image-qa.json dae-kernel-proof.json ksmbd-kernel-proof.json linux.config >> sha256sums; sha256sum -c sha256sums)
+          # This branch's test artifacts cannot be promoted by the Release gate.
+          mv "$HOME/out/version.json" "$HOME/out/test-version.json"
+          sed -i 's/  version.json$/  test-version.json/' "$HOME/out/sha256sums"
+          (cd "$HOME/out"; sha256sum -c sha256sums)
+      - name: Only collect validated firmware; always retain diagnostics
+        if: always()
+        run: |
+          mkdir -p artifact/diagnostics
+          printf 'candidate=%s\nqa=%s\n' "$GITHUB_SHA" '${{ steps.qa.outcome }}' > artifact/diagnostics/status.txt
+          if [[ "${{ steps.qa.outcome }}" == success ]]; then
+            test -s "$HOME/out/dae-image-qa.json"
+            cp -a "$HOME/out/." artifact/
+          fi
+          for f in source-validation.log imagebuilder.log "$HOME/out/arm-validation.log" "$HOME/out/restore-validation.log" "$HOME/out/web-validation.log" "$HOME/out/iptv-validation.log" "$HOME/out/gameblock-validation.log" "$HOME/out/phone-source-validation.log" "$HOME/out/graphite-validation.log"; do
+            if [[ -f "$f" ]]; then cp "$f" artifact/diagnostics/; fi
+          done
+          # Real browser diagnostics contain only the detached fixture; never user router data.
+          if [[ "${{ steps.qa.outcome }}" != success ]]; then
+            for f in "$HOME/out/"graphite-live-*.png; do
+              [[ ! -f "$f" ]] || cp "$f" artifact/diagnostics/
+            done
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: TEST-PONWRT-V55-CANDIDATE-${{ matrix.device }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifact/
+          retention-days: 30
+          if-no-files-found: error

@@ -1,0 +1,6 @@
+{
+  "luci-app-ponwrt-connections": {
+    "description": "Read the live network connection table and local device names",
+    "read": {"ubus": {"ponwrt.connections": ["snapshot"], "luci-rpc": ["getHostHints"]}}
+  }
+}

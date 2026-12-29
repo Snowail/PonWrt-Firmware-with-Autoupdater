@@ -1,0 +1,6 @@
+{
+  "ponwrt-ui-inventory": {
+    "description": "Read installed application compatibility inventory",
+    "read": {"ubus": {"ponwrt.ui": ["inventory"]}}
+  }
+}

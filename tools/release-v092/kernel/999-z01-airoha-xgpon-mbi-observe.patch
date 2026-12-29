@@ -1,0 +1,95 @@
+--- a/drivers/net/ethernet/airoha/airoha_regs.h
++++ b/drivers/net/ethernet/airoha/airoha_regs.h
+@@ -39,7 +39,14 @@
+ #define FE_RST_GDM3_MBI_ARB_MASK	BIT(2)
+ #define FE_RST_CORE_MASK		BIT(0)
+ 
+-#define REG_FE_FOE_TS			0x0010
++/* AN7581 FE GDM2 error status is sticky/W1C; read-only in diagnostics. */
++#define REG_FE_GDM2_MBI_INT_STATUS	0x0008
++#define GDM2_MBI_INT_MASK		(GENMASK(23, 20) | GENMASK(18, 16))
++#define REG_FE_GDM2_MBI_IQ_USE		0x0158
++#define GDM2_MBI_IQ_USED_MASK		GENMASK(30, 16)
++#define GDM2_MBI_STATE_MASK		(GENMASK(27, 24) | GENMASK(19, 16))
++
++#define REG_FE_FOE_TS			0x0010
+ 
+ #define REG_FE_WAN_PORT			0x0024
+ #define WAN1_EN_MASK			BIT(16)
+--- a/drivers/net/ethernet/airoha/airoha_eth.c
++++ b/drivers/net/ethernet/airoha/airoha_eth.c
+@@ -4456,7 +4456,46 @@
+ 	airoha_pon_read_datapath_stats(dev, stats);
+ 	return 0;
+ }
+-EXPORT_SYMBOL_GPL(airoha_eth_pon_get_datapath_stats);
++EXPORT_SYMBOL_GPL(airoha_eth_pon_get_datapath_stats);
++
++int airoha_eth_pon_get_mbi_sample(struct net_device *netdev, const void *controller,
++				  struct airoha_pon_mbi_sample *sample)
++{
++	struct airoha_gdm_dev *dev;
++	struct airoha_eth *eth;
++
++	if (!netdev || !controller || !sample ||
++	    netdev->netdev_ops != &airoha_netdev_ops)
++		return -EINVAL;
++	dev = netdev_priv(netdev);
++	eth = dev->eth;
++	if (!test_bit(AIROHA_DEV_F_PON, &dev->flags) ||
++	    dev->port->id != AIROHA_GDM2_IDX || !airoha_is_7581(eth))
++		return -EOPNOTSUPP;
++
++	/*
++	 * The caller must hold controller lifecycle serialization and a
++	 * managed device link to netdev->dev.parent. Do not take RTNL: ndo_stop
++	 * drains the caller's work while holding RTNL.
++	 */
++	if (!netif_running(netdev) ||
++	    READ_ONCE(dev->pon_link_priv) != controller)
++		return -ENODEV;
++
++	/* The FE interrupt status is W1C; observing it must never acknowledge it. */
++	sample->channel_state =
++		airoha_fe_rr(eth, REG_GDM_CHN_RLS(2)) & GDM2_MBI_STATE_MASK;
++	sample->sticky_error =
++		airoha_fe_rr(eth, REG_FE_GDM2_MBI_INT_STATUS) & GDM2_MBI_INT_MASK;
++	sample->iq_used = FIELD_GET(GDM2_MBI_IQ_USED_MASK,
++				    airoha_fe_rr(eth, REG_FE_GDM2_MBI_IQ_USE));
++	sample->rx_ok = airoha_fe_rr(eth, REG_FE_GDM_RX_OK_PKT_CNT_L(2));
++	sample->rx_overflow =
++		airoha_fe_rr(eth, REG_FE_GDM_RX_OVERFLOW_DROP_CNT(2));
++
++	return 0;
++}
++EXPORT_SYMBOL_GPL(airoha_eth_pon_get_mbi_sample);
+ 
+ int airoha_eth_pon_register_controller(
+ 	struct net_device *netdev, const struct airoha_pon_link_ops *ops,
+--- a/include/linux/airoha-eth.h
++++ b/include/linux/airoha-eth.h
+@@ -92,7 +92,23 @@
+ 				  bool valid);
+ int airoha_eth_pon_get_datapath_stats(
+ 	struct net_device *netdev, struct airoha_pon_datapath_stats *stats);
+-/* Send control_netdev frames through the pon_netdev QDMA ring. */
++/* AN7581 GDM2 observation only. Counts are raw modulo-2^32 snapshots.
++ * sticky_error is not a count; hardware may latch it even without an IRQ
++ * consumer. Only a registered controller with a FE supplier device link may
++ * call this interface; no arbitrary address or write API is exposed.
++ */
++struct airoha_pon_mbi_sample {
++	u32 channel_state;
++	u32 sticky_error;
++	u32 iq_used;
++	u32 rx_ok;
++	u32 rx_overflow;
++};
++
++int airoha_eth_pon_get_mbi_sample(struct net_device *netdev, const void *controller,
++				  struct airoha_pon_mbi_sample *sample);
++
++/* Send control_netdev frames through the pon_netdev QDMA ring. */
+ int airoha_eth_pon_xmit_control(
+ 	struct net_device *pon_netdev, struct net_device *control_netdev,
+ 	struct sk_buff *skb, const struct airoha_pon_ctrl_tx_info *info);

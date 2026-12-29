@@ -1,0 +1,17 @@
+{
+  "admin/ponwrt": {
+    "firstchild_ineligible": true
+  },
+  "admin/ponwrt/basic": {
+    "firstchild_ineligible": true
+  },
+  "admin/ponwrt/basic/network": {
+    "firstchild_ineligible": true
+  },
+  "admin/ponwrt/basic/services": {
+    "firstchild_ineligible": true
+  },
+  "admin/ponwrt/basic/system": {
+    "firstchild_ineligible": true
+  }
+}

@@ -1,0 +1,13 @@
+#!/bin/sh
+# tar may recreate an unlisted parent of a single retained 0600 file as 0755.
+# Restrict a known, root-owned directory only. Never trust a user-writable
+# parent or repair/overwrite the enrollment record itself.
+if [ -d /etc/ponwrt-calibration ]; then
+ /usr/bin/lua5.1 -e '
+ local f=require("nixio.fs")
+ local d="/etc/ponwrt-calibration"
+ local t=f.lstat(d);local r=f.lstat(d.."/original.json")
+ if t and t.type=="dir" and t.uid==0 and t.gid==0 and t.modedec==755 and r and r.type=="reg" and r.uid==0 and r.gid==0 and r.nlink==1 and r.modedec==600 and r.size<=1024 then assert(f.chmod(d,"700")) end
+ ' || exit 1
+fi
+exit 0

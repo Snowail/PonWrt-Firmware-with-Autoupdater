@@ -1,0 +1,8 @@
+#!/bin/sh
+umask 077
+case "$1:$2" in
+ list:) exec /usr/bin/lua5.1 /usr/libexec/ponwrt-gameblock.lua list;;
+ call:status|call:catalog|call:matrix_status|call:matrix_suggest|call:matrix_preview|call:matrix_apply|call:matrix_recover|call:matrix_verify|call:preview|call:apply|call:rollback|call:resume)
+  exec flock -x -o /var/lock/ponwrt-gameblock.lock /usr/bin/lua5.1 /usr/libexec/ponwrt-gameblock.lua "$2";;
+ *) exit 1;;
+esac

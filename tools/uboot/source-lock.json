@@ -1,0 +1,35 @@
+{
+  "upstream": "https://github.com/pbs05/uboot-an758x.git",
+  "commit": "4686fb7f71d7a5f22a223b854fb0e5c291b48b48",
+  "patch_sha256": "cffedb73dda4da645a677dcee2bde88e0ac28f525dc273a91e071eb989cf1b3f",
+  "profile_abi": 1,
+  "source_only": true,
+  "production_asset_enrolled": false,
+  "layout": {
+    "id": "spi-nand-ubi-v1",
+    "bl2_bytes": 131072,
+    "ubi_bytes": 268304384,
+    "fip_reserved_bytes": 1048576,
+    "stage2_max_bytes": 522240,
+    "environment_volume_bytes": 126976,
+    "environment_volumes": [
+      "ubootenv",
+      "ubootenv2"
+    ],
+    "fip_volume": "fip"
+  },
+  "targets": [
+    {
+      "board": "nokia,xg-040g-md-ubi",
+      "soc": "an7581",
+      "upstream_target": "xg-040g-md",
+      "asset": "an7581-nokia-xg-040g-md-bl31-u-boot.fip"
+    },
+    {
+      "board": "nokia,xg-040g-mf-ubi",
+      "soc": "an7583",
+      "upstream_target": "xg-040g-mf",
+      "asset": "an7583-nokia-xg-040g-mf-bl31-u-boot.fip"
+    }
+  ]
+}

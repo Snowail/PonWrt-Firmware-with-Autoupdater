@@ -1,0 +1,11 @@
+#!/bin/sh
+# PonWrt has one first-party web interface. Keep all language and network
+# settings; discard obsolete theme choices after every firmware migration.
+# Bootstrap remains installed solely as the foundational CSS and documented
+# SSH recovery path, not a second daily UI.
+uci -q delete luci.themes
+uci set 'luci.themes=internal' || exit 1
+uci set 'luci.themes.PonWrt=/luci-static/ponwrt' || exit 1
+uci set 'luci.main.mediaurlbase=/luci-static/ponwrt' || exit 1
+uci set 'luci.main.ponwrt_graphite_migrated=1' || exit 1
+uci commit luci

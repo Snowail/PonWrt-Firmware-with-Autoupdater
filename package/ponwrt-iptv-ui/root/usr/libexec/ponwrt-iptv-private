@@ -1,0 +1,9 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+umask 077
+case "$1" in
+ boot) [ "$#" -eq 1 ] || exit 1 ;;
+ timeout) [ "$#" -eq 2 ] || exit 1 ;;
+ *) exit 1 ;;
+esac
+exec flock -x -o /var/lock/ponwrt-iptv-manager.lock /usr/bin/lua5.1 /usr/libexec/ponwrt-iptv-manager.lua "$@"

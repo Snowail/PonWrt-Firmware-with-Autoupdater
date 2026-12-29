@@ -1,0 +1,19 @@
+{
+  "targets": [
+    "nokia_xg-040g-md-ubi"
+  ],
+  "base_commit": "e994abac8b3721fbd702a9c34da0654230417459",
+  "imagebuilder_artifact": 17966635948,
+  "reuse_test_kernel": true,
+  "first_party_ui": true,
+  "release": false,
+  "purpose": "PonWrt first-party UI V3, actual layout and functionality acceptance after V2 real device feedback",
+  "preflight": {
+    "package_count": 298,
+    "old_ui_retired": 34,
+    "real_module_owners": 5,
+    "owned_files": 225,
+    "kernel_package_count": 91,
+    "same_kernel_abi": true
+  }
+}

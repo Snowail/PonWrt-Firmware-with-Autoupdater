@@ -1,0 +1,17 @@
+#!/usr/bin/lua5.1
+-- SPDX-License-Identifier: MIT
+local J,N=require('luci.jsonc'),require('nixio');N.umask('077')
+local spec={inspect={},status={},preview={device='',action='',filesystem='',scheme='',layout=''},apply={token='',confirm=''}}
+if arg[1]=='list' then print((J.stringify(spec):gsub(':%[%]',':{}')));return end
+if arg[1]~='call' or not spec[arg[2]] then os.exit(1) end
+local raw=io.read(2049) or '';local ok,q=pcall(J.parse,raw)
+local function err()print('{"ok":false,"error":"invalid"}')end
+if #raw>2048 or not raw:match('^%s*{.*}%s*$') or not ok or type(q)~='table' then err();return end
+for k,v in pairs(q) do
+ if k=='ubus_rpc_session' then
+  if type(v)~='string' or #v~=32 or not v:match('^[0-9a-fA-F]+$') then err();return end
+ elseif spec[arg[2]][k]==nil or type(v)~=type(spec[arg[2]][k]) then err();return end
+end
+q.ubus_rpc_session=nil
+local success,res=pcall(require('luci.ponwrt_disks').call,arg[2],q)
+print(J.stringify(success and res or {ok=false,error='operation-failed'}))

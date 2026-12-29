@@ -1,0 +1,45 @@
+/* Graphite topology matches the native ANPU forwarding-path panel:
+   same dotted stage, 7px cards, thin strokes, mono rates and semantic strips. */
+.pg-graph-editor{min-width:0;display:grid;gap:10px}.pg-graph-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pg-graph-viewport{position:relative;overflow:auto;max-height:590px;max-width:100%;border:1px solid var(--pg-line);border-radius:9px;background-color:var(--pg-surface2)!important;background-image:radial-gradient(circle at 6px 8px,var(--pg-stroke) .65px,transparent .8px)!important;background-size:16px 16px;scrollbar-width:none}
+.pg-graph-extent{background:transparent!important;position:relative;overflow:hidden;flex:none}.pg-graph-canvas{background:transparent!important;position:absolute;top:0;left:0;min-height:310px;transform-origin:top left}.pg-graph-zoom{margin-left:auto;display:flex;align-items:center;gap:5px}.pg-graph-zoom-label{font:500 11px/1.2 ui-monospace,monospace;color:var(--pg-muted);min-width:35px;text-align:center}.pg-graph-viewport{touch-action:pan-x pan-y}.pg-graph-viewport::-webkit-scrollbar{display:none}.pg-graph-viewport.pg-graph-panning,.pg-graph-viewport.pg-graph-panning *{cursor:grabbing!important;user-select:none}
+.pg-graph-wires{background:transparent!important;position:absolute;inset:0;width:100%;height:100%;pointer-events:none;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.pg-graph-wire{stroke:var(--pg-branch);stroke-width:1.25;opacity:.18}
+.pg-wire-manual{stroke-dasharray:3 4;opacity:.30}.pg-wire-actual{opacity:.45;stroke-width:1.6}.pg-wire-stale{stroke:var(--pg-cpu);stroke-dasharray:3 4;opacity:.55}
+.pg-wire-flow{stroke:var(--pg-branch);stroke-width:2.25;stroke-dasharray:6 6;opacity:.96;animation:pg-virtual-cable 2s linear infinite}@keyframes pg-virtual-cable{to{stroke-dashoffset:-24}}@media(prefers-reduced-motion:reduce){.pg-wire-flow{animation:none}}
+.pg-graph-card{box-sizing:border-box;position:absolute;background:var(--pg-surface)!important;color:var(--pg-fg)!important;border:1px solid var(--pg-stroke)!important;border-radius:9px!important;display:flex;flex-direction:column;justify-content:center;gap:5px;padding:10px 12px!important;font:inherit;text-align:left;overflow:hidden;outline:none!important;box-shadow:none!important;cursor:pointer;min-width:0;line-height:1.2}
+.pg-graph-card:hover,.pg-graph-card:focus-visible{border-color:var(--pg-muted)!important}
+.pg-graph-card[aria-pressed=true],.pg-graph-card.pg-graph-connecting,.pg-graph-card.pg-graph-drop{border-color:var(--pg-accent)!important;box-shadow:0 0 0 2px #87ac9518!important}
+.pg-graph-card:after{content:"";position:absolute;background:var(--pg-branch);top:0;bottom:0;width:3px;pointer-events:none;opacity:.35}
+.pg-graph-lan:after{left:0;opacity:.53}.pg-graph-lan[data-tone=up]:after{opacity:1}.pg-graph-lan[data-tone=unknown]:after{opacity:.40}
+.pg-graph-device:after{right:0}.pg-graph-device[data-tone=active]:after{opacity:1}.pg-graph-device[data-tone=quiet]:after{opacity:.38}.pg-graph-device[data-tone=stale]:after{background:var(--pg-cpu)}
+.pg-graph-lan{padding:11px 13px 11px 14px!important;gap:5px}.pg-graph-infra{padding:11px 13px!important;gap:5px}
+.pg-graph-row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;width:100%}
+.pg-graph-title{display:flex;gap:5px;align-items:center;min-width:0;overflow:hidden;flex:1}
+.pg-graph-title strong{font-size:14px;font-weight:620;color:var(--pg-fg);line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pg-graph-lan .pg-graph-title strong{font-size:14.5px}
+.pg-graph-title>.pg-icon{width:17px;height:17px;flex:0 0 17px;color:var(--pg-muted);background:transparent!important}
+.pg-graph-dot{width:6px;height:6px;flex:0 0 6px;border-radius:50%;background:var(--pg-dim);display:inline-block}
+.pg-graph-dot-up{background:var(--pg-ppe,#76a990)}.pg-graph-dot-unknown,.pg-graph-dot-recent{background:transparent;border:1px solid var(--pg-dim)}
+.pg-graph-speed{font-size:11.5px;color:var(--pg-muted);font-weight:500;white-space:nowrap}
+.pg-graph-rate{font:550 12.5px/1.2 ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",Menlo,monospace;white-space:nowrap;color:var(--pg-muted);letter-spacing:-.035em;flex:none}
+.pg-graph-rate-active{color:var(--pg-branch)}.pg-graph-lan .pg-graph-rate{font-size:15px}.pg-graph-lan .pg-graph-rate:last-child{font-size:12.5px;font-weight:500}
+.pg-graph-meta{font-size:11.5px;font-weight:400!important;min-width:0;color:var(--pg-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pg-graph-count{font-size:11px;font-weight:400!important;color:var(--pg-muted);white-space:nowrap}.pg-graph-count b{color:var(--pg-fg);font-weight:650}
+.pg-graph-unlinked{position:absolute;color:var(--pg-dim);font-size:11px}
+.pg-graph-inspect{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.pg-graph-selection{display:grid;gap:4px}.pg-graph-selection small,.pg-graph-status{color:var(--pg-dim);font-size:11px;margin:0}
+@media(max-width:760px){.pg-graph-viewport{max-height:520px}.pg-graph-inspect{align-items:start}.pg-graph-actions{gap:6px}}
+
+
+.pg-graph-vertical .pg-graph-device .pg-graph-title strong{font-size:13px}.pg-graph-vertical .pg-graph-device .pg-graph-rate{font-size:12px}.pg-graph-vertical .pg-graph-meta{font-size:11px}
+
+/* The larger LAN / infrastructure cards have an independent status indicator
+   at their lower-right corner; compact terminal cards retain the inline dot. */
+.pg-graph-lan>.pg-graph-dot,.pg-graph-infra>.pg-graph-dot{position:absolute;right:13px;bottom:12px;width:7px;height:7px}
+.pg-graph-infra .pg-graph-count{padding-right:14px}
+
+.pg-graph-card.pg-graph-moving{opacity:.55}
+
+.pg-graph-isolated{max-height:12em;overflow:auto;padding-left:1.2em}
+
+.pg-graph-vertical .pg-graph-lan{padding:9px 12px!important;gap:4px}.pg-graph-vertical .pg-graph-infra{padding:9px 11px!important;gap:4px}

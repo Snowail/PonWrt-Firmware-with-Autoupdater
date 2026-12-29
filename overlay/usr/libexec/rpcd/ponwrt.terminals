@@ -1,0 +1,296 @@
+#!/usr/bin/lua5.1
+-- SPDX-License-Identifier: MIT
+-- Read-only, bounded inventory. No request controls commands, paths or filters.
+local J=require('luci.jsonc')
+local function emit(x) print(J.stringify(x)) end
+if arg[1]=='list' then print('{"snapshot":{}}');return end
+if arg[1]~='call' or arg[2]~='snapshot' then os.exit(1) end
+local raw=io.read(257) or ''
+local ok,q=pcall(J.parse,raw)
+if #raw>256 or not raw:match('^%s*{.*}%s*$') or not ok or not require('luci.ponwrt_rpc').clean(q,{}) then emit({ok=false,error='invalid'});return end
+local function readjson(cmd,limit)
+ local p=io.popen('/usr/bin/timeout 3 '..cmd,'r');if not p then return nil end
+ local s=p:read(limit+1);p:close()
+ if not s or #s>limit then return nil end
+ local good,v=pcall(J.parse,s);if good and type(v)=='table' then return v end
+end
+-- LLDP is an optional, local Unix-socket read. No active probe, network
+-- credentials, remote management endpoint or configurable command.
+local function lldptext()
+ local p=io.popen('/usr/bin/timeout 3 /usr/sbin/lldpcli -f keyvalue show neighbors 2>/dev/null && printf "\n__PONWRT_LLDP_OK__\n"','r')
+ if not p then return nil end
+ local s=p:read(65537);p:close()
+ if not s or #s>65536 or not s:match('\n__PONWRT_LLDP_OK__\n$') then return nil end
+ return (s:gsub('\n__PONWRT_LLDP_OK__\n$',''))
+end
+local function board()
+ local f=io.open('/etc/board.json','r');if not f then return {} end
+ local s=f:read(65537);f:close()
+ if not s or #s>65536 then return {} end
+ local ok,b=pcall(J.parse,s)
+ if not ok or type(b)~='table' or type(b.network)~='table' or type(b.network.lan)~='table' then return {} end
+ local names=b.network.lan.ports or b.network.lan.device;local out={}
+ if type(names)=='string' then names={names} end
+ if type(names)~='table' then return out end
+ for i,n in ipairs(names) do
+  if i>32 then return {} end
+  if type(n)=='string' and #n<=15 and n:match('^lan%d+$') then out[n]=true end
+ end
+ return out
+end
+local function mac(s)
+ if type(s)~='string' then return nil end
+ s=s:lower();if not s:match('^%x%x:%x%x:%x%x:%x%x:%x%x:%x%x$') or s=='00:00:00:00:00:00' or tonumber(s:sub(1,2),16)%2~=0 then return nil end
+ return s
+end
+local function word(s) return type(s)=='string' and #s<=64 and s:match('^[%w_.:-]+$') and s or nil end
+-- Canonicalise both compressed neighbour and expanded proc IPv6. No addresses
+-- are attributed across different bridge/VLAN identities when ambiguous.
+local function ip(s)
+ if type(s)~='string' or #s>64 then return nil end
+ s=s:lower()
+ if not s:find(':',1,true) then
+  local a,b,c,d=s:match('^(%d+)%.(%d+)%.(%d+)%.(%d+)$')
+  if not a or math.max(tonumber(a),tonumber(b),tonumber(c),tonumber(d))>255 then return nil end
+  return table.concat({tonumber(a),tonumber(b),tonumber(c),tonumber(d)},'.')
+ end
+ local a,b,c,d=s:match('(%d+)%.(%d+)%.(%d+)%.(%d+)$')
+ if a then a,b,c,d=tonumber(a),tonumber(b),tonumber(c),tonumber(d);if math.max(a,b,c,d)>255 then return nil end;s=s:gsub('%d+%.%d+%.%d+%.%d+$',string.format('%x:%x',a*256+b,c*256+d)) end
+ if s:find('[^a-f0-9:]') or s:find(':::',1,true) then return nil end
+ local sep=s:find('::',1,true);if sep and s:find('::',sep+2,true) then return nil end
+ local l,r={},{}
+ local function words(t,x)
+  if x:sub(1,1)==':' or x:sub(-1)==':' then return false end
+  for w in x:gmatch('[^:]+') do if #w>4 then return false end;t[#t+1]=tonumber(w,16) end
+  return true
+ end
+ if not words(l,sep and s:sub(1,sep-1) or s) or not words(r,sep and s:sub(sep+2) or '') then return nil end
+ local gap=8-#l-#r;if sep then if gap<1 then return nil end;for _=1,gap do l[#l+1]=0 end elseif gap~=0 then return nil end
+ for _,v in ipairs(r) do l[#l+1]=v end
+ local start,count,best,len=nil,0,nil,1
+ for i=1,8 do if l[i]==0 then start=start or i;count=count+1;if count>len then best,len=start,count end else start,count=nil,0 end end
+ local parts={};for i=1,8 do parts[i]=string.format('%x',l[i]) end
+ if not best then return table.concat(parts,':') end
+ return table.concat(parts,':',1,best-1)..'::'..table.concat(parts,':',best+len,8)
+end
+local function list(x) return type(x)=='table' and x or type(x)=='string' and {x} or {} end
+local function has(x,k) for _,v in ipairs(list(x)) do if v==k then return true end end return false end
+local function num(s) if type(s)=='string' and #s<=16 and s:match('^%d+$') then local n=tonumber(s);if n<9007199254740992 then return n end end end
+-- The first-hop LLDP identity is advertised by the neighbor itself. Its
+-- advertised port is the neighbor's uplink facing this router, NEVER a
+-- downstream client port. Parse only bounded fixed fields. Multiple neighbors
+-- or duplicate LLDP records make the path ambiguous, not a specific device.
+local function lldp_neighbors(text,physical)
+ local by={}
+ if type(text)~='string' then return by end
+ local clean=function(s,n) return type(s)=='string' and #s>0 and #s<=n and not s:find('[%z\1-\31\127<>]') and s or nil end
+ local keys={['via']=true,['rid']=true,['chassis.mac']=true,['chassis.name']=true,['chassis.Bridge.enabled']=true,['chassis.Router.enabled']=true,['chassis.Wlan.enabled']=true,['chassis.WLAN.enabled']=true,['port.ifname']=true,['port.local']=true,['port.mac']=true}
+ local fields={}
+ for line in text:gmatch('[^\r\n]+') do
+  local p,k,v=line:match('^lldp%.([%w_-]+)%.([^=]+)=(.*)$')
+  if p and physical[p] and keys[k] then
+   local a=fields[p]
+   if k=='via' then
+    -- A new via line denotes another remote neighbor on the same ingress.
+    if a then a.ambiguous=true else a={};fields[p]=a end
+   end
+   if a then if a[k]~=nil then a.ambiguous=true else a[k]=v end end
+  end
+ end
+ for p,a in pairs(fields) do
+  if not a.ambiguous and a.via=='LLDP' and type(a.rid)=='string' and #a.rid<=12 and a.rid:match('^%d+$') then
+   local wlan=a['chassis.Wlan.enabled']=='on' or a['chassis.WLAN.enabled']=='on'
+   local bridge=a['chassis.Bridge.enabled']=='on'
+   local router=a['chassis.Router.enabled']=='on'
+   local m=mac(a['chassis.mac']);local name=clean(a['chassis.name'],80)
+   local peerPort=clean(a['port.ifname'],48) or clean(a['port.local'],48) or mac(a['port.mac'])
+   local pmac=mac(a['port.mac'])
+   if (wlan or bridge or router) and (m or name) then
+    by[p]={kind=wlan and 'ap' or router and 'router' or 'switch',name=name,mac=m,portMac=pmac,peerPort=peerPort}
+   end
+  elseif a.ambiguous then by[p]={ambiguous=true} end
+ end
+ return by
+end
+local function attach_topology(out,physical,text)
+ local learned,neighbors={},lldp_neighbors(text,physical)
+ for p in pairs(physical) do learned[p]={} end
+ for _,d in ipairs(out.devices) do
+  for _,p in ipairs(d.ports) do if learned[p] then learned[p][d.mac]=true end end
+ end
+ local ports={}
+ for p,ms in pairs(learned) do
+  local n=0;for _ in pairs(ms) do n=n+1 end
+  local peer=neighbors[p]
+  local row={port=p,learned=n,shared=n>1 or peer~=nil,uplinkKnown=peer~=nil and not peer.ambiguous or false,neighbor=peer}
+  ports[#ports+1]=row;physical[p]=row
+ end
+ table.sort(ports,function(a,b) return a.port<b.port end)
+ for _,d in ipairs(out.devices) do
+  if not d.wifi and #d.ports==1 and physical[d.ports[1]] then
+   local x=physical[d.ports[1]];d.routerPort=x.port;d.sharedUplink=x.shared;d.uplinkKnown=x.uplinkKnown
+   if x.uplinkKnown then
+    d.uplink={};for k,v in pairs(x.neighbor) do d.uplink[k]=v end
+    d.infrastructure=(d.mac==x.neighbor.mac or d.mac==x.neighbor.portMac) or false
+   end
+  end
+ end
+ out.topology={lldp=type(text)=='string' and 'ready' or 'unavailable',ports=ports}
+end
+local function snapshot()
+ local links=readjson('/sbin/ip -j -d link show 2>/dev/null',512*1024)
+ local neigh=readjson('/sbin/ip -j neigh show 2>/dev/null',1024*1024)
+ local fdb=readjson('/usr/sbin/bridge -j fdb show 2>/dev/null',1024*1024)
+ local iface=readjson('/bin/ubus call network.interface dump 2>/dev/null',512*1024)
+ local out={ok=true,complete=links~=nil and neigh~=nil and fdb~=nil and iface~=nil,devices={},flows={},flowComplete=true,sampleComplete=true}
+ -- Interface membership, not interface naming alone, establishes local bridge.
+ -- Basic LAN/guest only: exclude arbitrary WAN, VPN, IPTV bridge interfaces.
+ local bridge,port,localMac,localIP,vlans,duplicates={},{},{},{},{},{}
+ local byName={}
+ for _,l in ipairs(links or {}) do
+  local n=word(l.ifname);if n then byName[n]=l;local m=mac(l.address);if m then localMac[m]=true end end
+ end
+ for _,i in ipairs(iface and iface.interface or {}) do
+  local n,d=word(i.interface),word(i.l3_device or i.device)
+  if n and d then
+   if n=='lan' or n:match('^guest[%w_-]*$') then
+    local l=byName[d];local kind=l and l.linkinfo and l.linkinfo.info_kind
+    local parent,vid=d:match('^(.+)%.(%d+)$')
+    if bridge[d] then duplicates[d]=true;out.complete=false
+    elseif kind=='bridge' then bridge[d]={net=n,master=d}
+    elseif kind=='vlan' and parent and l.link==parent and l.linkinfo.info_data and tonumber(l.linkinfo.info_data.id)==tonumber(vid) and byName[parent] and byName[parent].linkinfo and byName[parent].linkinfo.info_kind=='bridge' then bridge[d]={net=n,master=parent,vlan=tonumber(vid)} end
+   end
+   for _,a in ipairs(i['ipv4-address'] or {}) do local x=ip(a.address);if x then localIP[x]=true end end
+   for _,a in ipairs(i['ipv6-address'] or {}) do local x=ip(a.address);if x then localIP[x]=true end end
+  end
+ end
+ for d in pairs(duplicates) do bridge[d]=nil end
+ for d,b in pairs(bridge) do
+  vlans[b.master]=vlans[b.master] or {};vlans[b.master][b.vlan or 0]=d
+ end
+ for n,l in pairs(byName) do local m=word(l.master);if m and vlans[m] then port[n]=m end end
+ local dev,idx={},{}
+ local lanMaster=nil;for _,v in pairs(bridge) do if v.net=='lan' then lanMaster=v.master end end
+ local function add(d,m)
+  if not bridge[d] or not m or localMac[m] then return nil end
+  local k=d..'/'..m;local x=dev[k]
+  if not x then if #out.devices>=256 then out.complete=false;return nil end;local segment=bridge[d];local ml=byName[segment.master];local filtering=ml and ml.linkinfo and ml.linkinfo.info_data and ml.linkinfo.info_data.vlan_filtering;x={key=k,device=d,network=segment.net,mac=m,ips={},ports={},state='seen',count=0,unmeasured=0,flowCoverage=true,separate=lanMaster~=nil and (segment.master~=lanMaster or segment.vlan~=nil and (filtering==1 or filtering==true))};dev[k]=x;out.devices[#out.devices+1]=x end
+  return x
+ end
+ local function insert(a,v) for _,x in ipairs(a) do if x==v then return end end;if #a<32 then a[#a+1]=v else out.complete=false end end
+ for _,r in ipairs(fdb or {}) do
+  -- iproute2 bridge JSON uses ifname on actual ImmortalWrt; some
+  -- older builds use dev. Reject conflicting keys rather than guess.
+  local n=word(r.ifname or r.dev);if r.ifname and r.dev and r.ifname~=r.dev then n=nil end
+  local m=mac(r.mac)
+  local master=n and (port[n] or word(r.master))
+  -- "self" hardware dumps are useful only if device is a verified bridge member.
+  local vlan=type(r.vlan)=='number' and r.vlan or 0
+  local d=master and vlans[master] and (vlans[master][vlan] or (vlan==1 and vlans[master][0]))
+  if d and n and port[n]==master and not has(r.flags,'local') and not has(r.flags,'permanent') and not has(r.state,'permanent') and not has(r.state,'static') then
+   local x=add(d,m);if x then insert(x.ports,n);x.state='learned' end
+  end
+ end
+ for _,r in ipairs(neigh or {}) do
+  local d,m,a=word(r.dev),mac(r.lladdr),ip(r.dst)
+  if d and m and a and not localIP[a] and not has(r.state,'FAILED') and not has(r.state,'INCOMPLETE') and not a:match('^ff') then
+   local x=add(d,m)
+   if x then insert(x.ips,a);if has(r.state,'REACHABLE') then x.state='reachable' end
+    if idx[a] and idx[a]~=x then idx[a].ambiguous=true;x.ambiguous=true;idx[a]=false elseif idx[a]==false then x.ambiguous=true elseif idx[a]==nil then idx[a]=x end
+   end
+  end
+ end
+ -- A registered kernel PHY establishes actual local wireless hardware even
+ -- when its AP is disabled. A stale wireless UCI section alone is not proof.
+ local radios=0
+ for i=0,31 do
+  local f=io.open('/sys/class/ieee80211/phy'..i..'/index','r')
+  if f then local n=f:read(16);f:close();if n and tonumber(n)==i then radios=radios+1 end end
+ end
+ local wifi=radios>0 and readjson('/bin/ubus call iwinfo devices 2>/dev/null',65536) or nil
+ local localAp=radios>0 and {state=wifi and type(wifi.devices)=='table' and 'down' or 'unknown',radios=radios,interfaces={}} or nil
+ local apUnknown,associated={},{}
+ for i,n in ipairs(wifi and type(wifi.devices)=='table' and wifi.devices or {}) do
+  if i>16 then out.complete=false;apUnknown.limit=true;break end
+  local p=word(n);local m=p and port[p];local d=m and vlans[m] and vlans[m][0]
+  local l=p and byName[p]
+  if l and has(l.flags,'UP') then
+   -- iwinfo Master is the actual active AP mode, not STA/mesh or an
+   -- inferred wireless client on an external Ethernet switch.
+   local info=readjson("/bin/ubus call iwinfo info '{\"device\":\"" ..p.."\"}' 2>/dev/null",65536)
+   if info and info.mode=='Master' then
+    localAp.state='up';insert(localAp.interfaces,p)
+    local fixed=d and next(vlans[m],0)==nil and next(vlans[m])==0
+    if fixed then
+     local a=readjson("/bin/ubus call iwinfo assoclist '{\"device\":\"" ..p.."\"}' 2>/dev/null",256*1024)
+     if a and type(a.results)=='table' then
+      for _,r in ipairs(a.results) do
+       local x=add(d,mac(r.mac));if x then
+        insert(x.ports,p)
+        if associated[x.key] and associated[x.key]~=p then
+         x.wifi=nil;x.state='seen';associated[x.key]=false
+        elseif associated[x.key]~=false then
+         x.wifi=p;x.state='associated';associated[x.key]=p
+        end
+       end
+      end
+     end
+    end
+   elseif not info or type(info.mode)~='string' then apUnknown[p]=true end
+  elseif not l and p then apUnknown[p]=true end
+ end
+ if localAp and localAp.state~='up' and next(apUnknown) then localAp.state='unknown' end
+ -- Verify physical router ports with board declarations AND bridge membership.
+ -- Native FDB never proves direct attachment for a single learned MAC.
+ local physical=board()
+ for p in pairs(physical) do if not port[p] then physical[p]=nil end end
+ attach_topology(out,physical,lldptext())
+ if localAp then table.sort(localAp.interfaces);out.topology.localAp=localAp end
+ -- Single scan, bounded rows/CPU/bytes. For rates only non-offloaded, actual
+ -- byte counters are eligible. A missing counter is unknown, not zero.
+ local f=io.open('/proc/net/nf_conntrack','r')
+ if not f then out.flowComplete=false;out.sampleComplete=false;for _,x in ipairs(out.devices) do x.count=nil;x.flowCoverage=false end;return out end
+ local begin,n,bytes=os.clock(),0,0
+ while true do
+  local l,err=f:read('*l');if not l then if err then out.flowComplete=false end;break end
+  n=n+1;bytes=bytes+#l+1
+  if n>262144 or bytes>64*1024*1024 or n%256==0 and os.clock()-begin>2.0 then out.flowComplete=false;break end
+  if #l>8192 then out.flowComplete=false
+  else
+   local family,proto=l:match('^(ipv[46])%s+%d+%s+[%w_-]+%s+(%d+)')
+   if family then
+    local t,nt={},0
+    for k,v in l:gmatch('([%w_]+)=([^%s]+)') do
+     if k=='src' then nt=nt+1;if nt>2 then break end;t[nt]={src=ip(v)}
+     elseif t[nt] and (k=='dst' or k=='sport' or k=='dport' or k=='type' or k=='code' or k=='id' or k=='bytes') then t[nt][k]=k=='dst' and ip(v) or num(v) end
+    end
+    local a,b=t[1],t[2]
+    if a and b and a.src and a.dst and b.src and b.dst then
+     local hosts={}
+     local function mark(addr,dir)
+      local x=idx[addr];if x then
+       local h=hosts[x.key];if h and h.dir~=dir then h.dir=0 else hosts[x.key]={x=x,dir=dir} end
+      end
+     end
+     mark(a.src,1);mark(b.dst,1);mark(a.dst,2);mark(b.src,2)
+     local ctKey=table.concat({family,proto,a.src,a.dst,a.sport or '',a.dport or '',a.type or '',a.code or '',a.id or '',b.src,b.dst,b.sport or '',b.dport or '',l:match(' zone=(%d+)') or '0'},'|')
+     for _,h in pairs(hosts) do
+      local x=h.x;x.count=x.count+1
+      if h.dir==0 or not a.bytes or not b.bytes or l:find('[HW_OFFLOAD]',1,true) or l:find('[OFFLOAD]',1,true) then x.unmeasured=x.unmeasured+1;x.flowCoverage=false
+      elseif #out.flows<512 then out.flows[#out.flows+1]={device=x.key,key=ctKey,up=h.dir==1 and a.bytes or b.bytes,down=h.dir==1 and b.bytes or a.bytes}
+      else x.flowCoverage=false;out.sampleComplete=false end
+     end
+    end
+   end
+  end
+ end
+ f:close()
+ for _,x in ipairs(out.devices) do
+  if not out.flowComplete then x.flowCoverage=false;out.sampleComplete=false end
+  if #x.ips==0 or x.ambiguous then x.count=nil;x.flowCoverage=false end
+ end
+ table.sort(out.devices,function(a,b)return a.key<b.key end)
+ return out
+end
+local success,res=pcall(snapshot)
+emit(success and res or {ok=false,error='inventory'})

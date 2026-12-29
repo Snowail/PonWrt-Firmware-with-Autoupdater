@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 
-def export(source, output, soc, pin):
+def export(source, output, soc, pin, dae_proof=None):
     source, output = Path(source), Path(output)
     binary = source / "bin/targets/airoha" / soc
     archives = list(binary.glob("*-imagebuilder-*.tar.zst"))
@@ -30,6 +30,9 @@ def export(source, output, soc, pin):
     shutil.copyfile(binary / "profiles.json", output / "base-profiles.json")
     (output / "base.json").write_text(json.dumps({"soc": soc, "commit": pin,
                                                   "devices": enabled}, indent=2) + "\n")
+    if dae_proof is not None:
+        for name in ("dae-kernel-proof.json", "linux.config", "vmlinux.btf"):
+            shutil.copyfile(Path(dae_proof)/name,output/name)
     # These are baseline rescue images, separate from personalized sysupgrade images.
     recovery = output / "recovery"
     recovery.mkdir()

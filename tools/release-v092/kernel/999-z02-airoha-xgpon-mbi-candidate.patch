@@ -1,0 +1,139 @@
+--- a/drivers/net/ethernet/airoha/airoha_regs.h
++++ b/drivers/net/ethernet/airoha/airoha_regs.h
+@@ -44,7 +44,16 @@
+ #define GDM2_MBI_INT_MASK		(GENMASK(23, 20) | GENMASK(18, 16))
+ #define REG_FE_GDM2_MBI_IQ_USE		0x0158
+ #define GDM2_MBI_IQ_USED_MASK		GENMASK(30, 16)
+-#define GDM2_MBI_STATE_MASK		(GENMASK(27, 24) | GENMASK(19, 16))
++#define GDM2_MBI_STATE_MASK		(GENMASK(27, 24) | GENMASK(19, 16))
++#define GDM2_MBI_RX_BUSY		BIT(27)
++#define GDM2_MBI_RX_TERMINATE		BIT(24)
++#define GDM2_MBI_TX_BUSY		BIT(19)
++#define GDM2_MBI_TX_TERMINATE		BIT(16)
++#define GDM2_CHN_RELEASE_STATUS	BIT(1)
++#define GDM2_CHN_RELEASE_ENABLE	BIT(0)
++#define GDM2_MBI_NONCONFIG_MASK	(GDM2_MBI_RX_BUSY | GDM2_MBI_RX_TERMINATE | \
++					 GDM2_MBI_TX_BUSY | GDM2_MBI_TX_TERMINATE | \
++					 GDM2_CHN_RELEASE_STATUS | GDM2_CHN_RELEASE_ENABLE)
+ 
+ #define REG_FE_FOE_TS			0x0010
+ 
+--- a/drivers/net/ethernet/airoha/airoha_eth.h
++++ b/drivers/net/ethernet/airoha/airoha_eth.h
+@@ -11,7 +11,8 @@
+ #include <linux/debugfs.h>
+ #include <linux/etherdevice.h>
+ #include <linux/iopoll.h>
+-#include <linux/kernel.h>
++#include <linux/kernel.h>
++#include <linux/mutex.h>
+ #include <linux/netdevice.h>
+ #include <linux/reset.h>
+ #include <linux/soc/airoha/airoha_offload.h>
+@@ -797,7 +798,8 @@
+ 	const struct airoha_eth_soc_data *soc;
+ 
+ 	unsigned long state;
+-	void __iomem *fe_regs;
++	void __iomem *fe_regs;
++	struct mutex mbi_recovery_lock;
+ 
+ 	struct airoha_npu __rcu *npu;
+ 
+--- a/drivers/net/ethernet/airoha/airoha_eth.c
++++ b/drivers/net/ethernet/airoha/airoha_eth.c
+@@ -4495,7 +4495,65 @@
+ 
+ 	return 0;
+ }
+-EXPORT_SYMBOL_GPL(airoha_eth_pon_get_mbi_sample);
++EXPORT_SYMBOL_GPL(airoha_eth_pon_get_mbi_sample);
++
++/*
++ * Experimental FE-owner pulse; not a general register write interface.
++ * Caller owns the PON lifecycle, has stopped both TX interfaces and
++ * verified that its XG-PON MAC is held in local reset. The current
++ * controller refuses this operation until table/epoch retention is proven.
++ */
++int airoha_eth_pon_mbi_terminate_rx(struct net_device *netdev,
++				     const void *controller, bool mac_held_in_reset)
++{
++	struct airoha_gdm_dev *dev;
++	struct airoha_eth *eth;
++	u32 value, writable;
++	int ret;
++
++	if (!netdev || !controller || !mac_held_in_reset ||
++	    netdev->netdev_ops != &airoha_netdev_ops)
++		return -EINVAL;
++	dev = netdev_priv(netdev);
++	eth = dev->eth;
++	if (!test_bit(AIROHA_DEV_F_PON, &dev->flags) ||
++	    dev->port->id != AIROHA_GDM2_IDX || !airoha_is_7581(eth))
++		return -EOPNOTSUPP;
++	if (!netif_running(netdev) ||
++	    READ_ONCE(dev->pon_link_priv) != controller)
++		return -ENODEV;
++
++	/* Serialize this command; no IRQ caller and no RTNL under PON work. */
++	mutex_lock(&eth->mbi_recovery_lock);
++	value = airoha_fe_rr(eth, REG_GDM_CHN_RLS(2));
++	if (value & (GDM2_MBI_TX_BUSY | GDM2_MBI_TX_TERMINATE |
++		     GDM2_MBI_RX_TERMINATE | GDM2_CHN_RELEASE_ENABLE)) {
++		ret = -EBUSY;
++		goto out;
++	}
++	if (!(value & GDM2_MBI_RX_BUSY)) {
++		ret = -EALREADY;
++		goto out;
++	}
++
++	/* Do not echo busy/status bits or other command strobes. */
++	writable = value & ~GDM2_MBI_NONCONFIG_MASK;
++	airoha_fe_wr(eth, REG_GDM_CHN_RLS(2),
++		     writable | GDM2_MBI_RX_TERMINATE);
++	ret = read_poll_timeout(airoha_fe_rr, value,
++				!(value & GDM2_MBI_RX_BUSY),
++				5, 1000, false, eth, REG_GDM_CHN_RLS(2));
++	/* Clear the RX command on every exit, including timeout. */
++	value = airoha_fe_rr(eth, REG_GDM_CHN_RLS(2));
++	airoha_fe_wr(eth, REG_GDM_CHN_RLS(2),
++		     value & ~GDM2_MBI_NONCONFIG_MASK);
++	if (airoha_fe_rr(eth, REG_GDM_CHN_RLS(2)) & GDM2_MBI_RX_TERMINATE)
++		ret = -EIO;
++out:
++	mutex_unlock(&eth->mbi_recovery_lock);
++	return ret;
++}
++EXPORT_SYMBOL_GPL(airoha_eth_pon_mbi_terminate_rx);
+ 
+ int airoha_eth_pon_register_controller(
+ 	struct net_device *netdev, const struct airoha_pon_link_ops *ops,
+@@ -4968,7 +5026,8 @@
+ 	if (!eth->soc)
+ 		return -EINVAL;
+ 
+-	eth->dev = &pdev->dev;
++	eth->dev = &pdev->dev;
++	mutex_init(&eth->mbi_recovery_lock);
+ 
+ 	err = dma_set_mask_and_coherent(eth->dev, DMA_BIT_MASK(32));
+ 	if (err) {
+--- a/include/linux/airoha-eth.h
++++ b/include/linux/airoha-eth.h
+@@ -108,7 +108,14 @@
+ int airoha_eth_pon_get_mbi_sample(struct net_device *netdev, const void *controller,
+ 				  struct airoha_pon_mbi_sample *sample);
+ 
+-/* Send control_netdev frames through the pon_netdev QDMA ring. */
++/*
++ * PON controller only; the caller must have verified TX quiescence and a
++ * held local XG-PON MAC reset. No address, raw value or TX terminate API.
++ */
++int airoha_eth_pon_mbi_terminate_rx(struct net_device *netdev,
++				     const void *controller, bool mac_held_in_reset);
++
++/* Send control_netdev frames through the pon_netdev QDMA ring. */
+ int airoha_eth_pon_xmit_control(
+ 	struct net_device *pon_netdev, struct net_device *control_netdev,
+ 	struct sk_buff *skb, const struct airoha_pon_ctrl_tx_info *info);

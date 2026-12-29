@@ -1,0 +1,3 @@
+case "$ACTION" in
+ ifup|ifdown|ifupdate) [ -d /etc/ponwrt-tls ] && /usr/libexec/ponwrt-tls-control tick >/dev/null 2>&1 & ;;
+esac

@@ -18,7 +18,7 @@ from pathlib import Path
 BEGIN = '/* ponwrt updater ==== 由 tools/patch-flash.py 注入，勿手改 ==== */'
 END = '/* ponwrt updater ==== end ==== */'
 
-BLOCK = BEGIN + '\n' + (Path(__file__).parent / 'ponwrt-proxy-dialog.js').read_text(encoding='utf-8') + r"""
+BLOCK = BEGIN + '\n' + (Path(__file__).parent / 'ponwrt-proxy-dialog.js').read_text(encoding='utf-8') + '\n' + (Path(__file__).parent / 'ponwrt-uboot-card.js').read_text(encoding='utf-8') + r"""
 var _ponwrtOrigRender = m.render.bind(m);
 m.render = function () {
 	var current = E('span', {}, '读取中…');
@@ -95,6 +95,8 @@ m.render = function () {
 				if (failures.length) parts.push('失败的软件包：' + failures.join('、'));
 			}
 			// Constrained or system-package roots are intentionally excluded from automatic retry.
+            var retired = Array.isArray(j.retired) ? j.retired.filter(function (n) { return /^[A-Za-z0-9][A-Za-z0-9+_.-]{0,127}$/.test(n); }) : [];
+            if (retired.length) parts.push('已整合到新界面，跳过旧包 ' + retired.length + '：' + retired.slice(0, 10).join('、') + (retired.length > 10 ? '…' : ''));
 			var manual = Array.isArray(j.manual) ? j.manual : [];
 			if (manual.length) {
 				var names = manual.filter(function (name) {
@@ -144,7 +146,10 @@ m.render = function () {
 	} }, [ '下载固件' ]);
 	var btnFlash = E('button', { 'disabled': true, 'class': 'cbi-button cbi-button-negative', 'click': function () {
 		if (btnFlash.disabled || flashLaunching || isReadonlyView || !L.hasViewPermission()) return;
-		var restore = E('input', { type: 'checkbox', checked: false });
+		// DOM boolean attributes treat even checked="false" as checked.
+        // Set the native property explicitly after creation: opt-in, never default.
+        var restore = E('input', { type: 'checkbox' });
+        restore.checked = false;
 		var settled = false;
 		var cancel = E('button', { 'class': 'btn cbi-button-neutral', click: function () {
 			settled = true;
@@ -197,6 +202,9 @@ m.render = function () {
 	]);
 	var attach = function (node) {
 		node.appendChild(box);
+		var uboot = ponwrtUbootCard();
+		node.appendChild(uboot.node);
+		uboot.refresh();
 		refreshJob();
 		fs.read('/etc/ponwrt-update.interval').then(function (text) {
 			savedInterval = text.trim();

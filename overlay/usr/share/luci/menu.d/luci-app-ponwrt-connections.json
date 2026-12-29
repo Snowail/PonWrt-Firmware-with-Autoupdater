@@ -1,0 +1,11 @@
+{
+  "admin/pon/connections": {
+    "title": "实时连接",
+    "order": 48,
+    "action": {"type": "view", "path": "ponwrt/connections"},
+    "depends": {
+      "acl": ["luci-app-ponwrt-connections"],
+      "fs": {"/usr/libexec/rpcd/ponwrt.connections": "executable"}
+    }
+  }
+}

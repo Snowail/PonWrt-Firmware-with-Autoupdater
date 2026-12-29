@@ -1,0 +1,77 @@
+--- a/usr/lib/lua/luci/lucky_core.lua
++++ b/usr/lib/lua/luci/lucky_core.lua
+@@ -300,6 +300,27 @@
+ -- Access-setting writes modify files in place, so existing mount points and
+ -- protected directories remain valid. Directory replacement has its own policy.
+ M.config_directory = base_directory
++-- Lucky 3.5.0 explicitly writes its legacy base file with mode 0666,
++-- even under umask 077. The private root-only directory is the access
++-- boundary; only accept that mode when the entire directory chain is
++-- owned by root, not writable by non-root and contains no symlinks.
++-- Never broaden the policy for administrator files or setup secrets.
++local function private_config_directory(dir)
++ if not root_managed(fs.lstat("/")) then return false end
++ local path = ""
++ for part in dir:gmatch("[^/]+") do
++  path = path .. "/" .. part
++  local st = fs.lstat(path)
++  if not root_managed(st) or st.type ~= "dir" then return false end
++ end
++ local st = fs.lstat(dir)
++ return st and st.type == "dir" and st.uid == 0 and st.modedec == 700
++end
++local function safe_base_file(dir, name, st, optional)
++ if not st or st.type ~= "reg" or st.uid ~= 0 or st.nlink ~= 1 then return false end
++ if optional then return st.modedec == 600 end
++ return root_managed(st) or (name == "lucky_base.lkcf" and st.modedec == 666 and private_config_directory(dir))
++end
+ -- Keep the snapshot and the cache key paired: never combine an old
+ -- administrator file with a new base configuration during an atomic save.
+ local function base_file(dir, name, limit, optional)
+@@ -307,11 +328,10 @@
+  local file, code = fs.lstat(path)
+  if optional and not file and code == 2 then return { key = "absent" } end
+  local stamp = info_key(file)
+- if not stamp or not root_managed(file) or file.nlink ~= 1 or file.size < 1 or file.size > limit or
+-    (optional and file.modedec ~= 600) then return nil end
++ if not stamp or not safe_base_file(dir, name, file, optional) or file.size < 1 or file.size > limit then return nil end
+  local data = read(path, limit + 1)
+  local after = fs.lstat(path)
+- if not data or #data ~= file.size or info_key(after) ~= stamp or after.nlink ~= 1 then return nil end
++ if not data or #data ~= file.size or info_key(after) ~= stamp or not safe_base_file(dir, name, after, optional) then return nil end
+  return { key = stamp .. ":" .. tostring(n.bin.crc32(data)), bytes = data }
+ end
+ local function base_key(st, dir)
+--- a/usr/libexec/lucky-watchdog
++++ b/usr/libexec/lucky-watchdog
+@@ -62,6 +62,12 @@
+ [ "$#" -eq 1 ] || fail "Usage: lucky-watchdog status|enable|disable|sync|remove|check"
+ case "$1" in
+ check)
++	# A preserved crontab can outlive a disabled watchdog after sysupgrade.
++	# Reconcile only our exact stale entry under the existing settings lock;
++	# never remove other cron jobs or change the configured option.
++	if setting="$(uci -q get lucky.@lucky[0].watchdog)"; then
++		case "$setting" in 0 | off | false | no) exec "$0" sync ;; esac
++	fi
+ 	# Avoid a transient process named "lucky" being mistaken for the core by
+ 	# other maintenance helpers using pidof. rc.common still takes procd's lock.
+ 	exec /bin/sh /etc/rc.common /etc/init.d/lucky watchdog
+@@ -90,9 +96,14 @@
+ 	status
+ 	;;
+ sync)
+-	enabled=0
+-	configured && enabled=1
+-	sync_cron "$enabled"
++	# A failed UCI read or unknown value is not affirmative disablement.
++	# Recheck under the settings lock before touching the crontab.
++	if setting="$(uci -q get lucky.@lucky[0].watchdog)"; then
++		case "$setting" in
++			1 | on | true | yes) sync_cron 1 ;;
++			0 | off | false | no) sync_cron 0 ;;
++		esac
++	fi
+ 	;;
+ remove)
+ 	sync_cron 0

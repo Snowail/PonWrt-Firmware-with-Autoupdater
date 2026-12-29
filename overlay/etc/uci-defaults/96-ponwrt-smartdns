@@ -1,0 +1,99 @@
+#!/bin/sh
+[ -z "$IPKG_INSTROOT" ] || exit 0
+# Only untouched V5 defaults. Advanced/DAE/explicit upstream setups retain
+# their exact configuration. Fresh install uses this same conservative path.
+# Compare all options from pristine V5 neutral defaults, not just enabled=0.
+[ -f /etc/config/smartdns ] || exit 0
+/etc/init.d/ponwrt-dns enable || exit 1
+if [ "$(uci -q get smartdns.@ponwrt-policy[0])" = ponwrt-policy ]; then
+ if [ "$(uci -q get smartdns.@smartdns[0].conf_files)" = /tmp/ponwrt-dns/managed.conf ]; then
+  uci -q add_list smartdns.@smartdns[0].conf_files=/etc/ponwrt-smartdns-failclosed.conf || exit 1
+  uci -q commit smartdns || exit 1
+ fi
+ /etc/init.d/ponwrt-dns start || exit 1
+ exit 0
+fi
+# Preserved compatible V5/V5.5 settings may already enable SmartDNS,
+# have native upstream rows, or use local-only dnsmasq domain scopes.
+# The adopter preserves compatible rules and commits only once. Redials
+# subsequently regenerate runtime upstreams, never alter user UCI.
+if [ "$(uci -q get smartdns.@smartdns[0].enabled)" = 1 ] ||
+   [ -n "$(uci -q get smartdns.@server[0])" ] ||
+   [ -n "$(uci -q get dhcp.@dnsmasq[0].server)" ] ||
+   [ -n "$(uci -q get dhcp.@dnsmasq[0].address)" ]; then
+ /usr/libexec/ponwrt-dns-adopt
+ case "$?" in 0) exit 0;; 10) /etc/init.d/ponwrt-dns start || exit 1; exit 0;; *) exit 1;; esac
+fi
+[ "$(uci -q get smartdns.@smartdns[0].enabled)" = 0 ] || exit 0
+[ -z "$(uci -q get smartdns.@smartdns[1])" ] || exit 0
+[ -z "$(uci -q get dhcp.@dnsmasq[1])" ] || exit 0
+[ -z "$(uci -q get dhcp.@dnsmasq[0].server)" ] || exit 0
+[ -z "$(uci -q get dhcp.@dnsmasq[0].serversfile)" ] || exit 0
+[ -z "$(uci -q get dhcp.@dnsmasq[0].rev_server)" ] || exit 0
+[ -z "$(uci -q get dhcp.@dnsmasq[0].address)" ] || exit 0
+[ -z "$(uci -q get dhcp.@dnsmasq[0].local)" ] || [ "$(uci -q get dhcp.@dnsmasq[0].local)" = /lan/ ] || exit 0
+p="$(uci -q get dhcp.@dnsmasq[0].port)"
+[ -z "$p" ] || [ "$p" = 53 ] || exit 0
+[ "$(uci -q get dhcp.@dnsmasq[0].noresolv)" != 1 ] || exit 0
+r="$(uci -q get dhcp.@dnsmasq[0].resolvfile)"
+[ -z "$r" ] || [ "$r" = /tmp/resolv.conf.d/resolv.conf.auto ] || exit 0
+[ "$(uci -q get dae.@dae[0].enabled)" != 1 ] || exit 0
+[ "$(uci -q get dae.config.enabled)" != 1 ] || exit 0
+# Refuse any extra native options/sections (except empty placeholders).
+uci -q show smartdns | awk -F= '
+ BEGIN{split("enabled port auto_set_dnsmasq old_auto_set_dnsmasq bind_device bind_device_name ipv6_server tcp_server tls_server doh_server seconddns_server ui enable_auto_update force_aaaa_soa force_https_soa cache_persist old_enabled old_port",a," ");for(i in a)ok[a[i]]=1}
+ /^smartdns\.[^.]+=/ {if($2!="smartdns" && $2!="domain-rule" && $2!="client-rule" && $2!="ip-rule")bad=1;next}
+ {n=split($1,b,".");if(n!=3||b[2]!~/^@smartdns\[0\]$/||!ok[b[3]])bad=1}
+ END{exit bad}
+' || exit 0
+for f in /etc/smartdns/custom.conf /etc/smartdns/address.conf /etc/smartdns/blacklist-ip.conf /etc/smartdns/domain-forwarding.list /etc/smartdns/domain-block.list; do
+ [ ! -e "$f" ] || ! grep -Eq '^[[:space:]]*[^#[:space:]]' "$f" || exit 0
+done
+# Confirm neutral safety values before adoption.
+for pair in port:6053 auto_set_dnsmasq:0 old_auto_set_dnsmasq:0 bind_device:1 bind_device_name:br-lan ipv6_server:1 tcp_server:1 tls_server:0 doh_server:0 seconddns_server:0 ui:0 enable_auto_update:0 force_aaaa_soa:0 force_https_soa:0 cache_persist:0; do
+ [ "$(uci -q get smartdns.@smartdns[0].${pair%:*})" = "${pair#*:}" ] || exit 0
+done
+uci -q batch <<'UCI' || exit 1
+ set smartdns.@smartdns[0].enabled=1
+ set smartdns.@smartdns[0].dualstack_ip_selection=1
+ add_list smartdns.@smartdns[0].conf_files=/etc/ponwrt-smartdns-failclosed.conf
+ add_list smartdns.@smartdns[0].conf_files=/tmp/ponwrt-dns/managed.conf
+ set smartdns.ponwrt_policy=ponwrt-policy
+ set smartdns.ponwrt_policy.enabled=1
+ set smartdns.ponwrt_policy.learned=1
+ set smartdns.ponwrt_policy.presets_initialized=1
+ set smartdns.ponwrt_default_dnspod=ponwrt-upstream
+ set smartdns.ponwrt_default_dnspod.ip=119.29.29.29
+ set smartdns.ponwrt_default_dnspod.proto=udp
+ set smartdns.ponwrt_default_dnspod.port=53
+ set smartdns.ponwrt_default_114=ponwrt-upstream
+ set smartdns.ponwrt_default_114.ip=114.114.114.114
+ set smartdns.ponwrt_default_114.proto=udp
+ set smartdns.ponwrt_default_114.port=53
+ set smartdns.ponwrt_default_taobao=ponwrt-rule
+ set smartdns.ponwrt_default_taobao.kind=forward
+ set smartdns.ponwrt_default_taobao.domain=taobao.com
+ set smartdns.ponwrt_default_taobao.target=223.5.5.5
+ set smartdns.ponwrt_default_taobao.enabled=1
+ set dhcp.@dnsmasq[0].noresolv=1
+ set dhcp.@dnsmasq[0].resolvfile=/etc/ponwrt-smartdns-empty.resolv
+ add_list dhcp.@dnsmasq[0].server='127.0.0.1#6053'
+ commit smartdns
+ commit dhcp
+UCI
+/etc/init.d/ponwrt-dns start || {
+ # In case generation fails, do not boot with a dead resolver.
+ uci -q delete smartdns.ponwrt_policy
+ uci -q delete smartdns.ponwrt_default_dnspod
+ uci -q delete smartdns.ponwrt_default_114
+ uci -q delete smartdns.ponwrt_default_taobao
+ uci -q delete smartdns.@smartdns[0].conf_files
+ uci -q set smartdns.@smartdns[0].enabled=0
+ uci -q delete smartdns.@smartdns[0].dualstack_ip_selection
+ uci -q delete dhcp.@dnsmasq[0].server
+ uci -q delete dhcp.@dnsmasq[0].noresolv
+ if [ -n "$r" ]; then uci -q set dhcp.@dnsmasq[0].resolvfile="$r"; else uci -q delete dhcp.@dnsmasq[0].resolvfile; fi
+ uci -q commit smartdns; uci -q commit dhcp
+ exit 1
+}
+exit 0

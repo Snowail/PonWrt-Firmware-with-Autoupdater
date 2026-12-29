@@ -1,0 +1,7 @@
+{
+  "luci-app-ponwrt-zerotier": {
+    "description": "PonWrt verified ZeroTier interface and DNS task transaction",
+    "read": {"ubus":{"ponwrt.zerotier":["status"]}},
+    "write": {"ubus":{"ponwrt.zerotier":["preview","apply","confirm","rollback"]}}
+  }
+}

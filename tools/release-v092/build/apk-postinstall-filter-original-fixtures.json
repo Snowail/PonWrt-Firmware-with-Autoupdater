@@ -1,0 +1,93 @@
+{
+  "fiberhome_an4475-g2": {
+    "after": "899e1c53ba86bb23c9d09e288de07b62db15f82b5632301acc77cfc2c2710ee7",
+    "before": "9f6299ef340920551d118dcd1f4ae54782c7f5045980443430054b3d45539ebb",
+    "kept": 740,
+    "original": 1107,
+    "removed": 367
+  },
+  "fiberhome_hg5382a": {
+    "after": "22e83aa2f64326853c0f5242fd19ce6d337ad20fd8abb192f238744a0e20938f",
+    "before": "6e9f184242b1d99fd377b1bdcc2b0be3546a60d636127fde04ef242ab05732fb",
+    "kept": 712,
+    "original": 1065,
+    "removed": 353
+  },
+  "fiberhome_hg5385f-ct": {
+    "after": "677ce625ef56e7374bb8785283e1db1a68f29524aa5b490914245b55bffd99b1",
+    "before": "a0bdfc78f41bc26aed724461637dea525dce5294840d0fa9f848f4b5719e8292",
+    "kept": 754,
+    "original": 1128,
+    "removed": 374
+  },
+  "fiberhome_hg5385f-ct-usb-sfp": {
+    "after": "54abe8a34206f48a4faed75dab95756c79e608e1232cff7c62fe147b990c3fc7",
+    "before": "3c593190243e4f6c0fb18cb6149f6669c1735243c51761cc3642585dc23f9ec9",
+    "kept": 754,
+    "original": 1128,
+    "removed": 374
+  },
+  "fiberhome_hg5585f-ct": {
+    "after": "bd59e6fc396b5ff7e0b367a26ae3ebcdd36511fbcf638e734f4e7ba807636798",
+    "before": "fa1b052bed77dcc7e106517a4e6caf6a911b2a104da6945a2590d449bdb26dae",
+    "kept": 754,
+    "original": 1128,
+    "removed": 374
+  },
+  "fiberhome_hg5585f-ct-usb-sfp": {
+    "after": "f0a87a7ac31bd3f52d0b969ace9e5bbcd30cb489913926fb5c35b7c08e013c76",
+    "before": "30a5044a34d36109865c27e0d4edbc7e3e331e3a0e8a1e7d0f92b91ad00c8c1b",
+    "kept": 754,
+    "original": 1128,
+    "removed": 374
+  },
+  "fiberhome_hg5585f-cu": {
+    "after": "59d86754338ea0e422b0459567fe1ac8f875dbdc7fc3acff2b480e5a736c21ae",
+    "before": "4e6e87ccbd2e7e80a32e66bbbe898d2f7b8448775a754059c2a5125321852367",
+    "kept": 748,
+    "original": 1119,
+    "removed": 371
+  },
+  "fiberhome_hg5585f-cu-usb-sfp": {
+    "after": "40821b1785c9073633cc757eea54527628be8d38e0ae1403494a981952da1cac",
+    "before": "2fa93ae0d1e35c14ae3dae99b8837c573b1fdbe48dd4dd732eb85b1217d1edb3",
+    "kept": 748,
+    "original": 1119,
+    "removed": 371
+  },
+  "gemtek_xg2010g": {
+    "after": "d20f6cbcdaa5570ecb5f27727b82d86061c5e8611789b5ed975a88da57179f6d",
+    "before": "3fc1e97bdeea90a97dbf0591a2b2fe2af1d11d53e487101cf5cd73b43db7ca79",
+    "kept": 716,
+    "original": 1071,
+    "removed": 355
+  },
+  "nokia_xg-040g-md-ubi": {
+    "after": "b1cfa5813bc374a17adaaa0bbf8f30f8a49d85b14952008856046745db0539ef",
+    "before": "2cad8f0a593ac0a73230a5539c1310a745ce74bfa12392bcb4045e717ef4cece",
+    "kept": 724,
+    "original": 1083,
+    "removed": 359
+  },
+  "nokia_xg-040g-md-ubi-usb-sfp": {
+    "after": "a73e0b854f0e0a10572639b06020aea64c0280990835d9f5bd48285b975730df",
+    "before": "07905d4c69c75e374dd80a05d2aad39c083fc37003bea3ecd4deecc9bca7d3cc",
+    "kept": 724,
+    "original": 1083,
+    "removed": 359
+  },
+  "nokia_xg-040g-tf-ubi": {
+    "after": "ebb6675f7cc8e2d788c56d8b148e183d2ceb00cf1506db2c66ae9321498a7222",
+    "before": "aeb23c3880ec760983eadc8c037895b19ad076cc828c1714c8d3d937d2100876",
+    "kept": 708,
+    "original": 1059,
+    "removed": 351
+  },
+  "unionman_ung00a": {
+    "after": "8968271c44b28cb25ee1c06e6dede4209af0a77bb705abe057f6629a69dc10c1",
+    "before": "4834c22d5b05dc4756d1e20ea94aaf973e324f8fe715604b25dd76993001aaa7",
+    "kept": 708,
+    "original": 1059,
+    "removed": 351
+  }
+}

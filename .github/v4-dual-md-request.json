@@ -1,0 +1,9 @@
+{
+  "release": false,
+  "reuse_test_kernel": true,
+  "targets": [
+    "nokia_xg-040g-md-ubi"
+  ],
+  "base_commit": "d227e9a1bbcd6a8edd91d18d7b9d0f96a5f31057",
+  "dual_ui": true
+}

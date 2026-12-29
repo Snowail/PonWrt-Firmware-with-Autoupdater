@@ -1,0 +1,738 @@
+{
+  "corresponding_sources": [
+    {
+      "applies": "LuCI native applications; exact build suffixes, origins and installed payload SHA256 recorded in inputs.json",
+      "license": "Apache-2.0",
+      "source": "https://github.com/immortalwrt/luci/tree/df794c7f69361641195a4b336634d1b1c918099c"
+    },
+    {
+      "applies": "DAE UI and service helper",
+      "license": "GPL-3.0-or-later",
+      "source": "https://github.com/daeuniverse/openwrt-packages/tree/e28378fe188d5b4edfc1d4be2e5f933df3396789"
+    },
+    {
+      "applies": "Original IPTV application",
+      "license": "Apache-2.0",
+      "source": "https://github.com/pbs05/openwrt-pon-userspace/tree/cce9d756742487b378749c606b30e13ee9b0f093"
+    },
+    {
+      "applies": "PonWrt local services + IPTV derivative",
+      "license": "MIT/Apache-2.0",
+      "source": "https://github.com/Snowail/PonWrt-Firmware-with-Autoupdater/tree/096892594cdd30c4720be000e10666459af1de43"
+    }
+  ],
+  "depends": [
+    "!luci-app-iptv>=0",
+    "coreutils-timeout",
+    "dae",
+    "ddns-scripts",
+    "etherwake",
+    "firewall4",
+    "flock",
+    "igmpproxy",
+    "ip-full",
+    "jshn",
+    "jsonfilter",
+    "kmod-nft-bridge",
+    "libc",
+    "libimobiledevice-utils",
+    "libuci-lua",
+    "lua",
+    "luci-base",
+    "luci-compat",
+    "luci-lib-jsonc",
+    "luci-lib-nixio",
+    "luci-proto-mbim",
+    "luci-proto-qmi",
+    "miniupnpd",
+    "natmap",
+    "nftables-json",
+    "p910nd",
+    "ponwrt-ui",
+    "rpcd-mod-ucode",
+    "ubus",
+    "uci",
+    "ucode-mod-math",
+    "udpxy",
+    "umbim",
+    "uqmi",
+    "usbmuxd",
+    "xfrpc",
+    "zerotier"
+  ],
+  "licenses": {
+    "DAE-LICENSE": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+    "LuCI-LICENSE": "43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1",
+    "PonWrt-LICENSE": "a64eca98c539da47f147c29cd67772b217fcff46728e5f0a65661cc22c2fd17e"
+  },
+  "local_dependencies": [
+    "ponwrt-ui",
+    "etherwake",
+    "ip-full",
+    "jsonfilter",
+    "libimobiledevice-utils",
+    "lua",
+    "nftables-json",
+    "ubus",
+    "uci",
+    "uqmi",
+    "umbim",
+    "usbmuxd",
+    "luci-proto-qmi",
+    "luci-proto-mbim"
+  ],
+  "name": "ponwrt-ui-services",
+  "observed_firmware": "096892594cdd30c4720be000e10666459af1de43 predecessor artifact (verified prior MD image)",
+  "packages": {
+    "luci-app-dae": {
+      "arch": "noarch",
+      "depends": [
+        "dae",
+        "libc",
+        "luci-lib-daeuniverse"
+      ],
+      "files": {
+        "lib/apk/packages/luci-app-dae.list": {
+          "mode": "0644",
+          "sha256": "803114eff012550a86ec97d7b42b186681f2fafe99ebc2fb555bd7f8807c8f16"
+        },
+        "usr/share/luci/menu.d/luci-app-dae.json": {
+          "mode": "0644",
+          "sha256": "281a1119f3fa970319b098c5f4547cd9293c827caed6840be44db09840b4c3a9"
+        },
+        "usr/share/rpcd/acl.d/luci-app-dae.json": {
+          "mode": "0644",
+          "sha256": "25762e0a33b27f6c6ce26ea558ad317b41e9279b2e38dafeeab7737ce3fdd51d"
+        },
+        "www/luci-static/resources/view/dae/main.js": {
+          "mode": "0644",
+          "sha256": "f814d980ecafeb3d2ef649dab143733b74c683eb1f1bc6565ed61950e34982a8"
+        }
+      },
+      "license": "GPL-3.0-or-later",
+      "origin": "/home/runner/work/openwrt-packages/openwrt-packages/luci-app-dae",
+      "version": "26.321.09425~739e580"
+    },
+    "luci-app-ddns": {
+      "arch": "noarch",
+      "depends": [
+        "ddns-scripts",
+        "libc",
+        "luci-base",
+        "ucode-mod-math"
+      ],
+      "files": {
+        "lib/apk/packages/luci-app-ddns.list": {
+          "mode": "0644",
+          "sha256": "0d8dcec809fd3560f0419807e79d01e97cad68ce7b182fedf5a33660da138b20"
+        },
+        "usr/share/luci/menu.d/luci-app-ddns.json": {
+          "mode": "0644",
+          "sha256": "49c0ae8b629c89e6478a82a76b86d21846bd6acdd32777865124075a948362c3"
+        },
+        "usr/share/rpcd/acl.d/luci-app-ddns.json": {
+          "mode": "0644",
+          "sha256": "6448ee27e1f157889225a591e00db869402191deb92c9a5f19a5fbdb7f61c178"
+        },
+        "usr/share/rpcd/ucode/ddns.uc": {
+          "mode": "0644",
+          "sha256": "1d98df49bf540411b884903baac85c623edddf09766159a84cb8d727e702c266"
+        },
+        "www/luci-static/resources/view/ddns/overview.js": {
+          "mode": "0644",
+          "sha256": "3e4c499969165f380eb27eb88bce0bc8b9ab7fde71a2b24b148207269248cac4"
+        },
+        "www/luci-static/resources/view/status/include/70_ddns.js": {
+          "mode": "0644",
+          "sha256": "530a01a33aa16c7b11407e889c9198257e84988da2a954e9df9bb09ee47a357f"
+        }
+      },
+      "license": "Apache-2.0",
+      "origin": "feeds/luci/applications/luci-app-ddns",
+      "version": "26.304.33642~5599f42"
+    },
+    "luci-app-natmap": {
+      "arch": "noarch",
+      "depends": [
+        "libc",
+        "luci-base",
+        "natmap"
+      ],
+      "files": {
+        "lib/apk/packages/luci-app-natmap.list": {
+          "mode": "0644",
+          "sha256": "bd9cf00f4cbe528fcd71141358b30a9ffb8dcd4c44168345392b5197252715c1"
+        },
+        "usr/share/luci/menu.d/luci-app-natmap.json": {
+          "mode": "0644",
+          "sha256": "89273cad016bc6e737d74435c073c5a9344ced98d816782307850eb0012377fc"
+        },
+        "usr/share/rpcd/acl.d/luci-app-natmap.json": {
+          "mode": "0644",
+          "sha256": "994f14cda662d75203e80bd976481a6a1fc66e801c9ba335aa442890c8a1a6de"
+        },
+        "www/luci-static/resources/view/natmap.js": {
+          "mode": "0644",
+          "sha256": "a7ea34598b61ae41320e5c0668469f47ad2d46b33f7646394699dc8fbb4a2d08"
+        }
+      },
+      "license": "Apache-2.0",
+      "origin": "feeds/luci/applications/luci-app-natmap",
+      "version": "26.288.69563~17f97c0"
+    },
+    "luci-app-p910nd": {
+      "arch": "noarch",
+      "depends": [
+        "libc",
+        "luci-base",
+        "p910nd"
+      ],
+      "files": {
+        "lib/apk/packages/luci-app-p910nd.list": {
+          "mode": "0644",
+          "sha256": "0000fd638130566e783e633e161131930b3f15206c4ae6c68dc7a39c49a2b603"
+        },
+        "usr/share/luci/menu.d/luci-app-p910nd.json": {
+          "mode": "0644",
+          "sha256": "22fb51c0ca33759ccea304ead715111f6b80679cf4dac08ada99c36ca1faf56c"
+        },
+        "usr/share/rpcd/acl.d/luci-app-p910nd.json": {
+          "mode": "0644",
+          "sha256": "9cb67067f6d33edb2c3343c9ce3c3578ac0c00d277e3997377ae1996caad99dc"
+        },
+        "usr/share/ucitrack/luci-app-p910nd.json": {
+          "mode": "0644",
+          "sha256": "031e825faa5045c4129d970e1c7237d0dceb06d0d89f8a660be500eb6f22c4e5"
+        },
+        "www/luci-static/resources/view/p910nd.js": {
+          "mode": "0644",
+          "sha256": "c52862c90db0e0ae9d5baea3d13280efacba53b6df0e2fbad56ba26698eb972b"
+        }
+      },
+      "license": "Apache-2.0",
+      "origin": "feeds/luci/applications/luci-app-p910nd",
+      "version": "26.302.04020~df794c7"
+    },
+    "luci-app-ponwrt-iptv": {
+      "arch": "noarch",
+      "depends": [
+        "bind-dig",
+        "ca-bundle",
+        "curl",
+        "firewall4",
+        "flock",
+        "igmpproxy",
+        "ip-full",
+        "kmod-nft-bridge",
+        "libc",
+        "libuci-lua",
+        "!luci-app-iptv>=0",
+        "luci-base",
+        "luci-compat",
+        "luci-lib-jsonc",
+        "luci-lib-nixio",
+        "ponwrt-ui",
+        "udpxy"
+      ],
+      "files": {
+        "etc/init.d/ponwrt-iptv-preset": {
+          "mode": "0755",
+          "sha256": "88aef0ae153352248f6b348bade8566060991fbdea50500947aa7b317742488f"
+        },
+        "etc/init.d/ponwrt-iptv-recovery": {
+          "mode": "0755",
+          "sha256": "05c662b82ee20c54ba5697a46a9eab1190b53c7b548ef038dbb29a4a337c8b4c"
+        },
+        "lib/apk/packages/luci-app-ponwrt-iptv.list": {
+          "mode": "0644",
+          "sha256": "c25c4c4b6a7f44457b8edb748dfc8960f26f71d532dbb8c7518fbd749740e3cf"
+        },
+        "lib/upgrade/keep.d/ponwrt-iptv": {
+          "mode": "0644",
+          "sha256": "5a5ac16af610276172147f8556d40a6f432aaa7dc6db2804d9f9bec4493fa1ed"
+        },
+        "usr/lib/lua/luci/ponwrt_iptv_catalogue.lua": {
+          "mode": "0644",
+          "sha256": "bf108d7917f53f37a4648bb9290caa9f2920f9b96edc9f89da054504c8092204"
+        },
+        "usr/lib/lua/luci/ponwrt_iptv_http.lua": {
+          "mode": "0644",
+          "sha256": "3d0b360ce0716df1aae3c444dc68c839bc26407d87e700560cab4c4a43e8a4b0"
+        },
+        "usr/lib/lua/luci/ponwrt_iptv_plan.lua": {
+          "mode": "0644",
+          "sha256": "a00f699b1c93ac2bea3bf3463eccee61e960d3caac34c0b92e356ce1b99905c9"
+        },
+        "usr/lib/lua/luci/ponwrt_iptv_playlist.lua": {
+          "mode": "0644",
+          "sha256": "82d0a97504b25b2fb2ad22940fea902de8bc06c7d1f89bfc5666da130a61a7b5"
+        },
+        "usr/lib/lua/luci/ponwrt_iptv_txn.lua": {
+          "mode": "0644",
+          "sha256": "25a0ce9f174fc9d7d7f75c6a28a988f3b00ff6e0acb479257f20894cb5e5cdb0"
+        },
+        "usr/libexec/ponwrt-iptv-manager.lua": {
+          "mode": "0755",
+          "sha256": "96e789a180edf6d4b936bf8f3fc74983b204688debcfda1201290737a0d540bb"
+        },
+        "usr/libexec/ponwrt-iptv-playlist.lua": {
+          "mode": "0755",
+          "sha256": "ec373d927b3e39057709d4dfd658630f4b6a012ca63ce54a2aef3d1a5927e830"
+        },
+        "usr/libexec/ponwrt-iptv-preset-timer": {
+          "mode": "0755",
+          "sha256": "e590f52f5b9a57546ef48748e7e055f764821d4bb074b867685e3b8dc5e55227"
+        },
+        "usr/libexec/ponwrt-iptv-private": {
+          "mode": "0755",
+          "sha256": "999b6bfac414dd1184dbb4847f977b86ca359a70a1a5e42af41feddfc3a14849"
+        },
+        "usr/libexec/rpcd/ponwrt.iptv": {
+          "mode": "0755",
+          "sha256": "f1cfa815dbee51258c3b082eb6ca4daa00f84e253509380ef1c2a0bd1b6b7af9"
+        },
+        "usr/libexec/rpcd/ponwrt.iptv-playlist": {
+          "mode": "0755",
+          "sha256": "3eb5e356bad82773b97ec135847a608ca0f2b30256ac8b9c4a53e972703bcbf4"
+        },
+        "usr/share/luci/menu.d/luci-app-ponwrt-iptv.json": {
+          "mode": "0644",
+          "sha256": "50e87dfdda3509bfb577eedb9cef41001916cb8fd1219b477ec159712a1150d6"
+        },
+        "usr/share/rpcd/acl.d/luci-app-ponwrt-iptv.json": {
+          "mode": "0644",
+          "sha256": "200149864a006ed3cb83f9a37747ebc1a51521da1c778b598a38c293646bde30"
+        },
+        "www/cgi-bin/ponwrt-iptv-list": {
+          "mode": "0755",
+          "sha256": "494c0d992baed67d7a3ec4f3a9ffd215cd32a7a6a85a513adeedeed2b90086ec"
+        },
+        "www/luci-static/resources/ponwrt/iptv-channels.css": {
+          "mode": "0644",
+          "sha256": "7860d92063b29d7a708469f89b2a8b73c19901d97e9f3e488a7bd0a812a798d4"
+        },
+        "www/luci-static/resources/ponwrt/iptv-channels.js": {
+          "mode": "0644",
+          "sha256": "09748b7c799cdfd4741ba855c2658b3ea13284db2f940ccef9974360a6b586c4"
+        },
+        "www/luci-static/resources/view/iptv/channels.js": {
+          "mode": "0644",
+          "sha256": "992354b4803d0304a684755206cc2e62e8ffb0fb915d2381c4aefdf7fa7693e0"
+        },
+        "www/luci-static/resources/view/iptv/config.js": {
+          "mode": "0644",
+          "sha256": "85bd329d8d0792c8b12baaed1b6102a80c03902469f751d91af88d04c05a581e"
+        }
+      },
+      "license": "Apache-2.0",
+      "origin": "feeds/base/ponwrt-iptv-ui",
+      "version": "0.1.0-r6"
+    },
+    "luci-app-udpxy": {
+      "arch": "noarch",
+      "depends": [
+        "libc",
+        "luci-base",
+        "udpxy"
+      ],
+      "files": {
+        "lib/apk/packages/luci-app-udpxy.list": {
+          "mode": "0644",
+          "sha256": "05f881070151ddce0b8767f2e8dfa8a203f5966d1d4128c8c65ab356121c2267"
+        },
+        "usr/share/luci/menu.d/luci-app-udpxy.json": {
+          "mode": "0644",
+          "sha256": "0295ad020fc9c25aff55eb8e207d603d22b3d1f6abacbb1b1a9b1cf28502d9c0"
+        },
+        "usr/share/rpcd/acl.d/luci-app-udpxy.json": {
+          "mode": "0644",
+          "sha256": "ff10097bf88578f2ffb55644cfdff4ea28a4dcf7ed18e9c8bf9964a6b562fe17"
+        },
+        "www/luci-static/resources/view/udpxy.js": {
+          "mode": "0644",
+          "sha256": "8b2dbc270ab67d64b683ec2098c310e35df6a69ac7dd61c00b36730bc784ea3d"
+        }
+      },
+      "license": "Apache-2.0",
+      "origin": "feeds/luci/applications/luci-app-udpxy",
+      "version": "26.288.69563~17f97c0"
+    },
+    "luci-app-upnp": {
+      "arch": "noarch",
+      "depends": [
+        "libc",
+        "luci-base",
+        "miniupnpd",
+        "rpcd-mod-ucode"
+      ],
+      "files": {
+        "lib/apk/packages/luci-app-upnp.list": {
+          "mode": "0644",
+          "sha256": "2f2507eb241fbd25a4f72e35182e748d5d4003a7cc47d84ac81261304fd9c5bb"
+        },
+        "usr/share/luci/menu.d/luci-app-upnp.json": {
+          "mode": "0644",
+          "sha256": "37314b4b942664c726d360c4ffe35fc4c3f0b03f080aa5ce6970231288e0dccd"
+        },
+        "usr/share/rpcd/acl.d/luci-app-upnp.json": {
+          "mode": "0644",
+          "sha256": "edf8037c961ddc8774e5b74d8e72e965daa36ab5d57f573712a4485986294b57"
+        },
+        "usr/share/rpcd/ucode/luci.upnp": {
+          "mode": "0644",
+          "sha256": "e149db4350cdfa2e3f3ccc529244d3a3143d72016fa4216f72cf2792f3fd202d"
+        },
+        "usr/share/ucitrack/luci-app-upnp.json": {
+          "mode": "0644",
+          "sha256": "9893a06ca016179433fbb331c7dd6c7b1267fbfdb409518c84a7b468d5acae24"
+        },
+        "www/luci-static/resources/view/status/include/80_upnp.js": {
+          "mode": "0644",
+          "sha256": "f607fc04ab92489580fd9d000da3f82785d2500a9ac6ea93524468aafc6a68d1"
+        },
+        "www/luci-static/resources/view/upnp/upnp.js": {
+          "mode": "0644",
+          "sha256": "36bb816ddcb27034d64918bb326cbb651869dd39c77afb661b655de1ad9b5d95"
+        }
+      },
+      "license": "Apache-2.0",
+      "origin": "feeds/luci/applications/luci-app-upnp",
+      "version": "26.302.04020~df794c7"
+    },
+    "luci-app-xfrpc": {
+      "arch": "noarch",
+      "depends": [
+        "libc",
+        "luci-base",
+        "xfrpc"
+      ],
+      "files": {
+        "lib/apk/packages/luci-app-xfrpc.list": {
+          "mode": "0644",
+          "sha256": "fd8e3a990b7924cc80e3bc1eea4e1a938b00b6d8d79397fc4fbac07337d24cd1"
+        },
+        "usr/share/luci/menu.d/luci-app-xfrpc.json": {
+          "mode": "0644",
+          "sha256": "6b10b64ab739265e8c822943d2ea8ebb4fb5043d83dc7805f7b3c8501f29afd2"
+        },
+        "usr/share/rpcd/acl.d/luci-app-xfrpc.json": {
+          "mode": "0644",
+          "sha256": "47caf31b435879fd462779b4649c513100a3f27d8bf79bd08026070838002678"
+        },
+        "www/luci-static/resources/view/xfrpc.js": {
+          "mode": "0644",
+          "sha256": "e7bc1f78f780f34d9f6482e4b344c1fc6327cd7b46e47c803cad9cc3ab39e426"
+        }
+      },
+      "license": "Apache-2.0",
+      "origin": "feeds/luci/applications/luci-app-xfrpc",
+      "version": "26.288.69563~17f97c0"
+    },
+    "luci-app-zerotier": {
+      "arch": "noarch",
+      "depends": [
+        "libc",
+        "zerotier"
+      ],
+      "files": {
+        "etc/uci-defaults/40_luci-zerotier": {
+          "mode": "0755",
+          "sha256": "c74dea672d60400ba359634f3f26576781f2f7c2da8abb5c8af05b4fb805b428"
+        },
+        "lib/apk/packages/luci-app-zerotier.list": {
+          "mode": "0644",
+          "sha256": "098bbcf22be16abd9eeeb36dff33f7b360a8ddad7046cba53670f04f8dba87f0"
+        },
+        "usr/share/luci/menu.d/luci-app-zerotier.json": {
+          "mode": "0644",
+          "sha256": "4c632c4377a20f2f3f77690878964ce8c3dabe339b6ee7e57bc8a340ead85a28"
+        },
+        "usr/share/rpcd/acl.d/luci-app-zerotier.json": {
+          "mode": "0644",
+          "sha256": "2c596c92fcddbfcc49194d188010d4d8eaf9b9242adcffcc5157af3c46c1606a"
+        },
+        "www/luci-static/resources/view/zerotier/config.js": {
+          "mode": "0644",
+          "sha256": "e11b5fe62ad38e0a4e46df269fd401813dae215bde7d8bdd25457329037ebaff"
+        },
+        "www/luci-static/resources/view/zerotier/interface.js": {
+          "mode": "0644",
+          "sha256": "0220e0cedbad96afd78579f954765c768041fb864d1ea7fca8daa27f939e0939"
+        }
+      },
+      "license": "",
+      "origin": "feeds/luci/applications/luci-app-zerotier",
+      "version": "26.302.04020~df794c7"
+    },
+    "luci-i18n-daeuniverse-zh-cn": {
+      "arch": "noarch",
+      "depends": [
+        "libc",
+        "luci-lib-daeuniverse"
+      ],
+      "files": {
+        "etc/uci-defaults/luci-i18n-daeuniverse-zh-cn": {
+          "mode": "0644",
+          "sha256": "c272c8973a1bc727c9ad0607c3675dc9f8be3844eacee3dbc188248f6332c8f0"
+        },
+        "lib/apk/packages/luci-i18n-daeuniverse-zh-cn.list": {
+          "mode": "0644",
+          "sha256": "7dab98132f96371f7c8192b76b7f302c93659766a25d6249cabf4b3b0fbc3950"
+        },
+        "usr/lib/lua/luci/i18n/daeuniverse.zh-cn.lmo": {
+          "mode": "0644",
+          "sha256": "d5d9ba663d99d52babffe7ceb47c730f945313e9aa654398622784442abc9aef"
+        }
+      },
+      "license": "GPL-3.0-or-later",
+      "origin": "/home/runner/work/openwrt-packages/openwrt-packages/luci-lib-daeuniverse",
+      "version": "26.321.09425~739e580"
+    },
+    "luci-i18n-ddns-zh-cn": {
+      "arch": "noarch",
+      "depends": [
+        "libc",
+        "luci-app-ddns"
+      ],
+      "files": {
+        "etc/uci-defaults/luci-i18n-ddns-zh-cn": {
+          "mode": "0644",
+          "sha256": "c272c8973a1bc727c9ad0607c3675dc9f8be3844eacee3dbc188248f6332c8f0"
+        },
+        "lib/apk/packages/luci-i18n-ddns-zh-cn.list": {
+          "mode": "0644",
+          "sha256": "4799e7dbd1d3e0437b4cc30f1bb0ba94cfbccacbe06dd77b51fe27c8775484b7"
+        },
+        "usr/lib/lua/luci/i18n/ddns.zh-cn.lmo": {
+          "mode": "0644",
+          "sha256": "e4a326ebcc4a8c01e25f2fe3225a834f75f94cf3465d3550b2dbda0cd2b8e5e6"
+        }
+      },
+      "license": "Apache-2.0",
+      "origin": "feeds/luci/applications/luci-app-ddns",
+      "version": "26.347.31868~dacb564"
+    },
+    "luci-i18n-natmap-zh-cn": {
+      "arch": "noarch",
+      "depends": [
+        "libc",
+        "luci-app-natmap"
+      ],
+      "files": {
+        "etc/uci-defaults/luci-i18n-natmap-zh-cn": {
+          "mode": "0644",
+          "sha256": "c272c8973a1bc727c9ad0607c3675dc9f8be3844eacee3dbc188248f6332c8f0"
+        },
+        "lib/apk/packages/luci-i18n-natmap-zh-cn.list": {
+          "mode": "0644",
+          "sha256": "a4a7ac92337cdad200cfc87d61cbb55a59b9ed7d87142cb80a52d7ba18cf492a"
+        },
+        "usr/lib/lua/luci/i18n/natmap.zh-cn.lmo": {
+          "mode": "0644",
+          "sha256": "8de0dd35a92f941028d7cffadcc1a1c942314bd30177145d16a80adab54283c8"
+        }
+      },
+      "license": "Apache-2.0",
+      "origin": "feeds/luci/applications/luci-app-natmap",
+      "version": "26.344.75147~4ce9606"
+    },
+    "luci-i18n-p910nd-zh-cn": {
+      "arch": "noarch",
+      "depends": [
+        "libc",
+        "luci-app-p910nd"
+      ],
+      "files": {
+        "etc/uci-defaults/luci-i18n-p910nd-zh-cn": {
+          "mode": "0644",
+          "sha256": "c272c8973a1bc727c9ad0607c3675dc9f8be3844eacee3dbc188248f6332c8f0"
+        },
+        "lib/apk/packages/luci-i18n-p910nd-zh-cn.list": {
+          "mode": "0644",
+          "sha256": "58b265519e00ec626777e3978bd93f3d2f8b2037264801819e8c50b122e6c779"
+        },
+        "usr/lib/lua/luci/i18n/p910nd.zh-cn.lmo": {
+          "mode": "0644",
+          "sha256": "b81d7b70fe4e431a4b64aada142ce9cfc8e543115d8e6cc82ea00e89165f9823"
+        }
+      },
+      "license": "Apache-2.0",
+      "origin": "feeds/luci/applications/luci-app-p910nd",
+      "version": "26.302.04020~df794c7"
+    },
+    "luci-i18n-ponwrt-iptv-zh-cn": {
+      "arch": "noarch",
+      "depends": [
+        "libc",
+        "luci-app-ponwrt-iptv=0.1.0-r6"
+      ],
+      "files": {
+        "etc/uci-defaults/luci-i18n-ponwrt-iptv-zh-cn": {
+          "mode": "0755",
+          "sha256": "c272c8973a1bc727c9ad0607c3675dc9f8be3844eacee3dbc188248f6332c8f0"
+        },
+        "lib/apk/packages/luci-i18n-ponwrt-iptv-zh-cn.list": {
+          "mode": "0644",
+          "sha256": "07f7013449b3b6e35625985201446ae20aae301b93c781af3c3e9216510d0593"
+        },
+        "usr/lib/lua/luci/i18n/iptv.zh-cn.lmo": {
+          "mode": "0644",
+          "sha256": "5e2332746116cc6f56cd792377cf3b417dde3adac4f7b1992379bc568947ffe8"
+        }
+      },
+      "license": "Apache-2.0",
+      "origin": "feeds/base/ponwrt-iptv-ui",
+      "version": "0.1.0-r6"
+    },
+    "luci-i18n-udpxy-zh-cn": {
+      "arch": "noarch",
+      "depends": [
+        "libc",
+        "luci-app-udpxy"
+      ],
+      "files": {
+        "etc/uci-defaults/luci-i18n-udpxy-zh-cn": {
+          "mode": "0644",
+          "sha256": "c272c8973a1bc727c9ad0607c3675dc9f8be3844eacee3dbc188248f6332c8f0"
+        },
+        "lib/apk/packages/luci-i18n-udpxy-zh-cn.list": {
+          "mode": "0644",
+          "sha256": "4ee2bd83a1097a527e01d5a2b2c36f8262338301e81fe8abb1a5a650df2bd019"
+        },
+        "usr/lib/lua/luci/i18n/udpxy.zh-cn.lmo": {
+          "mode": "0644",
+          "sha256": "4c83b52b65963c75f60b90bd1d5d90f92bab93d042bc812ad6a2f5ef92c2a4f3"
+        }
+      },
+      "license": "Apache-2.0",
+      "origin": "feeds/luci/applications/luci-app-udpxy",
+      "version": "26.347.31868~dacb564"
+    },
+    "luci-i18n-upnp-zh-cn": {
+      "arch": "noarch",
+      "depends": [
+        "libc",
+        "luci-app-upnp"
+      ],
+      "files": {
+        "etc/uci-defaults/luci-i18n-upnp-zh-cn": {
+          "mode": "0644",
+          "sha256": "c272c8973a1bc727c9ad0607c3675dc9f8be3844eacee3dbc188248f6332c8f0"
+        },
+        "lib/apk/packages/luci-i18n-upnp-zh-cn.list": {
+          "mode": "0644",
+          "sha256": "758ac580bfc18a8d657a9e48b6baa09d1388ba78309ed171789246096601e1da"
+        },
+        "usr/lib/lua/luci/i18n/upnp.zh-cn.lmo": {
+          "mode": "0644",
+          "sha256": "2c033e868e2b46895e299e0b3dcdc4edcdb34dd21f0625fbb854265c0f15309a"
+        }
+      },
+      "license": "Apache-2.0",
+      "origin": "feeds/luci/applications/luci-app-upnp",
+      "version": "26.302.04020~df794c7"
+    },
+    "luci-i18n-xfrpc-zh-cn": {
+      "arch": "noarch",
+      "depends": [
+        "libc",
+        "luci-app-xfrpc"
+      ],
+      "files": {
+        "etc/uci-defaults/luci-i18n-xfrpc-zh-cn": {
+          "mode": "0644",
+          "sha256": "c272c8973a1bc727c9ad0607c3675dc9f8be3844eacee3dbc188248f6332c8f0"
+        },
+        "lib/apk/packages/luci-i18n-xfrpc-zh-cn.list": {
+          "mode": "0644",
+          "sha256": "d403a8992f1fa3f26c23fd910b9c3883d503bc1b0062ec10447b530ccfb0ecc8"
+        },
+        "usr/lib/lua/luci/i18n/xfrpc.zh-cn.lmo": {
+          "mode": "0644",
+          "sha256": "d981c87dc89bb00b4b6816bb6cabe256ff47cc81c71b36787e5af5d0bd6b998c"
+        }
+      },
+      "license": "Apache-2.0",
+      "origin": "feeds/luci/applications/luci-app-xfrpc",
+      "version": "26.347.31868~dacb564"
+    },
+    "luci-i18n-zerotier-zh-cn": {
+      "arch": "noarch",
+      "depends": [
+        "libc",
+        "luci-app-zerotier"
+      ],
+      "files": {
+        "etc/uci-defaults/luci-i18n-zerotier-zh-cn": {
+          "mode": "0644",
+          "sha256": "c272c8973a1bc727c9ad0607c3675dc9f8be3844eacee3dbc188248f6332c8f0"
+        },
+        "lib/apk/packages/luci-i18n-zerotier-zh-cn.list": {
+          "mode": "0644",
+          "sha256": "fbec13d401791527938af0b3f7b1d5758751743f37bd5f72bf85263ff6299db7"
+        },
+        "usr/lib/lua/luci/i18n/zerotier.zh-cn.lmo": {
+          "mode": "0644",
+          "sha256": "6a3837696d2240b0ba29458e4cc09ec6e107ca2486146a6eb2f889c72ab86441"
+        }
+      },
+      "license": "",
+      "origin": "feeds/luci/applications/luci-app-zerotier",
+      "version": "26.302.04020~df794c7"
+    },
+    "luci-lib-daeuniverse": {
+      "arch": "noarch",
+      "depends": [
+        "coreutils-timeout",
+        "flock",
+        "jshn",
+        "libc",
+        "luci-base"
+      ],
+      "files": {
+        "lib/apk/packages/luci-lib-daeuniverse.list": {
+          "mode": "0644",
+          "sha256": "fe7f57b41a8ca7b082e9d68beab5929a44bc1095c68746961a7826ea6980f1be"
+        },
+        "usr/libexec/daeuniverse-pkg": {
+          "mode": "0755",
+          "sha256": "9bca8f83db7675e121cf6f006c6763c51b18ef715704f7237ac40c7d580937c3"
+        },
+        "www/luci-static/resources/daeuniverse/service.js": {
+          "mode": "0644",
+          "sha256": "df9cf0dc436c348f972ff3039da0ec95e89968e814cd307ea8db165366a20515"
+        }
+      },
+      "license": "GPL-3.0-or-later",
+      "origin": "/home/runner/work/openwrt-packages/openwrt-packages/luci-lib-daeuniverse",
+      "version": "26.321.09425~739e580"
+    }
+  },
+  "schema": 1,
+  "upstream_dependency_union": [
+    "!luci-app-iptv>=0",
+    "coreutils-timeout",
+    "dae",
+    "ddns-scripts",
+    "firewall4",
+    "flock",
+    "igmpproxy",
+    "jshn",
+    "kmod-nft-bridge",
+    "libc",
+    "libuci-lua",
+    "luci-base",
+    "luci-compat",
+    "luci-lib-jsonc",
+    "luci-lib-nixio",
+    "miniupnpd",
+    "natmap",
+    "p910nd",
+    "rpcd-mod-ucode",
+    "ucode-mod-math",
+    "udpxy",
+    "xfrpc",
+    "zerotier"
+  ],
+  "version": "2.0.0-r1"
+}

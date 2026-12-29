@@ -1,0 +1,18 @@
+{
+  "admin/network/terminals": {
+    "title": "在线终端",
+    "order": 5,
+    "action": {
+      "type": "view",
+      "path": "ponwrt/terminals"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-ponwrt-terminals"
+      ],
+      "fs": {
+        "/usr/libexec/rpcd/ponwrt.terminals": "executable"
+      }
+    }
+  }
+}

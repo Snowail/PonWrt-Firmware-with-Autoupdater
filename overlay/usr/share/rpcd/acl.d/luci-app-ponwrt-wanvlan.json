@@ -1,0 +1,22 @@
+{
+  "luci-app-ponwrt-wanvlan": {
+    "description": "Preview and trial only the PON WAN VLAN from the setup wizard",
+    "read": {
+      "ubus": {
+        "ponwrt.wanvlan": [
+          "status",
+          "preview"
+        ]
+      }
+    },
+    "write": {
+      "ubus": {
+        "ponwrt.wanvlan": [
+          "apply",
+          "confirm",
+          "rollback"
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "luci-app-ponwrt-basic-wan": {
+    "description": "Read safe primary PON WAN state, preview and trial only basic WAN binding, protocol, PPPoE credentials and WAN IPv6, explicit physical LAN port isolated bridge or route restoration",
+    "read": {"ubus":{"ponwrt.wanvlan":["basic_status","dial_status","basic_preview","bridge_status","bridge_preview"]}},
+    "write": {"ubus":{"ponwrt.wanvlan":["basic_apply","bridge_apply","confirm","rollback"]}}
+  }
+}

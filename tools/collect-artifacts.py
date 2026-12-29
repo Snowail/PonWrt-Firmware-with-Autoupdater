@@ -75,7 +75,11 @@ def collect(mode, source, output, soc, device):
         forbidden = {name for name in packages if any(fnmatch.fnmatchcase(name, pattern) for pattern in excluded)}
         if forbidden:
             raise ValueError(f"Excluded packages present: {sorted(forbidden)}")
-        required = {"luci-app-ponwrt-update", "curl", "jsonfilter", "ca-bundle", "luci-mod-system"}
+        required = ({"ponwrt-ui","ponwrt-ui-system","ponwrt-ui-network","ponwrt-ui-services","ponwrt-ui-hardware","curl","jsonfilter","ca-bundle"}
+                    if mode == "imagebuilder" and os.environ.get("PONWRT_FIRST_PARTY_UI") == "1"
+                    else {"luci-app-ponwrt-update", "curl", "jsonfilter", "ca-bundle", "luci-mod-system"})
+        if mode == "imagebuilder" and os.environ.get("PONWRT_DUAL_UI") == "1":
+            required |= {"ponwrt-ui","ponwrt-ui-network","ponwrt-ui-services","ponwrt-ui-system","luci-app-airoha-npu","luci-mod-admin-full"}
         if required - packages:
             raise ValueError(f"Missing image packages: {sorted(required - packages)}")
         advertised = {image["name"]: image["sha256"] for image in profile["images"]}

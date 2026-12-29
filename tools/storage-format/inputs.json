@@ -1,0 +1,303 @@
+{
+  "schema": 1,
+  "arch": "aarch64_cortex-a53",
+  "ponwrt_pin": "c2dec6dfb81255ba739eec13f186573318316fb8",
+  "key_sha256": "e4c8d058e46468b06c6bfedc858f0d90ddb36e00a42bbfe30b4e79569fe4121b",
+  "repositories": {
+    "packages": {
+      "url": "https://downloads.immortalwrt.org/snapshots/packages/aarch64_cortex-a53/packages",
+      "sha256": "4bd83fc28c34d3946177aff75ebb695b3ca7f4a1e6bf5d4e05f679f860fe8959"
+    },
+    "base": {
+      "url": "https://downloads.immortalwrt.org/snapshots/packages/aarch64_cortex-a53/base",
+      "sha256": "59ee98bf2fa72d006456154bd4ed756efc0bb62a18207b6ef1418225f3b0aaac"
+    }
+  },
+  "packages": [
+    {
+      "name": "dosfstools",
+      "version": "4.2-r4",
+      "arch": "aarch64_cortex-a53",
+      "depends": [
+        "libc"
+      ],
+      "provides": [
+        "dosfstools-any"
+      ],
+      "hashes": "10d9de021a1787182b16326e2de67e86a4a4f575470979f56870952389a77517",
+      "file-size": 70885,
+      "repository": "packages",
+      "filename": "dosfstools-4.2-r4.apk",
+      "sha256": "d22d0d8df98b7dd8ad93a050ccdb3666e8a6dc0c6ad295ee5245a6def73dfb3d",
+      "paths": {
+        "usr/sbin/fatlabel": {
+          "sha256": "dcc29bd5390420e969cd2b1ec6e34048d6adceafe54db13130dfd671e345e172"
+        },
+        "usr/sbin/fsck.fat": {
+          "sha256": "8fcbc9d547200095083e5ad1cb6cf94efcc36c07907054c460a4d51a10391afd"
+        },
+        "usr/sbin/mkfs.fat": {
+          "sha256": "bf86138d61e8e4aae348ba33af8e1b334f84c5ee0d05f16c815dbfb79fd7f59c"
+        }
+      }
+    },
+    {
+      "name": "exfat-mkfs",
+      "version": "1.4.5-r1",
+      "arch": "aarch64_cortex-a53",
+      "depends": [
+        "libblkid1",
+        "libc",
+        "musl-fts"
+      ],
+      "provides": [
+        "exfat-mkfs-any"
+      ],
+      "hashes": "da7d988bec99785ac19666062b48ffb77bab99423c65bd94d29e7e1ab332c146",
+      "file-size": 38544,
+      "repository": "packages",
+      "filename": "exfat-mkfs-1.4.5-r1.apk",
+      "sha256": "3350c90a85b3c2b14fe9ee27cc8b20db0309d8e77c56672b64f76681cdb237fe",
+      "paths": {
+        "usr/sbin/mkfs.exfat": {
+          "sha256": "beb92402b9673d2c767e595a3340420b7aa0c24d39874fd0cb809c99d6014dfe"
+        }
+      }
+    },
+    {
+      "name": "musl-fts",
+      "version": "1.2.7-r1",
+      "arch": "aarch64_cortex-a53",
+      "depends": [
+        "libc",
+        "libpthread"
+      ],
+      "provides": [
+        "musl-fts-any"
+      ],
+      "hashes": "300053cf0d8742e660b24b443ee5e573804dfd627c981ec0991a774126c2946d",
+      "file-size": 5713,
+      "repository": "base",
+      "filename": "musl-fts-1.2.7-r1.apk",
+      "sha256": "8191886774b513e62a55ee815596ecb7e690a98287a17853592501cb5443f5fa",
+      "paths": {
+        "usr/lib/libfts.so": {
+          "link": "libfts.so.0.0.0"
+        },
+        "usr/lib/libfts.so.0": {
+          "link": "libfts.so.0.0.0"
+        },
+        "usr/lib/libfts.so.0.0.0": {
+          "sha256": "af8cbae2d76adb055249e2606d921398809694671bd1a4382362a1c8e94f6e5c"
+        }
+      }
+    },
+    {
+      "name": "sfdisk",
+      "version": "2.42.4-r1",
+      "arch": "aarch64_cortex-a53",
+      "depends": [
+        "libblkid1",
+        "libc",
+        "libfdisk1",
+        "libncursesw6",
+        "libsmartcols1"
+      ],
+      "provides": [
+        "sfdisk-any"
+      ],
+      "hashes": "89871e43999743344638f337bfa0ab75a04993529e579c0fae6e03c1e1e10925",
+      "file-size": 60596,
+      "repository": "base",
+      "filename": "sfdisk-2.42.4-r1.apk",
+      "sha256": "795b8b6ba928b0081416de9dfccb3b1f40054ab4a51ca708367caee9ded60eb5",
+      "paths": {
+        "usr/sbin/sfdisk": {
+          "sha256": "0d61c0688556ba982e5018b373073081d826f956beeab4dc7a5efe8d7b796ae3"
+        }
+      }
+    }
+  ],
+  "native": [
+    {
+      "name": "libc",
+      "version": "1.2.6-r5",
+      "arch": "aarch64_cortex-a53",
+      "depends": [
+        "libgcc1"
+      ],
+      "provides": [
+        "libc-any"
+      ],
+      "sha256": "7025054e49596f140cf94afe0ec0cb6833acfe7bdb46c26dbb8794f79b049641"
+    },
+    {
+      "name": "libpthread",
+      "version": "1.2.6-r5",
+      "arch": "aarch64_cortex-a53",
+      "depends": [
+        "libgcc1"
+      ],
+      "provides": [
+        "libpthread-any"
+      ],
+      "sha256": "5cea56be25b5613035242bd3fe923cab17246977adda05408ab2ad58e4a292f7"
+    },
+    {
+      "name": "librt",
+      "version": "1.2.6-r5",
+      "arch": "aarch64_cortex-a53",
+      "depends": [
+        "libpthread"
+      ],
+      "provides": [
+        "librt-any"
+      ],
+      "sha256": "b9c4888ca1aaea7804372baf4ca20fd01d8495bca1632458eb1d6c4e1acf4068"
+    },
+    {
+      "name": "libgcc1",
+      "version": "15.3.0-r5",
+      "arch": "aarch64_cortex-a53",
+      "provides": [
+        "libgcc",
+        "libgcc-any"
+      ],
+      "sha256": "d440ec3f54236ebc224157810713c7d2b266396bd991d9a316fac254d22b1ca7"
+    },
+    {
+      "name": "libblkid1",
+      "version": "2.42.4-r1",
+      "arch": "aarch64_cortex-a53",
+      "depends": [
+        "libc",
+        "libuuid1"
+      ],
+      "provides": [
+        "libblkid",
+        "libblkid-any"
+      ],
+      "sha256": "4db424b12c21bd7b1434b8b3aaaff9868cac640cbbf4bd9441e727c40a4ffc14"
+    },
+    {
+      "name": "libfdisk1",
+      "version": "2.42.4-r1",
+      "arch": "aarch64_cortex-a53",
+      "depends": [
+        "libblkid1",
+        "libc",
+        "libuuid1"
+      ],
+      "provides": [
+        "libfdisk",
+        "libfdisk-any"
+      ],
+      "sha256": "d14b84d69dc775b418b318629f81c944845cd0c87535da1bf2b2fbb3072cc3ee"
+    },
+    {
+      "name": "libsmartcols1",
+      "version": "2.42.4-r1",
+      "arch": "aarch64_cortex-a53",
+      "depends": [
+        "libc",
+        "librt"
+      ],
+      "provides": [
+        "libsmartcols",
+        "libsmartcols-any"
+      ],
+      "sha256": "875da270ae37b83d208ab965f57889fdc4b034379be9533d1ecf3eda4229f0eb"
+    },
+    {
+      "name": "libuuid1",
+      "version": "2.42.4-r1",
+      "arch": "aarch64_cortex-a53",
+      "depends": [
+        "libc",
+        "librt"
+      ],
+      "provides": [
+        "libuuid",
+        "libuuid-any"
+      ],
+      "sha256": "1bd6e2956933252f9d5f5a80a2f110bb06a0b67196c29de146cdce4d48af33e6"
+    },
+    {
+      "name": "libncurses6",
+      "version": "6.6.20260801-r2",
+      "arch": "aarch64_cortex-a53",
+      "depends": [
+        "libc",
+        "terminfo"
+      ],
+      "provides": [
+        "libncurses",
+        "libncurses-any",
+        "libncursesw",
+        "libncursesw6=6.6.20260801-r2"
+      ],
+      "sha256": "51ba5bcb5370517b1ce2c64777f6da675a3fe97db75c71f2c2426205fd343f16"
+    },
+    {
+      "name": "terminfo",
+      "version": "6.6.20260801-r2",
+      "arch": "aarch64_cortex-a53",
+      "depends": [
+        "libc"
+      ],
+      "provides": [
+        "terminfo-any"
+      ],
+      "sha256": "79fc5c58794a2712574dd5ae053cdfd760bc7ccdaf914859174e7fcac462b5c6"
+    },
+    {
+      "name": "fdisk",
+      "version": "2.42.4-r1",
+      "arch": "aarch64_cortex-a53",
+      "depends": [
+        "libblkid1",
+        "libc",
+        "libfdisk1",
+        "libncursesw6",
+        "libsmartcols1"
+      ],
+      "provides": [
+        "fdisk-any"
+      ],
+      "sha256": "cc53b622f78751ebc596781e35f51c6f7f77bd13daa4f9ffc6c63ae22ffd893f"
+    },
+    {
+      "name": "e2fsprogs",
+      "version": "1.47.4-r1",
+      "arch": "aarch64_cortex-a53",
+      "depends": [
+        "libc",
+        "libe2p2",
+        "libext2fs2",
+        "libuuid1"
+      ],
+      "provides": [
+        "e2fsprogs-any"
+      ],
+      "sha256": "3056303e0c9f76377d0b6e15a7d94d9b534cbda92b6bb69cdf4c9e7c63730bc8"
+    },
+    {
+      "name": "resize2fs",
+      "version": "1.47.4-r1",
+      "arch": "aarch64_cortex-a53",
+      "depends": [
+        "e2fsprogs",
+        "libc"
+      ],
+      "provides": [
+        "resize2fs-any"
+      ],
+      "sha256": "7d71af80e88d78019098dd3e664070323ec5b4b2233b11477a1b1338fa5733aa"
+    }
+  ],
+  "expected_kmods": [
+    "kmod-fs-ext4",
+    "kmod-fs-exfat",
+    "kmod-fs-vfat"
+  ]
+}

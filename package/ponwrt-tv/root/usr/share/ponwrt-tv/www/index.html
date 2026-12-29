@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#101112">
+  <meta name="color-scheme" content="dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https:; media-src 'self' blob: https:; worker-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <title>PonWrt TV</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icon-192.png">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <link rel="stylesheet" href="./app.css?v=6">
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand"><span class="mark" aria-hidden="true"><svg viewBox="0 0 28 28"><rect x="3" y="6" width="22" height="16" rx="4"/><path d="m12 10 6 4-6 4z"/></svg></span><span>PonWrt<span class="brand-light"> TV</span></span><span class="beta">实验版</span></div>
+      <div class="top-actions"><span class="connection"><i id="connection-dot"></i><span id="connection-label">连接中</span></span><button class="ghost" id="install" aria-label="安装电视应用" title="安装到桌面"><span class="icon" data-icon="download"></span><span class="desktop-label">安装</span></button><button class="ghost" id="help" aria-label="帮助及快捷键" title="帮助与快捷键"><span class="icon" data-icon="help"></span></button></div>
+    </header>
+    <div class="workspace">
+      <aside class="sidebar" id="sidebar">
+        <div class="library-title"><div><div class="eyebrow">LIBRARY</div><h1>电视频道</h1></div><button class="icon-button" id="import-button" title="导入 M3U" aria-label="导入 M3U"><span class="icon" data-icon="plus"></span></button></div>
+        <input id="file" type="file" hidden accept=".m3u,.m3u8,text/plain,audio/x-mpegurl,application/vnd.apple.mpegurl">
+        <label class="searchbox"><span class="icon" data-icon="search"></span><input id="search" placeholder="搜索频道" type="search" autocomplete="off" aria-label="搜索频道"><kbd>/</kbd></label>
+        <nav class="filters" aria-label="频道筛选">
+          <button class="filter active" data-filter="all"><span class="icon" data-icon="grid"></span>全部<span class="count" id="count-all">0</span></button>
+          <button class="filter" data-filter="favorites"><span class="icon" data-icon="star"></span>收藏<span class="count" id="count-favorites">0</span></button>
+          <button class="filter" data-filter="recent"><span class="icon" data-icon="clock"></span>最近<span class="count" id="count-recent">0</span></button>
+        </nav>
+        <div class="group-line"><label for="groups">频道分组</label><select id="groups" aria-label="频道分组"><option value="">全部分组</option></select></div>
+        <div class="channel-list" id="channels" aria-label="频道列表"></div>
+        <div class="side-bottom"><span id="list-note">频道由你提供，不预置源。</span><button id="refresh" class="text-button" title="重新读取路由器频道"><span class="icon" data-icon="refresh"></span>刷新</button></div>
+      </aside>
+      <main class="main">
+        <div class="now-header"><div><div class="eyebrow">NOW PLAYING</div><h2 id="now-name">选择频道</h2><div id="now-meta" class="subtext">来自你的合法 IPTV 播放列表</div></div><button id="now-star" class="outline" disabled title="收藏当前频道" aria-label="收藏当前频道"><span class="icon" data-icon="star"></span><span class="desktop-label">收藏</span></button></div>
+        <div class="player-card">
+          <div class="screen" id="screen">
+            <video id="video" playsinline disableRemotePlayback preload="none" crossorigin="anonymous" aria-label="电视播放画面"></video>
+            <div class="screen-placeholder" id="placeholder">
+              <div class="hero-icon"><span class="icon" data-icon="tv"></span></div>
+              <strong id="screen-title">看电视，很简单。</strong>
+              <p id="screen-desc">从左侧选择一个频道，或导入自己的 M3U 播放列表。</p>
+              <button id="screen-action" class="primary" hidden>重试</button>
+            </div>
+            <div class="live-badge" id="live-badge" hidden><i></i> LIVE</div>
+          </div>
+          <div class="controls">
+            <div class="control-group">
+              <button id="prev" class="control" aria-label="上一频道" title="上一频道 · PageUp" disabled><span class="icon" data-icon="prev"></span></button>
+              <button id="toggle" class="control play" aria-label="播放或暂停" title="播放或暂停 · 空格" disabled><span class="icon" data-icon="play"></span></button>
+              <button id="next" class="control" aria-label="下一频道" title="下一频道 · PageDown" disabled><span class="icon" data-icon="next"></span></button>
+              <div class="divider"></div>
+              <button id="mute" class="control" aria-label="静音" title="静音 · M"><span class="icon" data-icon="volume"></span></button>
+              <input id="volume" type="range" min="0" max="1" step=".05" value="1" aria-label="音量">
+            </div>
+            <div class="control-group end"><span id="playback-state">未播放</span><button id="pip" class="control" title="画中画 · P" aria-label="画中画" disabled><span class="icon" data-icon="pip"></span></button><button id="fullscreen" class="control" title="全屏 · F" aria-label="全屏"><span class="icon" data-icon="fullscreen"></span></button></div>
+          </div>
+        </div>
+        <div class="underbar">
+          <span><span class="icon" data-icon="shield"></span>本地播放 · 不记录节目内容</span>
+          <button class="text-button" id="native-help">无法播放？<span class="icon" data-icon="external"></span></button>
+        </div>
+        <section class="notice" id="message" hidden role="status"><span class="icon" data-icon="info"></span><div id="message-text"></div><button id="dismiss" class="control" aria-label="关闭提示"><span class="icon" data-icon="close"></span></button></section>
+      </main>
+    </div>
+  </div>
+  <dialog id="help-dialog">
+    <div class="dialog-head"><span class="icon" data-icon="help"></span><div><h2>使用 PonWrt TV</h2><p>无需云服务或第三方账号</p></div></div>
+    <div id="help-content"></div>
+    <div class="dialog-actions"><button id="close-help" class="primary">完成</button></div>
+  </dialog>
+  <dialog id="import-dialog">
+    <div class="dialog-head"><span class="icon" data-icon="list"></span><div><h2>导入播放列表</h2><p id="import-summary"></p></div></div>
+    <p>已批准的 OTT 与组播频道可直接匹配；个人 HTTPS HLS 源由当前设备在选台时直连。请确认你有权使用这些源。</p>
+    <p id="import-unapproved" hidden><strong id="import-unapproved-count">0</strong> 个未获批准的 HTTP(S) 频道需要在路由器 <a href="http://router.lan/cgi-bin/luci/admin/ponwrt/basic/services/iptv/channels" target="_blank" rel="noopener noreferrer">IPTV 频道管理</a> 中导入并授权；返回此处刷新即可播放。不向这些地址发送任何请求。</p>
+    <div class="dialog-actions"><button id="cancel-import" class="outline">取消</button><button id="confirm-import" class="primary">导入本次列表</button></div>
+  </dialog>
+  <script src="./vendor/mpegts.js" defer></script>
+  <script src="./vendor/hls.js" defer></script>
+  <script src="./app.js?v=8" defer></script>
+</body>
+</html>

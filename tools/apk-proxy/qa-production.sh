@@ -10,28 +10,14 @@ rootfs=$(cat "$work/test-rootfs-path")
 test -x "$host_apk" && test -d "$rootfs"
 feed="$work/lucky-reuse/feed"
 if [[ ! -s "$feed/packages.adb" ]]; then
-    # Fresh full builds already contain Lucky's pinned packages; still test
+    # Lucky is optional; independently fetch its signed packages to test
     # consumers against the real independently signed public feed.
     stage="$work/lucky-qa"; feed="$stage/feed"
-    mkdir -p "$feed" "$stage/root/etc/apk/keys" "$stage/root/etc/apk/repositories.d" "$stage/root/var/cache/apk"
-    cp "$rootfs/etc/apk/keys/ponwrt-lucky-v1.pem" "$stage/root/etc/apk/keys/"
-    url=$(jq -er '.base_url+"/packages.adb"' "$repo/lucky-feed.json")
-    printf '%s\n' "$url" > "$stage/root/etc/apk/repositories.d/test.list"
-    curl -fsSL --retry 5 --retry-all-errors "$url" -o "$feed/packages.adb"
-    "$host_apk" --keys-dir "$stage/root/etc/apk/keys" verify "$feed/packages.adb"
-    client=("$host_apk" --root "$stage/root" --arch aarch64_cortex-a53)
-    "${client[@]}" add --initdb --usermode
-    fetched=0
-    for delay in 0 3 10 20; do
-        sleep "$delay"; rm -f "$feed"/*.apk
-        if "${client[@]}" update --force-refresh && "${client[@]}" fetch --output "$feed" lucky luci-app-lucky luci-i18n-lucky-zh-cn; then fetched=1; break; fi
-    done
-    [[ "$fetched" == 1 ]]
-    for f in "$feed"/*.apk; do "$host_apk" --keys-dir "$stage/root/etc/apk/keys" verify "$f"; done
-    [[ $(find "$feed" -name '*.apk' | wc -l) == 3 ]]
+    mkdir -p "$feed"
+    python3 "$repo/tools/apk-proxy/fetch-lucky-qa.py" "$host_apk" "$repo/lucky-feed.json" "$rootfs/etc/apk/keys/ponwrt-lucky-v1.pem" "$feed"
 fi
 previous=""
-if [[ "${PONWRT_REUSE_LUCKY_BASE:-0}" == 1 ]]; then
+if [[ "${PONWRT_REUSE_LUCKY_BASE:-0}" == 1 && "${PONWRT_DAE_KERNEL_TEST:-0}" != 1 ]]; then
     # Compare current exact per-model kernel/kmods against the existing
     # official release, not a different SoC or mutable latest URL.
     previous=$(python3 - "$repo/version.json" "$PONWRT_DEVICE" "$PONWRT_SOC" <<'PY'
@@ -53,12 +39,18 @@ if [[ -f "$original" ]]; then
     "$host_apk" adbdump --format json "$original" | jq -e '.info.name=="apk-openssl" and .info.version=="3.0.5-r5" and .info.arch=="aarch64_cortex-a53"'
     baseline="$work/original-apk"; mkdir "$baseline"
     "$host_apk" --allow-untrusted extract --no-chown --destination "$baseline" "$original"
-elif [[ "${PONWRT_REUSE_LUCKY_BASE:-0}" == 1 ]]; then
+elif [[ "${PONWRT_REUSE_LUCKY_BASE:-0}" == 1 && "${PONWRT_DAE_KERNEL_TEST:-0}" != 1 ]]; then
     echo "Original r5 baseline missing from reused ImageBuilder"; exit 1
 fi
 sudo unshare --net -- python3 -u "$repo/tools/apk-proxy/test-arm.py" "$rootfs" "$feed" "$baseline" | tee "$out/arm-validation.log"
 sudo unshare --net -- python3 -u "$repo/tools/apk-proxy/test-restore-arm.py" "$rootfs" "$host_apk" | tee "$out/restore-validation.log"
-sudo unshare --net -- python3 -u "$repo/tools/apk-proxy/test-web-image.py" "$out" | tee "$out/web-validation.log"
+if [[ "${PONWRT_FIRST_PARTY_UI:-0}" == 1 || "${PONWRT_DUAL_UI:-0}" == 1 ]]; then
+    [[ "${PONWRT_LIVE_BROWSER:-0}" == 1 && -x "${PONWRT_WEB_QA_PYTHON:?}" && -x "${CHROMIUM:?}" ]]
+    sudo unshare --net -- env PONWRT_LIVE_BROWSER=1 CHROMIUM="$CHROMIUM" "$PONWRT_WEB_QA_PYTHON" -u "$repo/tools/apk-proxy/test-web-image.py" "$out" "$work" | tee "$out/web-validation.log"
+    (cd "$out"; for f in graphite-live-login.png graphite-live-home.png graphite-live-mobile.png graphite-live-light.png graphite-live-collapsed.png; do test -s "$f"; done; sha256sum graphite-live-login.png graphite-live-home.png graphite-live-mobile.png graphite-live-light.png graphite-live-collapsed.png >> sha256sums)
+else
+    sudo unshare --net -- python3 -u "$repo/tools/apk-proxy/test-web-image.py" "$out" "$work" | tee "$out/web-validation.log"
+fi
 # Attach the immutable evidence to the actual built image, after all tests.
 python3 - "$out" "$rootfs" "$work" "$repo" "$previous" <<'PY'
 import hashlib,json,os,sys
@@ -77,18 +69,25 @@ cfg=json.loads((repo/"tools/apk-proxy/test-inputs.json").read_text())
 npu=json.loads((repo/"tools/npu/inputs.json").read_text())
 assert digest(root/"usr/lib/lua/luci/i18n/airoha-npu.zh-cn.lmo")==npu["translation_sha256"]
 assert (root/"usr/libexec/rpcd/luci.airoha_npu").is_file()
-assert "PASS actual ARM64 Airoha NPU read-only RPC" in (out/"arm-validation.log").read_text()
+assert "PASS actual ARM64 Airoha NPU gated RPC" in (out/"arm-validation.log").read_text()
 cache=json.loads((out/"luci-resource-version.json").read_text())
-core=digest(root/"etc/openclash/core/clash_meta")
-assert core==cfg["openclash"]["core_sha256"]
+if (root/"usr/bin/dae").is_file():
+    dl=json.loads((repo/"tools/dae-preinstall/inputs.json").read_text())
+    import subprocess
+    subprocess.run([sys.executable,str(repo/"tools/dae-preinstall/verify-root.py"),str(root),str(manifest)],check=True)
+    assert "PASS actual ARM64 DAE 2.1.3 validate" in (out/"arm-validation.log").read_text()
+    runtime=dict(dae_version=next(x["version"] for x in dl["packages"] if x["name"]=="dae"),dae_core_sha256=digest(root/"usr/bin/dae"),dae_inputs_sha256=digest(repo/"tools/dae-preinstall/inputs.json"))
+else:
+    core=digest(root/"etc/openclash/core/clash_meta")
+    assert core==cfg["openclash"]["core_sha256"]
+    runtime=dict(openclash_version=cfg["openclash"]["version"],mihomo_version=cfg["openclash"]["core_version"],core_sha256=core)
 kernel=kernel_manifest(manifest)
 if previous:
     assert kernel==kernel_manifest(work/"previous.manifest")
 files=[meta["file"],manifest.name,"capacity.json","luci-resource-version.json","arm-validation.log","restore-validation.log","web-validation.log"]
 doc=dict(schema=1,device=meta["device"],soc=meta["target"],pin=meta["commit"],source_sha=os.environ["GITHUB_SHA"],
          run_id=os.environ["GITHUB_RUN_ID"],run_attempt=os.environ["GITHUB_RUN_ATTEMPT"],
-         apk_version=cfg["apk_version"],openclash_version=cfg["openclash"]["version"],mihomo_version=cfg["openclash"]["core_version"],
-         core_sha256=core,npu_version=npu["version"],npu_commit=npu["commit"],npu_source_sha256=npu["source_sha256"],npu_translation_sha256=npu["translation_sha256"],luci_generation=cache["generation"],kernel_kmods_sha256=kernel,kernel_reused=bool(previous),
+         apk_version=cfg["apk_version"],**runtime,npu_version=npu["version"],npu_commit=npu["commit"],npu_source_sha256=npu["source_sha256"],npu_translation_sha256=npu["translation_sha256"],luci_generation=cache["generation"],kernel_kmods_sha256=kernel,kernel_reused=bool(previous),
          previous_kernel_kmods_sha256=kernel if previous else None,previous_manifest=previous or None,
          files={n:digest(out/n) for n in files})
 assert doc["files"][meta["file"]]==meta["sha256"]

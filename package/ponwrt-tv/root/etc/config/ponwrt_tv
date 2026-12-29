@@ -1,0 +1,5 @@
+config tv 'main'
+	option enabled '0'
+	option access 'lan'
+	option hostname 'tv.router.lan'
+	# HTTPS port fixed at 8443. No wildcard bind, HTTP listener, or automatic TLS/DNS change.

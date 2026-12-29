@@ -1,0 +1,29 @@
+{
+  "files": {
+    "doona-0.1.0_rc10-r1.apk": {
+      "url": "https://github.com/Zakkaus/doona/releases/download/v0.1.0-rc.10/doona-0.1.0_rc10-r1.apk",
+      "sha256": "30e6ce3d84f1baf1eb7aea130ba72223b8c12d518b83b93c8a5da35af4bc57d7"
+    },
+    "doona-openwrt.adb": {
+      "url": "https://github.com/Zakkaus/doona/releases/download/v0.1.0-rc.10/doona-openwrt.adb",
+      "sha256": "80f242da70348008a77530411187a123e9b2178d97c422c002d4cfecf7674422"
+    },
+    "doona-openwrt.pem": {
+      "url": "https://github.com/Zakkaus/doona/releases/download/v0.1.0-rc.10/doona-openwrt.pem",
+      "sha256": "42102179d1b8fe6c1b2fac419bf5518908fae0a1e9c436392882ac1ffd0f5d95"
+    },
+    "SHA256SUMS": {
+      "url": "https://github.com/Zakkaus/doona/releases/download/v0.1.0-rc.10/SHA256SUMS",
+      "sha256": "d15ab3dcda9b4720db1c9614f4e5f801d2068a040c266589084bcfb7c7112f93"
+    },
+    "stunnel-5.75-r2.apk": {
+      "url": "https://downloads.immortalwrt.org/snapshots/packages/aarch64_cortex-a53/packages/stunnel-5.75-r2.apk",
+      "sha256": "83e40e365353f234df02eedbaae0b5a572b98a54a0f37cb8160146c5876525c3"
+    },
+    "immortal-packages.adb": {
+      "url": "https://downloads.immortalwrt.org/snapshots/packages/aarch64_cortex-a53/packages/packages.adb",
+      "sha256": "4bd83fc28c34d3946177aff75ebb695b3ca7f4a1e6bf5d4e05f679f860fe8959"
+    }
+  },
+  "stunnel_binary_sha256": "c1e4610a10ac0616b58fe96203126183de816af3147bffc900be876be390f4b3"
+}

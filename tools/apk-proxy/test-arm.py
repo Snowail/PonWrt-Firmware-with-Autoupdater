@@ -203,39 +203,59 @@ with tempfile.TemporaryDirectory(prefix="ponwrt-arm-test-") as td:
         apk(f"https://127.0.0.1:{untrusted.server_port}/packages.adb","bad-tls","update","--force-refresh",ok=False)
         assert not list((guest/"tmp").glob("ponwrt-apk-*")), "Leaked named downloader temporary files"
     print("PASS real ARM64 APK: proxy HTTPS CONNECT + HTTP GET, three production signature-verified APK downloads byte-identical, direct fallback, blank direct, tamper and invalid TLS refusal, no named tmp residue.")
-    # Core version check does not start a daemon or load subscriptions.
-    core=run("/etc/openclash/core/clash_meta","-v")
-    assert "v1.19.36" in core, "Unexpected stable core version"
-    watched=["firewall","network","dhcp","uhttpd","ucitrack","nginx"]
-    def hashes():
-        return {n:hashlib.sha256((guest/"etc/config"/n).read_bytes()).hexdigest() if (guest/"etc/config"/n).exists() else None for n in watched}
-    before=hashes()
-    # Execute first-boot config initialization and guarded service boot only in
-    # this disposable network namespace/chroot. Never print created credentials.
-    run("/bin/bash","/etc/uci-defaults/luci-openclash")
-    run("/bin/sh","/etc/rc.common","/etc/init.d/openclash","boot")
-    assert before==hashes(),"Disabled OpenClash modified unrelated configuration"
-    assert run("/sbin/uci","-q","get","openclash.config.enable").strip()=="0"
-    assert not (guest/"tmp/etc/openclash.include").exists()
-    assert not (guest/"lib/upgrade/keep.d/luci-app-openclash").exists()
-    keep=(guest/"lib/upgrade/keep.d/openclash-ponwrt").read_text().splitlines()
-    assert "/etc/openclash/config/" in keep and "/etc/config/openclash" in keep
-    assert "/etc/openclash/" not in keep and not any("/core/" in x for x in keep)
-    print("PASS actual ARM64 Mihomo v1.19.36, OpenClash first boot and disabled service guard, networking/firewall/DNS/web config unchanged.")
+    if (guest/"usr/bin/dae").is_file():
+        core=run("/usr/bin/dae","--version")
+        assert "dae version 2.1.3" in core
+        watched=["firewall","network","dhcp","uhttpd","ucitrack","nginx"]
+        def hashes():
+            return {n:hashlib.sha256((guest/"etc/config"/n).read_bytes()).hexdigest() if (guest/"etc/config"/n).exists() else None for n in watched}
+        before=hashes()
+        run("/usr/bin/dae","validate","-c","/etc/dae/config.dae")
+        run("/bin/sh","-c",". /etc/uci-defaults/90-dae-autostart")
+        run("/bin/sh","/etc/rc.common","/etc/init.d/dae","boot")
+        assert before==hashes(),"Disabled DAE modified unrelated network configuration"
+        assert run("/sbin/uci","-q","get","dae.config.enabled").strip()=="0"
+        assert not (guest/"etc/openclash/core/clash_meta").exists()
+        print("PASS actual ARM64 DAE 2.1.3 validate, disabled boot leaves networking/firewall/DNS/web unchanged")
+    else:
+        # Core version check does not start a daemon or load subscriptions.
+        core=run("/etc/openclash/core/clash_meta","-v")
+        assert "v1.19.36" in core, "Unexpected stable core version"
+        watched=["firewall","network","dhcp","uhttpd","ucitrack","nginx"]
+        def hashes():
+            return {n:hashlib.sha256((guest/"etc/config"/n).read_bytes()).hexdigest() if (guest/"etc/config"/n).exists() else None for n in watched}
+        before=hashes()
+        # Execute first-boot config initialization and guarded service boot only in
+        # this disposable network namespace/chroot. Never print created credentials.
+        run("/bin/bash","/etc/uci-defaults/luci-openclash")
+        run("/bin/sh","/etc/rc.common","/etc/init.d/openclash","boot")
+        assert before==hashes(),"Disabled OpenClash modified unrelated configuration"
+        assert run("/sbin/uci","-q","get","openclash.config.enable").strip()=="0"
+        assert not (guest/"tmp/etc/openclash.include").exists()
+        assert not (guest/"lib/upgrade/keep.d/luci-app-openclash").exists()
+        keep=(guest/"lib/upgrade/keep.d/openclash-ponwrt").read_text().splitlines()
+        assert "/etc/openclash/config/" in keep and "/etc/config/openclash" in keep
+        assert "/etc/openclash/" not in keep and not any("/core/" in x for x in keep)
+        print("PASS actual ARM64 Mihomo v1.19.36, OpenClash first boot and disabled service guard, networking/firewall/DNS/web config unchanged.")
 
-    # Formal images additionally carry the audited read-only NPU monitor.
+    # Actual ARM64 NPU RPC in disposable non-hardware rootfs: monitoring
+    # may be unavailable; all write methods must reject missing capability/input.
     npu=guest/"usr/libexec/rpcd/luci.airoha_npu"
     if npu.is_file():
-        methods={"getStatus","getPpeEntries","getTokenInfo"}
+        read={"getStatus","getPpeEntries","getFrameEngine","getTokenInfo","getStressStatus","getBootProfile"}
+        write={"setGovernor","setMinFreq","setMaxFreq","resetCpuFreq","armOverclock","setOverclock","testOverclock","stopStressTest","confirmBootProfile"}
         acl=json.loads((guest/"usr/share/rpcd/acl.d/luci-app-airoha-npu.json").read_text())["luci-app-airoha-npu"]
-        assert "write" not in acl and set(acl["read"]["ubus"]["luci.airoha_npu"])==methods
-        assert set(json.loads(run("/usr/libexec/rpcd/luci.airoha_npu","list")))==methods
-        for method in methods:
-            result=json.loads(run("/usr/libexec/rpcd/luci.airoha_npu","call",method))
-            assert isinstance(result,dict) and "error" not in result
-        for method in ("setGovernor","setMaxFreq","setOverclock"):
-            result=json.loads(run("/usr/libexec/rpcd/luci.airoha_npu","call",method,ok=False))
-            assert result.get("error")=="Invalid method"
-        assert not any(x in npu.read_text() for x in ("devmem ","setOverclock(","setGovernor(","setMaxFreq("))
+        assert set(acl["read"]["ubus"]["luci.airoha_npu"])==read
+        assert set(acl["write"]["ubus"]["luci.airoha_npu"])==write
+        assert set(json.loads(run("/usr/libexec/rpcd/luci.airoha_npu","list")))==read|write
+        st=json.loads(run("/usr/libexec/rpcd/luci.airoha_npu","call","getStatus"))
+        assert st["soc"]=="unknown" and not st["oc_available"] and not st["cpufreq_writable"]
+        for method in read-{"getStatus"}:
+            assert isinstance(json.loads(run("/usr/libexec/rpcd/luci.airoha_npu","call",method)),dict)
+        for method in write:
+            result=run("/usr/libexec/rpcd/luci.airoha_npu","call",method,ok=None)
+            assert "error" in json.loads(result.stdout)
+        assert not (guest/"etc/init.d/airoha-npu").exists()
+        assert not (guest/"etc/uci-defaults/90-airoha-npu").exists()
         assert (guest/"usr/lib/lua/luci/i18n/airoha-npu.zh-cn.lmo").is_file()
-        print("PASS actual ARM64 Airoha NPU read-only RPC, unknown/missing hardware safe, former write methods denied, Chinese translation present.",flush=True)
+        print("PASS actual ARM64 Airoha NPU gated RPC, unknown hardware rejects all controls, no startup writes, Chinese translation present.",flush=True)

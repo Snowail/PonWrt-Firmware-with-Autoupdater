@@ -1,0 +1,104 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Derived narrow management entrypoint for Graphite. APK verifies repository and
+# uploaded signatures; this path cannot supply force/unsigned/root overrides.
+set -f
+umask 077
+export LC_ALL=C
+. /usr/share/libubox/jshn.sh
+reply() {
+ json_init; json_add_int code "$1"; json_add_string stdout "$2"; json_add_string stderr "$3"; json_dump
+}
+action=$1; shift || exit 1
+case "$action" in
+ list-installed) exec /usr/bin/apk query --fields all --format json --installed --from system '*';;
+ list-available) exec /usr/bin/apk query --fields all --format json --available '*';;
+ update|install|remove|upgrade) ;;
+ *) reply 2 '' 'Unknown package operation'; exit 0;;
+esac
+protected_pkg() {
+ # The immutable target image inventory is authoritative: V4 restores native
+ # LuCI app ownership, so only *actually retired* names are blocked here.
+ local retired=/rom/usr/share/ponwrt/retired-ui-packages.txt
+ if [ -f "$retired" ] && [ ! -L "$retired" ] &&
+    ls -ln "$retired" 2>/dev/null | awk '$1=="-rw-r--r--" && $3==0 {ok=1} END{exit !ok}' &&
+    grep -Fxq -- "$1" "$retired"; then
+  return 0
+ fi
+ case "$1" in
+  kernel|kmod-*|base-files|busybox|libc|libgcc*|libopenssl*|libubox*|libubus*|libuci*|libjson-c*|libustream*|libluci*|libgcc*|libpthread*|librt*|libstdc++*|apk*|libapk*|procd*|ubus*|ubusd|uci|ucode*|rpcd*|luci*base*|luci-mod-*|luci-light|luci|luci-lua-runtime|luci-compat|luci-lib-*|luci-proto-*|luci-theme-bootstrap|ponwrt-ui*|ponwrt-tv|luci-app-ponwrt-update|luci-app-package-manager|luci-app-argon-config|luci-theme-*|luci-i18n-argon-config-*|luci-i18n-package-manager-*|luci-app-firewall|firewall4|netifd|uhttpd*|dropbear|dnsmasq*|fstools|mtd|ubi-utils|ca-bundle|curl|jsonfilter|block-mount|airoha-*|vmlinux-btf-builtin|opkg|sysupgrade)
+   return 0;;
+ esac
+ return 1
+}
+# Native frontend may request --autoremove (APK already does it), ignore only this exact flag.
+while [ "$1" = --autoremove ]; do shift; done
+if [ "$action" = update ]; then
+ [ "$#" -eq 0 ] || { reply 2 '' 'Index update takes no arguments'; exit 0; }
+else
+ [ "$#" -gt 0 ] && [ "$#" -le 16 ] || { reply 2 '' 'Select one or more packages. Full system upgrade is disabled.'; exit 0; }
+ for spec in "$@"; do
+  if [ "$action" = install ] && [ "$spec" = /tmp/upload.apk ]; then
+   [ "$#" -eq 1 ] && [ -f "$spec" ] && [ ! -L "$spec" ] || { reply 2 '' 'Expected one regular signed APK'; exit 0; }
+   continue
+  fi
+  case "$spec" in
+   -*|*/*|*=*=*|*[!a-zA-Z0-9_.+=~:-]*|'') reply 2 '' 'Only package names or explicit name=version are accepted'; exit 0;;
+  esac
+  name=${spec%%=*}
+  printf '%s\n' "$name" | grep -Eq '^[a-zA-Z0-9_][a-zA-Z0-9_.+-]{0,127}$' || { reply 2 '' 'Invalid APK package name'; exit 0; }
+  case "$spec" in *=*) printf '%s\n' "${spec#*=}" | grep -Eq '^[a-zA-Z0-9_][a-zA-Z0-9_.+~:-]{0,127}$' || { reply 2 '' 'Invalid APK version'; exit 0; };; esac
+  if protected_pkg "$name"; then reply 2 '' 'This package is managed by firmware updates'; exit 0; fi
+ done
+fi
+# Validate the simulated solver output separately; never modify actual package argv.
+validate_plan() {
+ local names pkg
+ names="$(awk '
+  /^ *\(/ {
+    if ($0 !~ /^ *\( *[0-9]+\/[0-9]+\) +/) {bad=1;next}
+    counter=$0; sub(/^ *\( */, "", counter); sub(/\).*/, "", counter)
+    split(counter,c,"/")
+    if (c[1]+0!=++n || c[2]+0<1 || (n>1 && c[2]+0!=total)) bad=1
+    total=c[2]+0
+    sub(/^ *\( *[0-9]+\/[0-9]+\) +/, "")
+    if ($1 !~ /^(Installing|Purging|Removing|Upgrading|Reinstalling)$/ || $2 !~ /^[A-Za-z0-9][A-Za-z0-9+_.-]*$/) bad=1
+    else print $2
+  }
+  END{if(bad || (n && n!=total))exit 1}
+ ' "$1")" || return 1
+ for pkg in $names; do
+  if protected_pkg "$pkg"; then return 1; fi
+ done
+}
+# /usr/bin/apk retains PonWrt's patched proxy support.
+case "$action" in install) command=add;;remove) command=del;;*) command=$action;;esac
+(
+ flock -n -x 9 || { reply 255 '' 'Another package operation is running'; exit; }
+ work="$(mktemp -d /tmp/ponwrt-pkg.XXXXXXXX)" || { reply 3 '' 'Cannot allocate package workspace'; exit; }
+ trap 'rm -f "$work/plan" "$work/out" "$work/err" "$work/upload.apk"; rmdir "$work"' EXIT
+ if [ "$command" = add ] && [ "$#" -eq 1 ] && [ "$1" = /tmp/upload.apk ]; then
+  # Pin the explicitly selected file during verification and simulation.
+  # Never pass an untrusted archive option; verify with installed trusted keys.
+  before="$(sha256sum "$1" | awk '{print $1}')"
+  if [ -z "$before" ] || ! cp -- "$1" "$work/upload.apk" ||
+     [ "$(sha256sum "$work/upload.apk" | awk '{print $1}')" != "$before" ] ||
+     ! /usr/bin/apk verify "$work/upload.apk" >"$work/plan" 2>&1; then
+    reply 2 '' 'Uploaded APK verification failed'; exit
+  fi
+  set -- "$work/upload.apk"
+ fi
+ if [ "$command" != update ]; then
+  if ! /usr/bin/apk --simulate --no-progress --pretty-print=no --cache-max-age 5256000 "$command" -- "$@" >"$work/plan" 2>&1; then
+   reply 3 '' "$(cat "$work/plan")"; exit
+  fi
+  if ! validate_plan "$work/plan"; then
+   reply 2 '' 'Transaction changes a protected package or the solver plan is unknown'; exit
+  fi
+  /usr/bin/apk --no-progress --pretty-print=no --cache-max-age 5256000 "$command" -- "$@" </dev/null >"$work/out" 2>"$work/err"
+ else
+  /usr/bin/apk --no-progress --pretty-print=no update </dev/null >"$work/out" 2>"$work/err"
+ fi
+ code=$?
+ reply "$code" "$(cat "$work/out")" "$(cat "$work/err")"
+) 9>>/var/lock/ponwrt-package-manager.lock

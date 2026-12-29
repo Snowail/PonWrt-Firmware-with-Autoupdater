@@ -1,0 +1,18 @@
+{
+  "admin/pon/calibration": {
+    "title": "校准与身份恢复",
+    "order": 45,
+    "action": {
+      "type": "view",
+      "path": "ponwrt/calibration"
+    },
+    "depends": {
+      "acl": [
+        "ponwrt-calibration"
+      ],
+      "fs": {
+        "/usr/libexec/rpcd/ponwrt.calibration": "executable"
+      }
+    }
+  }
+}

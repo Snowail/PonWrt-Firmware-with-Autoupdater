@@ -1,0 +1,12 @@
+{
+ "admin/ponwrt/basic/system/usb/shares": {
+  "title":"文件共享","order":40,
+  "action":{"type":"view","path":"ponwrt/basic/system/shares"},
+  "depends":{"acl":["luci-app-ponwrt-fileshare"],"fs":{"/usr/libexec/rpcd/ponwrt.fileshare":"executable","/usr/sbin/vsftpd":"executable"}}
+ },
+ "admin/system/usb/shares": {
+  "title":"文件共享","order":40,
+  "action":{"type":"view","path":"ponwrt/basic/system/shares"},
+  "depends":{"acl":["luci-app-ponwrt-fileshare"],"fs":{"/usr/libexec/rpcd/ponwrt.fileshare":"executable","/usr/sbin/vsftpd":"executable"}}
+ }
+}

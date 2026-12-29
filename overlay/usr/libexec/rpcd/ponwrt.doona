@@ -1,0 +1,8 @@
+#!/bin/sh
+umask 077
+case "$1:$2" in
+ list:) echo '{"status":{},"auto_enable":{"accept":true},"auto_disable":{"accept":true},"runtime_start":{"accept":true},"runtime_stop":{"accept":true},"enable":{"accept":true},"disable":{"accept":true},"token":{"accept":true},"service_start":{"accept":true},"service_stop":{"accept":true},"repair":{"accept":true}}';;
+ call:status|call:token|call:auto_enable|call:auto_disable|call:runtime_start|call:runtime_stop) exec /usr/bin/lua5.1 /usr/libexec/ponwrt-doona.lua "$2";;
+ call:enable|call:disable|call:service_start|call:service_stop|call:repair) exec /usr/bin/flock -n -o /var/lock/ponwrt-dae-mutate.lock /usr/bin/flock -n -o /var/lock/ponwrt-doona-rpc.lock /usr/bin/lua5.1 /usr/libexec/ponwrt-doona.lua "$2";;
+ *) exit 1;;
+esac
