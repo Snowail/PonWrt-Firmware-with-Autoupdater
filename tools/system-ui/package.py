@@ -93,7 +93,7 @@ if tls.is_file():
  chk(not set(overrides_tls)&set(native_overrides),'duplicate TLS native override')
  provider_specs.update(overrides_tls);native_overrides.update({rel:spec['owner'] for rel,spec in overrides_tls.items()})
  tls_payload={'etc/hotplug.d/iface/95-ponwrt-tls','etc/hotplug.d/ntp/95-ponwrt-tls','etc/init.d/ponwrt-tls','etc/uci-defaults/93-ponwrt-tls','lib/upgrade/ponwrt-tls.sh',
-              'usr/lib/lua/luci/ponwrt_tls.lua','usr/libexec/ponwrt-tls-control','usr/libexec/ponwrt-tls.lua','usr/libexec/rpcd/ponwrt.tls',
+              'usr/lib/lua/luci/ponwrt_tls.lua','usr/lib/lua/luci/ponwrt_tls_lan.lua','usr/libexec/ponwrt-tls-control','usr/libexec/ponwrt-tls.lua','usr/libexec/rpcd/ponwrt.tls',
               'usr/share/luci/menu.d/ponwrt-management-tls.json','usr/share/rpcd/acl.d/luci-app-ponwrt-tls.json',BASIC+'tls.js'}
  chk(not paths&tls_payload,'duplicate TLS UI path');paths.update(tls_payload)
  payload_modes.update({rel:0o755 for rel in ('etc/init.d/ponwrt-tls','etc/uci-defaults/93-ponwrt-tls','usr/libexec/ponwrt-tls-control','usr/libexec/ponwrt-tls.lua','usr/libexec/rpcd/ponwrt.tls')})

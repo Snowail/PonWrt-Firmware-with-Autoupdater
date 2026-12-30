@@ -59,8 +59,22 @@ end
 local function jcap(cmd)
  local t=json.parse(capture(cmd));must(type(t)=="table","Cannot inspect local service");return t
 end
+-- New system UI installs this exact shared module. A legacy system package
+-- may legitimately lack it; only ENOENT permits the old root-only CLI.
+-- Existing, malformed, unloadable or rejecting native validators fail closed.
+local TLS_LAN_MODULE="/usr/lib/lua/luci/ponwrt_tls_lan.lua"
+local tls_lan_helper
 local function lan()
- local t=jcap("/usr/libexec/ponwrt-tls-control tv-check-lan")
+ local st,code=fs.lstat(TLS_LAN_MODULE)
+ local t
+ if not st and code==2 then
+  t=jcap("/usr/libexec/ponwrt-tls-control tv-check-lan")
+ else
+  must(st and st.type=="reg" and st.uid==0 and st.nlink==1 and st.modedec==644,"Unsafe native LAN validator")
+  if not tls_lan_helper then tls_lan_helper=must(dofile(TLS_LAN_MODULE),"Native LAN validator missing") end
+  must(type(tls_lan_helper)=="table" and type(tls_lan_helper.tv_lan)=="function","Invalid native LAN validator")
+  t=tls_lan_helper.tv_lan()
+ end
  local mask=tonumber(t.mask)
  must(t.ok==true and P.private4(t.addr) and mask and mask>=8 and mask<=30 and mask%1==0,"Unsupported current safe LAN topology")
  return t.addr,mask

@@ -34,7 +34,7 @@ function dofile(p)
  return dofile_real(p)
 end
 function fs.lstat(p)
- assert(p:match('^/etc/ponwrt%-tv') or p:match('^/etc/ponwrt%-iptv%-playlist') or p=='/etc/ponwrt-tls/ca/ca.crt',p)
+ assert(p:match('^/etc/ponwrt%-tv') or p:match('^/etc/ponwrt%-iptv%-playlist') or p=='/etc/ponwrt-tls/ca/ca.crt' or p=='/usr/lib/lua/luci/ponwrt_tls_lan.lua',p)
  probe();return nil,2
 end
 function io.popen(cmd)

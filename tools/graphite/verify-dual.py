@@ -59,7 +59,7 @@ basic={k:s for k,s in routes.items() if k.startswith('admin/ponwrt/basic/') and 
 assert len(basic)==25,len(basic)
 tvbasic='admin/ponwrt/basic/services/iptv/client'
 tvpro='admin/network/iptv/client'
-assert rows.get('ponwrt-tv')=='0.1.0-r11' and 'ponwrt-tv' in db
+assert rows.get('ponwrt-tv')=='0.1.0-r12' and 'ponwrt-tv' in db
 for path in (tvbasic,tvpro):
     assert routes[path]['action']=={'type':'view','path':'ponwrt/tv-client'}
     assert routes[path]['depends']['acl']==['luci-app-ponwrt-tv']
@@ -93,6 +93,7 @@ assert not re.search(r'(?m)^\s*(?:list|option)\s+listen_https\b',native_http)
 assert re.search(r"""(?m)^\s*option\s+redirect_https\s+['"]?0['"]?\s*$""",native_http)
 assert 'ponwrt_tls_owner' not in native_http
 assert 'etc/init.d/uhttpd' in overrides and overrides['etc/init.d/uhttpd']['owner']=='uhttpd'
+assert {n for n,owned in db.items() if 'usr/lib/lua/luci/ponwrt_tls_lan.lua' in owned}=={'ponwrt-ui-system'}
 acl_tls=json.loads((root/'usr/share/rpcd/acl.d/luci-app-ponwrt-tls.json').read_text())['luci-app-ponwrt-tls']
 assert acl_tls['read']=={'ubus':{'ponwrt.tls':['status','ca_public']}}
 assert acl_tls['write']=={'ubus':{'ponwrt.tls':['enable','renew','redirect']}}

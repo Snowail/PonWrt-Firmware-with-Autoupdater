@@ -151,10 +151,14 @@ local s=ck(call('status'));eq(s.mode,'available');assert(not s.time and s.eligib
 assert(call('enable',{accept=true}).error=='time' and not fw.lstat(T..'/etc/ponwrt-tls'))
 -- TV LAN check is root-only and read-only, works before NTP, cannot issue.
 local lancheck=call('tv-check-lan');assert(lancheck.ok);eq(lancheck.addr,'10.0.0.1');eq(lancheck.mask,24);eq(lancheck.cidr,'10.0.0.0/24')
+local native_lan=require('luci.ponwrt_tls_lan')
+local direct=native_lan.tv_lan();eq(direct.addr,lancheck.addr);eq(direct.mask,lancheck.mask);eq(direct.cidr,lancheck.cidr)
+assert(not call('tv-check-lan',{},'unexpected'))
+
 assert(not call('tv-issue')and not fw.lstat(T..'/etc/ponwrt-tv'))
-badmember=true;assert(not call('tv-check-lan'));badmember=false
-addr='10.0.0.0';assert(not call('tv-check-lan'));addr='10.0.0.1'
-model_uid=1000;assert(not call('tv-check-lan'));model_uid=0
+badmember=true;assert(not call('tv-check-lan')and not pcall(native_lan.tv_lan));badmember=false
+addr='10.0.0.0';assert(not call('tv-check-lan')and not pcall(native_lan.tv_lan));addr='10.0.0.1'
+model_uid=1000;assert(not call('tv-check-lan')and not pcall(native_lan.tv_lan));model_uid=0
 -- Existing custom installations, even disabled certificates, are not overwritten.
 write('/etc/config/uhttpd',baseline:gsub('option cert%s+/etc/uhttpd.crt','option cert /etc/custom.crt',1))
 eq(ck(call('status')).mode,'external');write('/etc/config/uhttpd',baseline)

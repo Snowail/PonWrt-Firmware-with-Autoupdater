@@ -49,7 +49,7 @@ def fixture(w,root,qemu):
     write(w/'bin/iptv-status','#!/bin/sh\n[ "$*" = "call status" ] || exit 2\ncat '+esc(w/'status.json')+'\n',0o755)
     write(w/'status.json',json.dumps({'state':{'mode':'http','downstream':'lan','listen_addr':'127.0.0.1','port':8402},'services':{'udpxy':{'running':True}}}))
     # Preserve all production request checks except the named environment substitution.
-    src=SRC.read_text().replace('/usr/libexec/ponwrt-tv-ott.lua',str(OTT)).replace('/usr/libexec/ponwrt-tls-control',str(w/'bin/tls-control')).replace('/etc/ponwrt-tls/ca/ca.crt',str(w/'ca.pem')).replace('local DIR="/etc/ponwrt-tv"',f'local DIR="{w}/private"').replace('local PL="/etc/ponwrt-iptv-playlist"',f'local PL="{w}/playlist"').replace('local RUN="/var/run/ponwrt-tv"',f'local RUN="{w}/runtime"').replace('s.uid==0',f's.uid=={os.getuid()}').replace('st.uid==0',f'st.uid=={os.getuid()}').replace('before.uid==0',f'before.uid=={os.getuid()}').replace('/usr/libexec/rpcd/ponwrt.iptv',str(w/'bin/iptv-status'))
+    src=SRC.read_text().replace('/usr/libexec/ponwrt-tv-ott.lua',str(OTT)).replace('/usr/libexec/ponwrt-tls-control',str(w/'bin/tls-control')).replace('/usr/lib/lua/luci/ponwrt_tls_lan.lua',str(w/'native-lan.lua')).replace('/etc/ponwrt-tls/ca/ca.crt',str(w/'ca.pem')).replace('local DIR="/etc/ponwrt-tv"',f'local DIR="{w}/private"').replace('local PL="/etc/ponwrt-iptv-playlist"',f'local PL="{w}/playlist"').replace('local RUN="/var/run/ponwrt-tv"',f'local RUN="{w}/runtime"').replace('s.uid==0',f's.uid=={os.getuid()}').replace('st.uid==0',f'st.uid=={os.getuid()}').replace('before.uid==0',f'before.uid=={os.getuid()}').replace('/usr/libexec/rpcd/ponwrt.iptv',str(w/'bin/iptv-status'))
     write(w/'guard.lua',src)
     # Only browser's loopback fixture substitutes eligibility checks; actual
     # production IPv4/subnet check tested separately with private synthetic endpoints.
@@ -75,6 +75,80 @@ def fixture(w,root,qemu):
     assert reject.returncode!=0
     write(w/'enabled','1\n')
     return env
+def install_native_lan(w):
+    """Run the actual shared native validator in the ARM64 CGI.
+    Only kernel inventory/ubus and root identity are disposable fixtures.
+    UCI uses genuine libuci in a private config/savedir; topology/spec checks
+    remain production code. The loopback address relaxation is test-only.
+    """
+    config=w/'native-config';config.mkdir()
+    delta=w/'native-delta';delta.mkdir()
+    write(config/'system',"config system\n option hostname router\n")
+    write(config/'dhcp',"config dnsmasq\n option domain lan\n option local /lan/\n option expandhosts 1\n")
+    write(config/'network',"config device 'br'\n option type bridge\n option name br-lan\n list ports lan1\nconfig interface lan\n option device br-lan\n option proto static\nconfig interface wan\n option device pon0.81\n option proto pppoe\n")
+    write(config/'firewall',"config zone\n option name lan\n list network lan\nconfig zone\n option name wan\n list network wan\n")
+    write(w/'native-uid','0');write(w/'native-member','lan1');write(w/'native-vlan','0')
+    shared=P.parents[1]/'overlay/usr/lib/lua/luci/ponwrt_tls_lan.lua'
+    lua=r"""
+local realF,realU,J,N,M=require('nixio.fs'),require('uci'),require('luci.jsonc'),require('nixio'),require('luci.ponwrt_tls')
+local function need(v)assert(v);return v end
+local function contents(n)return need(realF.readfile(FIXTURE..'/'..n)) end
+local F=setmetatable({}, {__index=realF})
+F.readfile=function(p)
+ if p=='/etc/board.json' then return '{"network":{"lan":{"ports":["lan1"]},"wan":{"device":"pon0"}}}' end
+ if p=='/sys/class/net/br-lan/bridge/vlan_filtering' then return contents('native-vlan') end
+ if p=='/sys/class/net/lan1/type' then return '1' end
+ return realF.readfile(p)
+end
+F.readlink=function(p)
+ if p:match('^/sys/class/net/') then return '../../devices/platform/fixture/net/'..p:match('[^/]+$') end
+ return realF.readlink(p)
+end
+F.stat=function(p,k)
+ if p=='/sys/class/net/br-lan/bridge' then return k=='type' and 'dir' or {} end
+ if p:match('^/sys/class/net/') then return nil end
+ return realF.stat(p,k)
+end
+F.dir=function(p)
+ if p=='/sys/class/net/br-lan/brif' then
+  local v=contents('native-member'):match('^%S+$')
+  return function()local n=v;v=nil;return n end
+ end
+ return realF.dir(p)
+end
+local function interface()
+ local r=need(J.parse(contents('lan.json')))
+ r.interface='lan';r.device='br-lan'
+ return r
+end
+local B={connect=function()return {close=function()end,call=function(_,key,method)
+ if key=='network.interface.lan' and method=='status' then return interface() end
+ if key=='network.interface' and method=='dump' then return {interface={interface(),{interface='wan',device='pon0.81',l3_device='pppoe-wan'}}} end
+ if key=='network.wireless' and method=='status' then return {} end
+ error('unexpected fixture ubus call')
+end}end}
+local U={cursor=function()return realU.cursor(FIXTURE..'/native-config',FIXTURE..'/native-delta') end}
+local function wrapped(f)
+ local oldF,oldU,oldB=package.loaded['nixio.fs'],package.loaded.uci,package.loaded.ubus
+ local oldUID,oldIP=N.getuid,M.ip4
+ package.loaded['nixio.fs']=F;package.loaded.uci=U;package.loaded.ubus=B
+ N.getuid=function()return tonumber(contents('native-uid')) end
+ M.ip4=function(v)if v=='127.0.0.1' then return v end return oldIP(v) end
+ local ok,a,b=pcall(f)
+ package.loaded['nixio.fs']=oldF;package.loaded.uci=oldU;package.loaded.ubus=oldB
+ N.getuid=oldUID;M.ip4=oldIP
+ if not ok then error(a,0) end
+ return a,b
+end
+local validator=wrapped(function()return dofile(SHARED)end)
+return {tv_lan=function()return wrapped(validator.tv_lan)end}
+"""
+    lua=lua.replace('FIXTURE',json.dumps(str(w))).replace('SHARED',json.dumps(str(shared)))
+    write(w/'native-lan.lua',lua,0o644)
+    # Once the native module exists, any accidental CLI fallback is recorded
+    # and denied, even though the legacy fixture above succeeded.
+    write(w/'bin/tls-control',"#!/bin/sh\nprintf 'fallback\n' >> "+esc(w/'native-fallback.log')+"\nexit 93\n",0o755)
+
 def negative_guard(w,root,qemu,env):
     # Actual production guard (no loopback relaxation); synthetic netifd.
     write(w/'lan.json',json.dumps({'up':True,'l3_device':'br-lan','ipv4-address':[{'address':'192.168.40.1','mask':24}]}))

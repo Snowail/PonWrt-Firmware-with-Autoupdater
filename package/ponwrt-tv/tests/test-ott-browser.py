@@ -166,6 +166,7 @@ class Origin(BaseHTTPRequestHandler):
         except (BrokenPipeError,ConnectionResetError):pass # browser channel switch / close
 def setup(w,root,qemu,mixed=False):
     env=B.fixture(w,root,qemu)
+    B.install_native_lan(w)
     # Token clock control exists ONLY in this private fixture copy. Production
     # code retains its real os.time(), 120s idle, and 7200s absolute cap.
     B.write(w/'token-clock','')
@@ -256,6 +257,22 @@ def run(w,root,qemu,chrome,env,ids,manifest_compat_only=False,index_benchmark=Fa
       else:raise AssertionError('Native HTTPS not ready')
       assert b'ott-hls' in channels and b'ott-ts' in channels and b'EXPLICIT_SYNTHETIC_TEST' not in channels and b'ott.example.net' not in channels and b'unapproved.example.net' not in channels and '未审批 HTTP 行'.encode() not in channels
       assert not Origin.hits
+      # Native module is actually used; reject root, bridge/VLAN and corrupt
+      # module cases without invoking the previously working legacy CLI.
+      for field,bad,good in [('native-uid','1000','0'),('native-member','pon0','lan1'),('native-vlan','1','0')]:
+       B.write(w/field,bad)
+       assert b'403 Forbidden' in curl('/channels'),field
+       B.write(w/field,good)
+       assert b'200 OK' in curl('/channels'),field
+      native=w/'native-lan.lua';module_before=native.read_text()
+      native.chmod(0o666)
+      assert b'403 Forbidden' in curl('/channels')
+      B.write(native,'return error("broken native module")',0o644)
+      assert b'403 Forbidden' in curl('/channels')
+      B.write(native,module_before,0o644)
+      assert b'200 OK' in curl('/channels')
+      assert not (w/'native-fallback.log').exists(),'Existing invalid native proof must not fall back'
+      print('PASS actual shared ARM64 LAN proof in CGI; root, PON bridge, VLAN, module mode and load failure denied without fallback')
       cachefile=w/'runtime/ott-eligible.json'
       assert cachefile.is_file() and cachefile.stat().st_mode&0o777==0o600 and cachefile.stat().st_nlink==1
       index=json.loads(cachefile.read_text())
