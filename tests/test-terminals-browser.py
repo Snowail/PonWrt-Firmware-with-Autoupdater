@@ -13,6 +13,7 @@ const sec=(t,n,o)=>({'.type':t,'.name':n,...o}),state={ponwrt_terminals:[sec('de
 window._calls=[];window._fixture={missing:false,tick:0,...(window._nextFixture||{})};window._nextFixture=null;if(_fixture.overridePhone)state.ponwrt_terminals.find(r=>r['.name']==='phone').icon=_fixture.overridePhone;let now=100000;Date.now=()=>now;
 const d={key:'br-lan/02:11:22:33:44:01',device:'br-lan',network:'lan',mac:'02:11:22:33:44:01',ips:['10.0.0.20','2001:db8::1','2001:db8:2345:6789:abcd:ef01:2345:6789','fd12:3456:789a::1234','fe80::a'],ports:['lan1'],routerPort:'lan1',sharedUplink:true,uplinkKnown:true,uplink:{kind:'switch',name:'Fixture Switch',mac:'02:11:22:33:44:a0',peerPort:'Port 6'},separate:false,state:'reachable',count:2,flowCoverage:false};
 const g={key:'br-guest/02:11:22:33:44:02',device:'br-guest',network:'guest',mac:'02:11:22:33:44:02',ips:['10.1.0.20'],ports:['lan3'],routerPort:'lan3',sharedUplink:false,uplinkKnown:false,separate:true,state:'learned',count:0,flowCoverage:true};
+if(_fixture.dhcp6Lease)state.dhcp.find(r=>r['.name']==='lan').dhcpv6='server';
 if(_fixture.fresh){state.network=state.network.filter(x=>x['.name']!=='guest');state.dhcp=state.dhcp.filter(x=>x.interface!=='guest');}
 if(_fixture.legacyPlan){
  state.network=[sec('device','brlan',{name:'br-lan',type:'bridge',ports:['lan1','lan2','lan3','lan4']}),...state.network.filter(x=>x['.name']!=='guest')];
@@ -31,7 +32,7 @@ const extraDevices=()=>Array.from({length:_fixture.large||0},(_,i)=>({...ext((i+
 const directRate=[[125000,4062500],[500000,5375000],[62500,1437500],[12500,250000]];
 const portData=()=>({ok:true,known:true,sampled:now/1000,ports:[1,2,3,4].map(i=>({name:'lan'+i,role:'lan',ifindex:10+i,carrier:i===1||_fixture.direct?'1':'0',admin:'1',speed:i===1?2500:_fixture.direct?1000:null,stats:{rx_bytes:String(1000+_fixture.tick*(_fixture.direct?directRate[i-1][0]:i===1?237500:0)),tx_bytes:String(2000+_fixture.tick*(_fixture.direct?directRate[i-1][1]:i===1?5450000:0))}}))});
 window._graph=window._graph||{revision:0,nodes:[]};
-const rpc={declare:s=>(...args)=>{_calls.push([s.object,s.method,args]);if(s.object==='session')return Promise.resolve(true);if(s.object==='ponwrt.topology'){const ports={lan1:true,lan2:true,lan3:true,lan4:true};if(s.method==='save'){if(args[0]!==_graph.revision)return Promise.resolve({ok:false,error:'stale'});_graph={revision:_graph.revision+1,nodes:JSON.parse(args[1]),positions:JSON.parse(args[2]||'{}')};}const rawPos=_graph.positions;const positions=Array.isArray(rawPos)?rawPos:rawPos&&Object.keys(rawPos).length?rawPos:[];return Promise.resolve({ok:true,..._graph,positions,ports});}if(s.object==='ponwrt.wanvlan'&&s.method==='switch_status')return Promise.resolve(_fixture.badPorts?{ok:false}:portData());if(s.method==='getDHCPLeases')return Promise.resolve({dhcp_leases:[],dhcp6_leases:[]});if(s.method==='getHostHints')return Promise.resolve({[g.mac]:{name:'<img src=x onerror=window._pwn=1>'},...Object.fromEntries([...more,...direct,localPhone,unknown,...extraDevices()].map(d=>[d.mac,{name:d.name}]))});if(s.method==='get_status')return Promise.resolve({rules:[{proto:'TCP',extport:55000,intaddr:'10.0.0.20',intport:443,descr:'Test current mapping'}]});if(s.method==='getPpeEntries')return Promise.resolve({entries:[],bound_count:0});if(s.method==='snapshot')return _fixture.missing?Promise.reject(new Error('unavailable')):Promise.resolve({ok:true,complete:true,flowComplete:true,devices:_fixture.direct?[...direct,...extraDevices()]:_fixture.demoOnly?[d,...more,...(_fixture.wifi==='up'?[localPhone]:[]),...(_fixture.unknown?[unknown]:[]),...extraDevices()] :_fixture.extra?[d,g,...more,...extraDevices()]:_fixture.fresh||(_fixture.legacyPlan&&!_fixture.legacyActive)?[d]:[d,g],topology:_fixture.direct?{lldp:'unavailable',ports:[1,2,3,4].map(i=>({port:'lan'+i,learned:1,shared:false}))}:{lldp:'ready',...(_fixture.wifi?{localAp:{state:_fixture.wifi,radios:2,interfaces:_fixture.wifi==='up'?['phy0-ap0']:[]}}:{}),ports:[{port:'lan1',learned:2,shared:true,uplinkKnown:true,neighbor:d.uplink},{port:'lan3',learned:1,shared:false}]},flows:[...(_fixture.wifi==='up'?[{device:localPhone.key,key:'local-fixture',up:100+_fixture.tick*62500,down:100+_fixture.tick*500000}]:[]),...(_fixture.direct?direct.map((x,i)=>({device:x.key,key:'direct-'+i,up:100+_fixture.tick*directRate[i][0],down:100+_fixture.tick*directRate[i][1]})):[]),{device:d.key,key:'fixture',up:100+_fixture.tick*125000,down:100+_fixture.tick*4062500},...more.map((x,i)=>({device:x.key,key:'flow-'+i,up:100+_fixture.tick*(i===2?112500:0),down:100+_fixture.tick*(i===2?1387500:0)}))]});return Promise.resolve({});}};
+const rpc={declare:s=>(...args)=>{_calls.push([s.object,s.method,args]);if(s.object==='session')return Promise.resolve(true);if(s.object==='ponwrt.topology'){const ports={lan1:true,lan2:true,lan3:true,lan4:true};if(s.method==='save'){if(args[0]!==_graph.revision)return Promise.resolve({ok:false,error:'stale'});_graph={revision:_graph.revision+1,nodes:JSON.parse(args[1]),positions:JSON.parse(args[2]||'{}')};}const rawPos=_graph.positions;const positions=Array.isArray(rawPos)?rawPos:rawPos&&Object.keys(rawPos).length?rawPos:[];return Promise.resolve({ok:true,..._graph,positions,ports});}if(s.object==='ponwrt.wanvlan'&&s.method==='switch_status')return Promise.resolve(_fixture.badPorts?{ok:false}:portData());if(s.method==='getDHCPLeases')return Promise.resolve({dhcp_leases:[],dhcp6_leases:_fixture.dhcp6Lease?[{macaddr:d.mac,ip6addrs:['2001:db8::1/128','fd12:3456:789a::1234/128']}]:[]});if(s.method==='getHostHints')return Promise.resolve({[g.mac]:{name:'<img src=x onerror=window._pwn=1>'},...Object.fromEntries([...more,...direct,localPhone,unknown,...extraDevices()].map(d=>[d.mac,{name:d.name}]))});if(s.method==='get_status')return Promise.resolve({rules:[{proto:'TCP',extport:55000,intaddr:'10.0.0.20',intport:443,descr:'Test current mapping'}]});if(s.method==='getPpeEntries')return Promise.resolve({entries:[],bound_count:0});if(s.method==='snapshot')return _fixture.missing?Promise.reject(new Error('unavailable')):Promise.resolve({ok:true,complete:true,flowComplete:true,lan6:['2001:db8::1','2001:db8:2345:6789::1','fd12:3456:789a::1'],devices:_fixture.offlineTarget?[g]:_fixture.direct?[...direct,...extraDevices()]:_fixture.demoOnly?[d,...more,...(_fixture.wifi==='up'?[localPhone]:[]),...(_fixture.unknown?[unknown]:[]),...extraDevices()] :_fixture.extra?[d,g,...more,...extraDevices()]:_fixture.fresh||(_fixture.legacyPlan&&!_fixture.legacyActive)?[d]:[d,g],topology:_fixture.direct?{lldp:'unavailable',ports:[1,2,3,4].map(i=>({port:'lan'+i,learned:1,shared:false}))}:{lldp:'ready',...(_fixture.wifi?{localAp:{state:_fixture.wifi,radios:2,interfaces:_fixture.wifi==='up'?['phy0-ap0']:[]}}:{}),ports:[{port:'lan1',learned:2,shared:true,uplinkKnown:true,neighbor:d.uplink},{port:'lan3',learned:1,shared:false}]},flows:[...(_fixture.wifi==='up'?[{device:localPhone.key,key:'local-fixture',up:100+_fixture.tick*62500,down:100+_fixture.tick*500000}]:[]),...(_fixture.direct?direct.map((x,i)=>({device:x.key,key:'direct-'+i,up:100+_fixture.tick*directRate[i][0],down:100+_fixture.tick*directRate[i][1]})):[]),{device:d.key,key:'fixture',up:100+_fixture.tick*125000,down:100+_fixture.tick*4062500},...more.map((x,i)=>({device:x.key,key:'flow-'+i,up:100+_fixture.tick*(i===2?112500:0),down:100+_fixture.tick*(i===2?1387500:0)}))]});return Promise.resolve({});}};
 const uci={load:async()=>{},sections:c=>state[c],unload:()=>{}};
 const cfg=mk('config',{...common,uci,rpc,net,page,controls,request:{}}),fw=mk('firewall-model',{...common,cfg,dns:{}}),model=mk('terminals-model',{...common,cfg,fw,icons}),topology=mk('topology-model',common),topologyEditor=mk('topology-editor',{...common,rpc,icons,controls,net,M:topology});
 // Production schedules this exact first refresh at 100 ms, independently
@@ -139,11 +140,13 @@ def main():
   assert '2001:db8::1' in pg.locator('.pg-graph-ipv6-current').inner_text() and 'fd12:3456:789a::1234' in pg.locator('.pg-graph-ipv6-current').inner_text()
   ip6=pg.get_by_label('IPv6 固定后缀');ip6.fill('::beef')
   assert '2001:db8::beef' in pg.locator('.pg-graph-ipv6-current').inner_text() and 'fd12:3456:789a::beef' in pg.locator('.pg-graph-ipv6-current').inner_text()
-  assert pg.get_by_text('2001:db8::beef (地址预览)',exact=True).count()==1
-  assert pg.get_by_text('2001:db8:2345:6789::beef (地址预览)',exact=True).count()==1
-  assert pg.locator('.pg-graph-ipv6-values').first.locator('span').count()==2
+  assert pg.get_by_text('2001:db8::beef (DHCPv6 · 地址预览)',exact=True).count()==1
+  assert pg.get_by_text('2001:db8:2345:6789::beef (DHCPv6 · 地址预览)',exact=True).count()==1
+  assert pg.locator('.pg-graph-ipv6-values').first.locator('span').count()==4
+  assert pg.locator('#dlg').get_by_text('2001:db8::1',exact=True).count()==1 and pg.locator('#dlg').get_by_text('2001:db8:2345:6789:abcd:ef01:2345:6789',exact=True).count()==1
   assert pg.locator('#dlg').evaluate('el=>el.getBoundingClientRect().width<=601&&el.scrollWidth<=el.clientWidth+2')
-  assert pg.get_by_text('fd12:3456:789a::beef (地址预览)',exact=True).count()==1
+  assert pg.get_by_text('fd12:3456:789a::beef (DHCPv6 · 地址预览)',exact=True).count()==1
+  assert pg.locator('#dlg').get_by_text('fd12:3456:789a::1234',exact=True).count()==1
   if a.screenshot_dir:
    a.screenshot_dir.mkdir(parents=True,exist_ok=True);pg.locator('#dlg').screenshot(path=str(a.screenshot_dir/'edit-device-ipv6-preview.png'))
   ip6.fill('');assert '2001:db8::1' in pg.locator('.pg-graph-ipv6-current').inner_text();ip6.fill('::1234')
@@ -394,6 +397,25 @@ def main():
   mobile.get_by_role('button',name='保存拓扑').click()
   assert mobile.evaluate('_graph.nodes.find(n=>n.id==="n-auto-021122334411").parent')=='lan2'
   mobile.close()
+  # A recorded offline node retains editable MAC-scoped reservation fields.
+  pg.set_viewport_size({'width':1440,'height':900})
+  off=dict(id='n-historical-nas',kind='terminal',name='TrueNAS',model='',ssid='',device='br-lan',mac='02:11:22:33:44:01',parent='lan1',port='')
+  pg.evaluate('g=>{window._graph={revision:6,nodes:[g]};window._nextFixture={offlineTarget:true}}',off);pg.evaluate(BOOT,sources)
+  pg.locator('[data-node="n-historical-nas"]').click();pg.get_by_role('button',name='编辑设备',exact=True).click()
+  assert pg.get_by_label('IPv4 静态绑定').is_enabled() and pg.get_by_label('IPv6 固定后缀').is_enabled()
+  pg.get_by_label('IPv4 静态绑定').fill('10.0.0.31');pg.get_by_label('IPv6 固定后缀').fill('::beef')
+  assert pg.get_by_text('2001:db8::beef (DHCPv6 · 地址预览)',exact=True).count()==1
+  pg.get_by_role('button',name='确定',exact=True).click();pg.get_by_text('预览更改',exact=True).wait_for()
+  assert '10.0.0.31' in pg.locator('#dlg').inner_text() and 'beef' in pg.locator('#dlg').inner_text()
+  pg.get_by_role('button',name='取消').click()
+  # Only actual DHCPv6 lease addresses change in the preview, never SLAAC.
+  pg.evaluate('g=>{window._graph={revision:6,nodes:[g]};window._nextFixture={dhcp6Lease:true}}',off);pg.evaluate(BOOT,sources)
+  pg.locator('[data-node="n-historical-nas"]').click();pg.get_by_role('button',name='编辑设备',exact=True).click()
+  assert pg.get_by_text('2001:db8::1 (DHCPv6)',exact=True).count()==1
+  pg.get_by_label('IPv6 固定后缀').fill('::beef')
+  assert pg.get_by_text('2001:db8::1 (DHCPv6)',exact=True).count()==0 and pg.get_by_text('2001:db8::beef (DHCPv6 · 地址预览)',exact=True).count()==1
+  assert pg.locator('#dlg').get_by_text('2001:db8:2345:6789:abcd:ef01:2345:6789',exact=True).count()==1
+  pg.get_by_role('button',name='取消').click()
   b.close()
  print('PASS real Chromium native LuCI DOM: downstream drag reparent, keyboard/touch, cycle rejection, detected AP conversion, legacy fields, actual obstacle-free SVG, centered manual zoom/pan, responsive non-scaled compact grid, auto reparent/save/undo and isolated warning, compact direct-only and two columns, device detail linkage, reduced motion, persistence/reload; list/search/IPv6, DHCP/forward gates, retired guest controls, XSS-safe, responsive 360/768/1440px.')
 if __name__=='__main__':main()

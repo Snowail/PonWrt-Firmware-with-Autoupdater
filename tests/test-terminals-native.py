@@ -29,7 +29,7 @@ def link(n,kind=None,master=None,**k):
  return dict(ifname=n,**({'linkinfo':{'info_kind':kind,'info_data':{}}} if kind else {}),**({'master':master} if master else {}),**k)
 fixture={
 'links':[link('br-lan','bridge'),link('lan1',master='br-lan'),link('lan2',master='br-lan'),link('br-guest','bridge'),link('lan3',master='br-guest'),link('phy0-ap0',master='br-lan',flags=['UP','LOWER_UP']),link('wan')],
-'interfaces':{'interface':[{'interface':'lan','l3_device':'br-lan','ipv4-address':[{'address':'10.0.0.1'}]},{'interface':'guest','l3_device':'br-guest'},{'interface':'wan','l3_device':'wan'}]},
+'interfaces':{'interface':[{'interface':'lan','l3_device':'br-lan','up':True,'ipv6-prefix-assignment':[{'local-address':{'address':'fd12:3456:789a::1','mask':60}},{'local-address':{'address':'2001:db8::1','mask':64}},{'local-address':{'address':'fe80::1','mask':64}}],'ipv4-address':[{'address':'10.0.0.1'}]},{'interface':'guest','l3_device':'br-guest'},{'interface':'wan','l3_device':'wan'}]},
 'board':{'network':{'lan':{'ports':['lan1','lan2','lan3','lan4']}}},
 'fdb':[{'mac':M1,'ifname':'lan1','master':'br-lan','flags':['offload'],'state':''},{'mac':M1,'dev':'lan1','flags':['self']},{'mac':M2,'dev':'phy0-ap0','master':'br-lan'},{'mac':M3,'dev':'lan3','master':'br-guest'},{'mac':'02:11:22:33:44:99','dev':'wan'},{'mac':'ff:ff:ff:ff:ff:ff','dev':'lan2'}],
 'neighbors':[{'dst':'10.0.0.20','dev':'br-lan','lladdr':M1,'state':['REACHABLE']},{'dst':'2001:0db8:0000:0000:0000:0000:0000:0002','dev':'br-lan','lladdr':M1,'state':['STALE']},{'dst':'10.0.0.21','dev':'br-lan','lladdr':M2,'state':['STALE']},{'dst':'10.1.0.2','dev':'br-guest','lladdr':M3,'state':['REACHABLE']},{'dst':'10.0.0.1','dev':'br-lan','lladdr':M3,'state':['STALE']},{'dst':'203.0.113.1','dev':'wan','lladdr':M3,'state':['REACHABLE']}],
@@ -52,6 +52,7 @@ def main():
   assert call(q='{"bad":"fixture"}')=={'ok':False,'error':'invalid'}
   x=call();assert x['ok'] and x['complete'] and x['flowComplete'],x
   assert len(x['devices'])==3,x
+  assert x['lan6']==['fd12:3456:789a::1','2001:db8::1']
   d={v['mac']:v for v in x['devices']}
   assert d[M1]['ports']==['lan1'] and d[M1]['ips']==['10.0.0.20','2001:db8::2'] and d[M1]['count']==3 and d[M1]['unmeasured']==1
   assert d[M2]['state']=='associated' and d[M2]['wifi']=='phy0-ap0' and d[M2]['count']==1 and d[M2]['unmeasured']==1

@@ -95,18 +95,31 @@ function previewIPv6(address,suffix){
  for(let i=0;i<words.length;){if(words[i]!=='0'){i++;continue;}let j=i;while(words[j]==='0')j++;if(j-i>len){best=i;len=j-i;}i=j;}
  return len>=2?words.slice(0,best).join(':')+'::'+words.slice(best+len).join(':'):words.join(':');
 }
-function current6Lease(d,leases){
- const rows=Array.isArray(leases?.dhcp6_leases)?leases.dhcp6_leases:[],addresses=d.ips||[];
- const matching=rows.filter(r=>typeof r.macaddr==='string'&&r.macaddr.toLowerCase()===d.mac||[r.ip6addr,r.ip6addrs,r.ipaddr,r.address].flat().some(a=>typeof a==='string'&&addresses.includes(a.split('/')[0])));
- const ids=[...new Set(matching.flatMap(r=>[r.ip6addr,r.ip6addrs,r.ipaddr,r.address].flat()).map(ipv6Suffix).filter(Boolean))];
- // Only propose a DHCPv6 lease, not a random SLAAC/privacy address.
- return ids.length===1?ids[0]:'';
+function norm6(a){const id=ipv6Suffix(a);return id?previewIPv6(a,id):null;}
+function dhcp6Addresses(d,leases,inventory,l){
+ const rows=Array.isArray(leases?.dhcp6_leases)?leases.dhcp6_leases:[],addresses=new Set((d.ips||[]).map(norm6).filter(Boolean));
+ const duid=v=>String(v||'').replaceAll(':','').split('%')[0].toLowerCase();
+ const ownDuid=cfg.list(l?.row?.duid).length===1?duid(cfg.list(l.row.duid)[0]):'';
+ const vals=r=>[r.ip6addr,r.ip6addrs,r.ipaddr,r.address].flat().map(norm6).filter(Boolean);
+ const matching=rows.filter(r=>{
+  const m=String(r.macaddr||'').toLowerCase();if(cfg.validMac(m))return m===d.mac;
+  if(ownDuid&&duid(r.duid)===ownDuid)return true;
+  return vals(r).some(a=>addresses.has(a)&&inventory?.ok&&inventory.complete&&inventory.devices.filter(o=>(o.ips||[]).some(x=>norm6(x)===a)).length===1&&inventory.devices.some(o=>o.key===d.key&&!o.ambiguous&&(o.ips||[]).some(x=>norm6(x)===a)));
+ });
+ return [...new Set(matching.flatMap(vals))];
 }
 function reservation(data,d,inventory,leases){
  const l=lease(data,d),net=localNet(data,d),dhcp=cfg.unique(cfg.sections(data,'dhcp','dhcp').filter(r=>r.interface==='lan'));
  const found=inventory?.ok&&inventory.complete&&inventory.devices.filter(x=>x.key===d.key&&x.mac===d.mac&&!x.ambiguous);
- const canEdit=!!net&&d.network==='lan'&&cfg.validMac(d.mac)&&!!dhcp&&Array.isArray(found)&&found.length===1&&!l.conflict;
- return {...l,canEdit,can4:canEdit&&dhcp.ignore!=='1'&&!['disabled','relay'].includes(dhcp.dhcpv4),can6:canEdit,suggestion4:(Array.isArray(leases?.dhcp_leases)?leases.dhcp_leases:[]).find(r=>String(r.macaddr||'').toLowerCase()===d.mac&&validLocal(r.ipaddr,net))?.ipaddr||(d.ips||[]).find(a=>validLocal(a,net))||'',suggestion6:current6Lease(d,leases),public6:(d.ips||[]).filter(a=>/^[23][0-9a-f]{3}:/i.test(a)),local6:(d.ips||[]).filter(a=>/^f[cd][0-9a-f]{2}:/i.test(a)),dhcp6:!!dhcp&&dhcp.ignore!=='1'&&dhcp.dhcpv6==='server'&&dhcp.dhcpv6_na!=='0'};
+ const elsewhere=inventory?.ok&&inventory.complete&&inventory.devices.some(x=>x.mac===d.mac&&(x.key!==d.key||x.ambiguous));
+ // A recorded graph node has a persisted MAC + interface identity; it
+ // need not be online to reserve an unused address on that same LAN.
+ const known=Array.isArray(found)&&(found.length===1||found.length===0&&d.historical===true&&!elsewhere);
+ const canEdit=!!net&&d.network==='lan'&&cfg.validMac(d.mac)&&!!dhcp&&known&&!l.conflict;
+ const assigned6=dhcp6Addresses(d,leases,inventory,l),ids=[...new Set(assigned6.map(ipv6Suffix).filter(Boolean))];
+ const prefixes=[...new Set((inventory?.ok&&Array.isArray(inventory.lan6)?inventory.lan6:[]).map(a=>ipv6Suffix(a)?previewIPv6(a,'1'):null).filter(Boolean))];
+ const unique6=a=>[...new Set(a.map(norm6).filter(Boolean))];
+ return {...l,canEdit,can4:canEdit&&dhcp.ignore!=='1'&&!['disabled','relay'].includes(dhcp.dhcpv4),can6:canEdit,suggestion4:(Array.isArray(leases?.dhcp_leases)?leases.dhcp_leases:[]).find(r=>String(r.macaddr||'').toLowerCase()===d.mac&&validLocal(r.ipaddr,net))?.ipaddr||(d.ips||[]).find(a=>validLocal(a,net))||'',suggestion6:ids.length===1?ids[0]:'',public6:unique6((d.ips||[]).filter(a=>/^[23][0-9a-f]{3}:/i.test(a))),local6:unique6((d.ips||[]).filter(a=>/^f[cd][0-9a-f]{2}:/i.test(a))),assigned6,prefixes,dhcp6:!!dhcp&&dhcp.ignore!=='1'&&dhcp.dhcpv6==='server'&&dhcp.dhcpv6_na!=='0'};
 }
 function reservationPlan(data,d,values,inventory,leases){
  const l=reservation(data,d,inventory,leases),net=localNet(data,d),hs=cfg.sections(data,'dhcp','host');

@@ -35,7 +35,14 @@ function create(opts){
  const reachable=d=>!!d&&(['associated','reachable'].includes(d.state)||opts.activity?.(d));
  const localAp=()=>{const a=live?.topology?.localAp;return a&&Number.isInteger(a.radios)&&a.radios>0&&['up','down','unknown'].includes(a.state)?a:null;};
  const localAssociated=d=>!!d&&d.state==='associated'&&!!d.wifi&&localAp()?.state==='up'&&Array.isArray(localAp()?.interfaces)&&localAp().interfaces.includes(d.wifi);
- const profileTarget=n=>n&&(observed(n)||n.mac&&n.device&&{key:M.endpoint(n),mac:n.mac,device:n.device,name:n.name,model:n.model});
+ const profileTarget=n=>{
+  if(!n||!n.mac||!n.device)return observed(n);
+  const historical=saved.some(x=>M.endpoint(x)===M.endpoint(n)&&x.mac===n.mac&&x.device===n.device);
+  const d=observed(n);
+  if(d&&d.key===M.endpoint(n))return {...d,historical};
+  if(d)return d;
+  return {key:M.endpoint(n),mac:n.mac,device:n.device,network:'lan',ips:[],name:n.name,model:n.model,historical};
+ };
  const nodeProfile=n=>{const d=profileTarget(n),p=d&&opts.profile?.(d),q=d&&pendingProfiles.get(d.key);return p&&q?{...p,alias:q.name,icon:q.kind==='auto'?icons.infer(q.name,d.name,d.model):q.kind,iconExplicit:q.kind!=='auto'}:p;};
  const nodeName=n=>{if(!n)return '—';const p=nodeProfile(n),d=observed(n);return p?.alias||(n?.kind==='terminal'&&d?labels(d):'')||n?.name||n?.model||kindName(n?.kind)||'—';};
  const nodeIcon=n=>{const p=nodeProfile(n);return p?.iconExplicit?p.icon:n.icon&&n.icon!=='auto'?n.icon:n.kind==='terminal'?(p?.icon||icons.infer(n.name,n.model)):ico(n.kind);};
@@ -148,14 +155,31 @@ function create(opts){
    if(reservation){
     v4=bindingField(tr('IPv4 静态绑定','IPv4 reservation'),q?.binding?.ip??reservation.ip,reservation.suggestion4,'',reservation.can4||reservation.canEdit&&!!reservation.ip);
     v6=bindingField(tr('IPv6 固定后缀','IPv6 fixed suffix'),q?.binding?.hostid??label6(reservation.hostid),label6(reservation.suggestion6),'::1234',reservation.can6);
-    const actualPublic=reservation.public6||[],actualLocal=reservation.local6||[],start6=v6.el.value;
+    const actualPublic=reservation.public6||[],actualLocal=reservation.local6||[],assigned=reservation.assigned6||[],prefixes=reservation.prefixes||[],start6=v6.el.value;
     const pub=E('div',{class:'pg-graph-ipv6-values'}),loc=E('div',{class:'pg-graph-ipv6-values'});
     const live=E('div',{class:'pg-graph-ipv6-current'},[
      E('div',{},[E('small',{},tr('公网 IPv6（GUA）','Global IPv6 (GUA)')),pub]),
      E('div',{},[E('small',{},tr('内网 IPv6（ULA）','Local IPv6 (ULA)')),loc])]);
-    function preview(){const val=v6.el.value.trim(),valid=!!label6(val)&&label6(val)!==label6(start6);
-     const show=(el,arr)=>{const values=[...new Set(arr.map(a=>{const next=valid?opts.previewIPv6?.(a,val):null;return next?next+' ('+tr('地址预览','Address preview')+')':a;}))];el.replaceChildren(...(values.length?values:[tr('未观察到','Not observed')]).map(a=>E('span',{},a)));};
-     show(pub,actualPublic);show(loc,actualLocal);}
+    function preview(){
+     const val=v6.el.value.trim(),valid=!!label6(val),changed=valid&&label6(val)!==label6(start6);
+     const isPublic=a=>/^[23][0-9a-f]{3}:/i.test(a),prefix=a=>opts.previewIPv6?.(a,'1')||a;
+     const show=(el,observed,public6)=>{
+      const leases=assigned.filter(a=>isPublic(a)===public6);
+      const actual=observed.filter(a=>!leases.includes(a));
+      const next=valid?prefixes.filter(a=>isPublic(a)===public6).map(a=>opts.previewIPv6?.(a,val)).filter(Boolean):[];
+      // Observed SLAAC/static addresses always remain unchanged. Replace
+      // only a known DHCPv6 lease when showing its new suffix; append a
+      // candidate on current LAN prefixes where DHCPv6 has no lease yet.
+      const lines=actual.map(a=>E('span',{},a));
+      for(const a of leases){
+       const replacement=changed?next.find(x=>prefix(x)===prefix(a)):null;
+       lines.push(E('span',{},replacement?replacement+' (DHCPv6 · '+tr('地址预览','Address preview')+')':a+' (DHCPv6)'));
+      }
+      for(const a of next)if(!leases.some(x=>prefix(x)===prefix(a)))lines.push(E('span',{},a+' (DHCPv6 · '+tr('地址预览','Address preview')+')'));
+      el.replaceChildren(...(lines.length?lines:[E('span',{},tr('未观察到','Not observed'))]));
+     };
+     show(pub,actualPublic,true);show(loc,actualLocal,false);
+    }
     v6.el.addEventListener('input',preview);preview();
     const state=E('small',{class:'pg-muted'},reservation.dhcp6?tr('DHCPv6 已启用','DHCPv6 enabled'):tr('DHCPv6 未启用','DHCPv6 disabled'));
     bindingHolder.append(E('div',{class:'pg-graph-binding'},[E('div',{class:'pg-graph-binding-heading'},[E('strong',{},tr('静态地址绑定','Static address reservation')),state]),E('div',{class:'pg-graph-binding-grid'},[v4.field,v6.field]),live,reservation.conflict?E('small',{class:'pg-muted'},tr('高级绑定记录 · 只读','Advanced reservation · read-only')):null]));

@@ -142,7 +142,7 @@ local function snapshot()
  local neigh=readjson('/sbin/ip -j neigh show 2>/dev/null',1024*1024)
  local fdb=readjson('/usr/sbin/bridge -j fdb show 2>/dev/null',1024*1024)
  local iface=readjson('/bin/ubus call network.interface dump 2>/dev/null',512*1024)
- local out={ok=true,complete=links~=nil and neigh~=nil and fdb~=nil and iface~=nil,devices={},flows={},flowComplete=true,sampleComplete=true}
+ local out={ok=true,complete=links~=nil and neigh~=nil and fdb~=nil and iface~=nil,devices={},flows={},flowComplete=true,sampleComplete=true,lan6={}}
  -- Interface membership, not interface naming alone, establishes local bridge.
  -- Basic LAN/guest only: exclude arbitrary WAN, VPN, IPTV bridge interfaces.
  local bridge,port,localMac,localIP,vlans,duplicates={},{},{},{},{},{}
@@ -165,6 +165,25 @@ local function snapshot()
   end
  end
  for d in pairs(duplicates) do bridge[d]=nil end
+ -- Current LAN addresses/prefix assignments, including delegated /60s whose
+ -- local-address identifies the actual SLAAC /64. Never infer a prefix from
+ -- an observed client address, which may be stale after a WAN renumber.
+ local seen6={}
+ for _,i in ipairs(iface and iface.interface or {}) do
+  local d=word(i.l3_device or i.device)
+  if i.interface=='lan' and i.up==true and d and bridge[d] and bridge[d].net=='lan' then
+   local function prefix(a)
+    if type(a)~='table' then return end
+    local x,mask=ip(a.address),tonumber(a.mask)
+    if x and mask and mask>=48 and mask<=64 and mask%1==0 and (x:match('^[23]%x%x%x:') or x:match('^f[cd]%x%x:')) and not seen6[x] and #out.lan6<16 then
+     seen6[x]=true;out.lan6[#out.lan6+1]=x
+    end
+   end
+   for _,a in ipairs(i['ipv6-address'] or {}) do prefix(a) end
+   for _,a in ipairs(i['ipv6-prefix-assignment'] or {}) do if type(a)=='table' then prefix(a['local-address']) end end
+  end
+ end
+
  for d,b in pairs(bridge) do
   vlans[b.master]=vlans[b.master] or {};vlans[b.master][b.vlan or 0]=d
  end

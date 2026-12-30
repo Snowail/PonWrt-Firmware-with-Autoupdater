@@ -51,6 +51,16 @@ const profile6={...d,ips:[...d.ips,'fd12::ab','fe80::abcd']},r6=m.reservation(da
 assert.deepEqual(r6.public6,['2001:db8::1']);assert.deepEqual(r6.local6,['fd12::ab']);
 assert(!r6.suggestion6); // no SLAAC suggestion without DHCPv6 lease
 assert.equal(m.reservation(data,profile6,{...s,devices:[profile6,g]},{...noLeases,dhcp6_leases:[{macaddr:d.mac,ip6addr:'fd12::ab',duid:'00030001020000000001'}]}).suggestion6,'ab');
+const off={...d,ips:[],historical:true},offInv={...s,devices:[g],lan6:['2001:db8::1','fd12:3456:789a::1','fe80::1']};
+assert(m.reservation(data,off,offInv,noLeases).canEdit);
+assert.deepEqual(m.reservationPlan(data,off,{ip:'10.0.0.31',hostid:'::beef'},offInv,noLeases)[0].values,{ip:'10.0.0.31',hostid:'beef'});
+assert(!m.reservationPlan(data,{...off,historical:false},{ip:'10.0.0.31'},offInv,noLeases));
+assert(!m.reservationPlan(data,off,{ip:'10.0.0.31'},{...offInv,devices:[g,{...d,key:'br-guest/'+d.mac,device:'br-guest',network:'guest'}]},noLeases));
+assert(!m.reservationPlan(data,off,{ip:'10.0.0.31'},{...offInv,devices:[{...g,ips:['10.0.0.31']}]},noLeases));
+assert(!m.reservationPlan(data,off,{ip:'10.0.0.31'},offInv,{...noLeases,dhcp_leases:[{ipaddr:'10.0.0.31',macaddr:g.mac}]}));
+assert.deepEqual(m.reservation(data,off,offInv,noLeases).prefixes,['2001:db8::1','fd12:3456:789a::1']);
+assert.deepEqual(m.reservation(data,profile6,{...s,devices:[profile6,g],lan6:offInv.lan6},{...noLeases,dhcp6_leases:[{macaddr:d.mac,ip6addrs:['fd12::ab/128','2001:db8::1/128']}]}).assigned6,['fd12::ab','2001:db8::1']);
+
 
 assert(m.forwardPlan(data,d,'10.0.0.20','tcp','8443','443',dyn,s)[0].values.dest_ip==='10.0.0.20');
 assert(!m.forwardPlan(data,d,'10.0.0.20','tcp','22','443',dyn,s));
