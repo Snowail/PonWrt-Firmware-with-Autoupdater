@@ -70,3 +70,17 @@
 .pg-graph-edit-fields>div{min-width:0}
 .pg-graph-edit-fields select,.pg-graph-edit-fields input{width:100%;min-width:0}
 .pg-graph-binding-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+
+/* Narrow topology: readable non-scaled cards, automatic responsive grid;
+   upstream labels replace cables until there is room for the full diagram. */
+.pg-graph-compact-viewport{max-height:none!important;overflow:visible;touch-action:auto}
+.pg-graph-compact-viewport .pg-graph-extent{height:auto!important;width:100%!important;overflow:visible}
+.pg-graph-compact{box-sizing:border-box;position:relative;display:grid;gap:8px;padding:12px;min-height:0;transform:none!important}
+.pg-graph-compact-group{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,190px),1fr));gap:8px;min-width:0}
+.pg-graph-compact-heading{color:var(--pg-muted);font-size:12px;font-weight:550;margin-top:4px}
+.pg-graph-compact .pg-graph-card{position:relative;inset:auto!important;width:100%!important;min-width:0}
+.pg-graph-compact .pg-graph-meta{font-size:11.5px}
+.pg-graph-zoom[hidden]{display:none!important}
+.pg-graph-edit-fields{display:grid;gap:12px}
+
+.pg-graph-icon-grid-infra{grid-template-columns:repeat(3,minmax(0,1fr))!important}

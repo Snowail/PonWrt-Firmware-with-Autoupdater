@@ -18,12 +18,12 @@ function create(opts){
  const holder=E('div',{class:'pg-graph-editor'}),viewport=E('div',{class:'pg-graph-viewport',tabindex:0,'aria-label':tr('网络拓扑图，可滚动查看','Scrollable network topology')}),extent=E('div',{class:'pg-graph-extent'}),canvas=E('div',{class:'pg-graph-canvas'}),toolbar=E('div',{class:'pg-graph-actions'}),status=E('p',{class:'pg-graph-status','aria-live':'polite'}),inspector=E('div',{class:'pg-graph-inspect'});
  const style=E('link',{rel:'stylesheet',href:L.resource('ponwrt/topology.css')});holder.append(style,toolbar,viewport,inspector,status);viewport.append(extent);extent.append(canvas);
  const pendingProfiles=new Map();
- let saved=[],draft=[],savedPos={},draftPos={},revision=0,loaded=false,failed=false,dirty=false,live=null,portSamples=null,labels=()=>'',selected=null,picked=null,dragFrom=null,ports=[],visual=[],saving=false,touch=null,pan=null,suppressClick=null,zoom=1,autoFit=true,intrinsicW=0,intrinsicH=0,centerBank=()=>{},previewMove=null,dragOffset=null;
- const hint=tr('拖动卡片到空白处调整位置；拖到上游设备更改接入。空格键或长按拾取，方向键移动。','Drag a card onto blank canvas to move it, or onto an upstream device to reparent. Space or long press picks up; use arrows to move.');
+ let saved=[],draft=[],revision=0,loaded=false,failed=false,dirty=false,live=null,portSamples=null,labels=()=>'',selected=null,picked=null,dragFrom=null,ports=[],visual=[],saving=false,touch=null,pan=null,suppressClick=null,zoom=1,autoFit=true,intrinsicW=0,intrinsicH=0,centerBank=()=>{};
+ const hint=tr('将设备拖到新的上游卡片即可更改接入，布局自动整理。空格键或长按拾取后选择上游。','Drag a device onto an upstream card to reconnect. Layout is automatic. Space or long press picks up; then choose an upstream.');
  const zoomLabel=E('span',{class:'pg-graph-zoom-label','aria-live':'polite'},'100%');
  function updateScale(){extent.style.width=Math.max(1,intrinsicW*zoom)+'px';extent.style.height=Math.max(1,intrinsicH*zoom)+'px';canvas.style.transform='scale('+zoom+')';zoomLabel.textContent=Math.round(zoom*100)+'%';}
  function setZoom(next,x=viewport.clientWidth/2,y=viewport.clientHeight/2){autoFit=false;const old=zoom,px=(viewport.scrollLeft+x)/old,py=(viewport.scrollTop+y)/old;zoom=Math.max(.03,Math.min(1.75,next));render();viewport.scrollLeft=px*zoom-x;viewport.scrollTop=py*zoom-y;centerBank();}
- const zoomTools=E('div',{class:'pg-graph-zoom'},[button('−',()=>setZoom(zoom/1.2)),zoomLabel,button('+',()=>setZoom(zoom*1.2)),button(tr('适应画布','Fit canvas'),()=>{autoFit=true;render();viewport.scrollLeft=0;viewport.scrollTop=0;centerBank();})]);
+ const zoomTools=E('div',{class:'pg-graph-zoom'},[button('−',()=>setZoom(zoom/1.2)),zoomLabel,button('+',()=>setZoom(zoom*1.2)),button(tr('恢复默认','Reset zoom'),()=>{autoFit=true;render();viewport.scrollLeft=0;viewport.scrollTop=0;centerBank();})]);
  zoomTools.children[0].setAttribute('aria-label',tr('缩小','Zoom out'));zoomTools.children[2].setAttribute('aria-label',tr('放大','Zoom in'));
  viewport.addEventListener('wheel',e=>{if(!e.ctrlKey)return;e.preventDefault();const b=viewport.getBoundingClientRect();setZoom(zoom*(e.deltaY<0?1.12:1/1.12),e.clientX-b.left,e.clientY-b.top);},{passive:false});
  let centerPending=false;viewport.addEventListener('scroll',()=>{if(centerPending)return;centerPending=true;requestAnimationFrame(()=>{centerPending=false;centerBank();});},{passive:true});
@@ -101,10 +101,10 @@ function create(opts){
   // No auto terminal can quietly become a parent; convert explicitly first.
   g.push(normalize(n));return true;
  }
- const canPlace=id=>!!id&&!ports.includes(id)&&visual.some(n=>n.id===id);
+ const canPlace=id=>canMove(id);
  const canMove=id=>!!id&&!ports.includes(id)&&id!==LOCAL_AP&&visual.some(n=>n.id===id&&!n.local&&!n.localClient);
  const canParent=id=>ports.includes(id)||visual.some(n=>n.id===id&&!n.local&&!n.localClient&&['switch','ap','router'].includes(n.kind));
- function choose(id){picked=id;render();note(tr('已拾取设备，选择空白处或新的上游。按 Esc 取消。','Device picked. Choose blank space or new upstream; Escape cancels.'));}
+ function choose(id){picked=id;render();note(tr('已拾取设备，选择新的上游。按 Esc 取消。','Device picked. Choose a new upstream; Escape cancels.'));}
  function connect(parent,child){
   if(!editable()||!canParent(parent)||!canMove(child)||parent===child){note(tr('请选择有效的上游 LAN、交换机、AP 或路由器。','Choose a valid upstream LAN, switch, AP or router.'));return false;}
   if(draft.some(n=>n.id===child&&n.parent===parent)){picked=null;render();note(tr('设备已连接到该上游。','Device already uses that upstream.'));return true;}
@@ -119,16 +119,13 @@ function create(opts){
   const original=profileTarget(n),problem=E('p',{'aria-live':'polite',class:'pg-muted'});
   let target=null,p=null,reservation=null,initialName='',initialIcon='auto',profileIcons=null,v4=null,v6=null,busy=false;
   const names=field(tr('名称','Name'),'',40),models=field(tr('型号（可选）','Model (optional)'),n?.model||'',40);
-  const terminalChoices=devs().filter(d=>!localAssociated(d)&&!visual.some(x=>x.manual&&x.mac===d.mac&&x.id!==n?.id));
-  const device=E('select',{'aria-label':tr('复用已检测设备','Reuse detected device')},[E('option',{value:''},tr('自定义设备（未检测）','Custom device (not detected)')),...terminalChoices.map(d=>E('option',{value:d.key},labels(d)+' · '+d.mac))]);
-  if(n?.device){if(!terminalChoices.some(d=>d.key===M.endpoint(n)))device.append(E('option',{value:M.endpoint(n)},nodeName(n)+' · '+n.mac));device.value=M.endpoint(n);device.disabled=true;}
   const types=E('select',{'aria-label':tr('类型','Type')});
   function fillTypes(d,kind){
    types.replaceChildren(...M.kinds.filter(k=>k!=='other'&&(k!=='terminal'||!!d)).map(k=>E('option',{value:k},kindName(k))));
    if(kind==='other')types.prepend(E('option',{value:'other',disabled:true},tr('原有设备类型','Original device type')));
    types.value=kind||'switch';if(!types.value)types.value='switch';
   }
-  function iconPicker(initial,autoIcon,disabled=false){let picked=initial;const keys=['auto',...Object.keys(icons.presets)];const buttons=keys.map(k=>{const b=E('button',{type:'button',class:'btn pg-graph-icon-choice','aria-pressed':String(k===picked)},[icons.node(k==='auto'?autoIcon:k),E('small',{},k==='auto'?tr('自动识别','Automatic'):tr(icons.chinese[k],icons.presets[k]))]);b.disabled=disabled;b.addEventListener('click',()=>{picked=k;buttons.forEach((x,i)=>x.setAttribute('aria-pressed',String(keys[i]===k)));});return b;});return {node:E('div',{class:'pg-graph-icon-grid'},buttons),value:()=>picked};}
+  function iconPicker(initial,autoIcon,disabled=false,manual=false){const keys=manual?['switch','ap','router']:['auto',...Object.keys(icons.presets)];let picked=keys.includes(initial)?initial:manual?autoIcon:'auto';const buttons=keys.map(k=>{const b=E('button',{type:'button',class:'btn pg-graph-icon-choice','aria-pressed':String(k===picked)},[icons.node(k==='auto'?autoIcon:k),E('small',{},k==='auto'?tr('自动识别','Automatic'):tr(icons.chinese[k],icons.presets[k]))]);b.disabled=disabled;b.addEventListener('click',()=>{picked=k;buttons.forEach((x,i)=>x.setAttribute('aria-pressed',String(keys[i]===k)));});return b;});return {node:E('div',{class:'pg-graph-icon-grid'+(manual?' pg-graph-icon-grid-infra':'')},buttons),value:()=>picked,choose:k=>{if(keys.includes(k)){picked=k;buttons.forEach((x,i)=>x.setAttribute('aria-pressed',String(keys[i]===k)));}}};}
   function bindingField(label,initial,suggestion,example,enabled){
    const el=E('input',{type:'text',value:initial||'',placeholder:suggestion||example,maxlength:label.includes('IPv4')?15:22,'aria-label':label});el.disabled=!enabled;
    let touched=!!initial;el.addEventListener('input',()=>{touched=true;});
@@ -136,7 +133,7 @@ function create(opts){
    const hint=initial?tr('清空以取消当前绑定。','Clear to remove the existing reservation.'):suggestion?tr('点击输入框采用当前分配地址，保持留空则不绑定。','Click to use the current assignment; leave blank for no reservation.'):tr('留空则不绑定。','Leave blank for no reservation.');
    return {el,field:controls.field(label,el,{hint}),value:()=>enabled?el.value.trim():undefined};
   }
-  const iconHolder=E('div',{}),bindingHolder=E('div',{}),label6=opts.hostIdLabel||(()=>''),headerFields=E('div',{class:'pg-graph-binding-grid pg-graph-edit-fields'},[controls.field(tr('复用已检测设备','Reuse detected device'),device),names[0],controls.field(tr('类型','Type'),types),models[0]]);
+  const iconHolder=E('div',{}),bindingHolder=E('div',{}),label6=opts.hostIdLabel||(()=>''),headerFields=E('div',{class:'pg-graph-edit-fields'},[names[0],E('div',{class:'pg-graph-binding-grid'},[controls.field(tr('类型','Type'),types),models[0]])]);
   function refreshFields(d,kind){
    target=d;p=target&&opts.profile?.(target);reservation=target&&opts.reservation?.(target);
    const q=target&&pendingProfiles.get(target.key);
@@ -145,7 +142,7 @@ function create(opts){
    names[1].value=initialName;names[1].disabled=!!p?.conflict;
    fillTypes(target,kind);types.disabled=!!n?.localClient;models[1].disabled=!!n?.localClient;
    initialIcon=target?(q?.kind||(p?.iconExplicit?p.icon:'auto')):n?.icon||'auto';
-   profileIcons=iconPicker(initialIcon,target?p?.icon||ico(types.value):ico(types.value),!!p?.conflict);
+   profileIcons=iconPicker(initialIcon,target?p?.icon||ico(types.value):ico(types.value),!!p?.conflict,!target&&['switch','ap','router'].includes(types.value));
    iconHolder.replaceChildren(E('small',{class:'pg-muted'},tr('设备图标','Device icon')),profileIcons.node);
    v4=v6=null;bindingHolder.replaceChildren();
    if(reservation){
@@ -157,7 +154,7 @@ function create(opts){
      E('div',{},[E('small',{},tr('公网 IPv6（GUA）','Global IPv6 (GUA)')),pub]),
      E('div',{},[E('small',{},tr('内网 IPv6（ULA）','Local IPv6 (ULA)')),loc])]);
     function preview(){const val=v6.el.value.trim(),valid=!!label6(val)&&label6(val)!==label6(start6);
-     const show=(el,arr)=>{const values=[...new Set(arr.map(a=>{const next=valid?opts.previewIPv6?.(a,val):null;return next?next+' ('+tr('地址预览','Address preview')+')':a;}))];el.replaceChildren(...(values.length?values:['—']).map(a=>E('span',{},a)));};
+     const show=(el,arr)=>{const values=[...new Set(arr.map(a=>{const next=valid?opts.previewIPv6?.(a,val):null;return next?next+' ('+tr('地址预览','Address preview')+')':a;}))];el.replaceChildren(...(values.length?values:[tr('未观察到','Not observed')]).map(a=>E('span',{},a)));};
      show(pub,actualPublic);show(loc,actualLocal);}
     v6.el.addEventListener('input',preview);preview();
     const state=E('small',{class:'pg-muted'},reservation.dhcp6?tr('DHCPv6 已启用','DHCPv6 enabled'):tr('DHCPv6 未启用','DHCPv6 disabled'));
@@ -165,19 +162,19 @@ function create(opts){
    }
   }
   refreshFields(original,n?.kind||'switch');
-  device.addEventListener('change',()=>refreshFields(devs().find(d=>d.key===device.value)||null,types.value));
+  types.addEventListener('change',()=>{if(!target)profileIcons.choose(ico(types.value));});
   async function done(){
    if(busy)return;busy=true;problem.textContent='';
    try{
-    const reused=devs().find(d=>d.key===device.value),prior=n||visual.find(x=>x.mac===reused?.mac);
+    const prior=n;
     const name=names[1].value.trim(),model=models[1].value.trim(),kind=types.value,icon=profileIcons.value();
-    if(!prior&&!reused&&!name&&!model){problem.textContent=tr('请输入设备名称或型号。','Enter a name or model.');return;}
-    const topologyChanged=!prior||(!n&&!!reused)||(!n?.localClient&&(kind!==prior.kind||model!==(prior.model||'')||!target&&(name!==(prior.name||'')||icon!==(prior.icon||'auto'))||!!target&&!prior.device));
+    if(!prior&&!name&&!model){problem.textContent=tr('请输入设备名称或型号。','Enter a name or model.');return;}
+    const topologyChanged=!prior||(!n?.localClient&&(kind!==prior.kind||model!==(prior.model||'')||!target&&(name!==(prior.name||'')||icon!==(prior.icon||'auto'))||!!target&&!prior.device));
     let g=null,id=prior?.id;
     if(topologyChanged){
      id=id||'n-'+Array.from(crypto.getRandomValues(new Uint32Array(2))).map(x=>x.toString(16)).join('');
      g=M.copy(draft);if(prior&&!promote(g,prior.id))return;
-     const values=M.make(id,kind,{name:target?(prior?.name||labels(target)||name):name,model,ssid:kind==='ap'?prior?.ssid||'':'',device:prior?.device||reused?.device||'',mac:prior?.mac||reused?.mac||'',parent:prior?.parent||'',port:prior?.port||'',...(!target&&icon!=='auto'?{icon}:{})});
+     const values=M.make(id,kind,{name:target?(prior?.name||labels(target)||name):name,model,ssid:kind==='ap'?prior?.ssid||'':'',device:prior?.device||'',mac:prior?.mac||'',parent:prior?.parent||'',port:prior?.port||'',...(!target&&icon!=='auto'?{icon}:{})});
      g=g.filter(x=>x.id!==id);g.push(values);
      if(!M.validate(g,ports)){problem.textContent=tr('设备重复、类型或连线不符合要求。','Check duplicate device, type and links.');return;}
     }
@@ -199,7 +196,7 @@ function create(opts){
   ui.showModal(n?tr('编辑设备','Edit device'):tr('添加拓扑设备','Add topology device'),[content]);
  }
  function select(id,allowPick=false){if(picked&&allowPick){if(picked===id){picked=null;render();note(hint);}else connect(id,picked);return;}selected=id;render();const n=visual.find(x=>x.id===id);if(n)opts.onSelect?.(observed(n));}
- function reset(){draft=M.copy(saved);draftPos={...savedPos};pendingProfiles.clear();dirty=false;picked=null;propagate();note(tr('已取消未保存的变更。','Unsaved changes discarded.'));}
+ function reset(){draft=M.copy(saved);pendingProfiles.clear();dirty=false;picked=null;propagate();note(tr('已取消未保存的变更。','Unsaved changes discarded.'));}
  async function load(){
   try{const r=await read();const n=Array.isArray(r?.nodes)?r.nodes:r?.nodes&&Object.keys(r.nodes).length===0?[]:null;
    if(!r?.ok||!n||!Number.isInteger(r.revision))throw Error('read');
@@ -207,11 +204,11 @@ function create(opts){
    if(!ps.length||!M.validate(n,ps))throw Error('validate');// Native luci.jsonc encodes an empty Lua table as [].
    // Normalize that wire representation only; malformed nonempty arrays
    // still fail strict position validation.
-   const rawPos=r.positions,pos=rawPos===undefined||Array.isArray(rawPos)&&rawPos.length===0?{}:rawPos;if(!M.positions(pos))throw Error('positions');ports=ps;saved=M.copy(n);draft=M.copy(n);savedPos={...pos};draftPos={...pos};revision=r.revision;loaded=true;failed=false;dirty=false;pendingProfiles.clear();propagate();note(hint);
+   const rawPos=r.positions,pos=rawPos===undefined||Array.isArray(rawPos)&&rawPos.length===0?{}:rawPos;if(!M.positions(pos))throw Error('positions');ports=ps;saved=M.copy(n);draft=M.copy(n);revision=r.revision;loaded=true;failed=false;dirty=false;pendingProfiles.clear();propagate();note(hint);
   }catch(e){failed=true;loaded=true;propagate();note(tr('拓扑配置读取失败，已保留原配置。','Unable to load topology; the existing configuration is preserved.'));}
  }
  async function persist(ack=false){
-  if(!editable()||!dirty&&!pendingProfiles.size||!M.validate(draft,ports)||!M.positions(draftPos))return;
+  if(!editable()||!dirty&&!pendingProfiles.size||!M.validate(draft,ports))return;
   if(!dirty){saving=true;render();try{await applyQueued();}finally{saving=false;render();}return;}
   if(ack!==true){
    const parents=new Set(visual.map(n=>n.parent).filter(Boolean)),isolated=visual.filter(n=>!n.local&&!n.parent&&!parents.has(n.id));
@@ -225,18 +222,29 @@ function create(opts){
   }
   if(revision===0){const migrated=M.copy(draft);for(const n of visual.filter(x=>x.legacy))promote(migrated,n.id);if(M.validate(migrated,ports))draft=migrated;}
   saving=true;render();
-  try{const r=await save(revision,JSON.stringify(draft),JSON.stringify(draftPos));if(!r?.ok||r.revision!==revision+1){note(r?.error==='stale'?tr('其他会话已修改拓扑，请重新加载后编辑。','Another session changed the diagram; reload before editing.'):tr('保存失败，请检查后重试。','Save failed; check and retry.'));return;}
-   saved=M.copy(draft);savedPos={...draftPos};revision=r.revision;dirty=false;note(tr('拓扑已保存。','Topology saved.'));opts.onChange?.();if(pendingProfiles.size)await applyQueued();
+  try{const r=await save(revision,JSON.stringify(draft),JSON.stringify({}));if(!r?.ok||r.revision!==revision+1){note(r?.error==='stale'?tr('其他会话已修改拓扑，请重新加载后编辑。','Another session changed the diagram; reload before editing.'):tr('保存失败，请检查后重试。','Save failed; check and retry.'));return;}
+   saved=M.copy(draft);revision=r.revision;dirty=false;note(tr('拓扑已保存。','Topology saved.'));opts.onChange?.();if(pendingProfiles.size)await applyQueued();
   }catch(e){note(tr('保存失败，请重试。','Save failed; retry.'));}finally{saving=false;render();}
  }
  async function applyQueued(){if(!pendingProfiles.size)return;const entries=[...pendingProfiles.values()];if(await opts.applyProfiles?.(entries,status)){pendingProfiles.clear();propagate();}}
- function render(fitPass=false){
-  if(autoFit&&!fitPass)zoom=1;
-  toolbar.replaceChildren(...[button(tr('添加设备','Add device'),()=>edit(null),'add',!editable()),button(tr('整理拓扑','Organize topology'),()=>{if(Object.keys(draftPos).length){draftPos={};dirty=true;}picked=null;render();note(tr('拓扑已整理，连接关系未改变。','Topology organized; links unchanged.'));},'secondary',!editable()),button(tr('保存拓扑','Save topology'),()=>persist(),'primary',!editable()||!dirty&&!pendingProfiles.size),button(tr('撤销未保存修改','Discard changes'),reset,'secondary',!dirty&&!pendingProfiles.size||saving),failed?button(tr('重新读取','Reload'),load):null,E('span',{class:'pg-muted'},dirty||pendingProfiles.size?tr('未保存','Unsaved'):revision?tr('已保存','Saved'):tr('检测视图','Detected view')),zoomTools].filter(Boolean));
+ function render(){
+  if(autoFit)zoom=1;
+  toolbar.replaceChildren(...[button(tr('添加设备','Add device'),()=>edit(null),'add',!editable()),button(tr('保存拓扑','Save topology'),()=>persist(),'primary',!editable()||!dirty&&!pendingProfiles.size),button(tr('撤销未保存修改','Discard changes'),reset,'secondary',!editable()||!dirty&&!pendingProfiles.size),failed?button(tr('重新读取','Reload'),load):null,E('span',{class:'pg-muted'},dirty||pendingProfiles.size?tr('未保存','Unsaved'):revision?tr('已保存','Saved'):tr('检测视图','Detected view')),zoomTools].filter(Boolean));
   const active=document.activeElement?.dataset?.node,oldScroll=viewport.scrollLeft,oldTop=viewport.scrollTop,nodes=visual,by=new Map(nodes.map(n=>[n.id,n])),allPorts=ports.length?ports:['lan1','lan2','lan3','lan4'];
-  const physicalW=viewport.clientWidth||650,mobile=physicalW<760,viewportW=physicalW/zoom,colors={lan1:'#79a891',lan2:'#7a9bb0',lan3:'#c39a6c',lan4:'#ab91b9',[LOCAL_AP]:'#8faaa8'};
-  const scale=mobile?1:Math.max(1,Math.min(1.22,physicalW/1020)),lanH=Math.round(80*scale),nodeH=Math.round(64*scale),infraH=Math.round(82*scale),cardGap=Math.round(9*scale),terminalGap=Math.round(16*scale);
-  const rootW=mobile?Math.max(190,Math.min(260,physicalW-42)):Math.max(210,Math.min(290,Math.round(physicalW*.235))),nodeW=mobile?Math.max(156,Math.min(238,physicalW-62)):Math.max(220,Math.min(298,Math.round(physicalW*.209)));
+  const physicalW=viewport.clientWidth||650,colors={lan1:'#79a891',lan2:'#7a9bb0',lan3:'#c39a6c',lan4:'#ab91b9',[LOCAL_AP]:'#8faaa8'};
+  // Estimate the necessary columns from topology, not browser scale. Cards
+  // use constant heights and typography; if minimum widths cannot fit, use a
+  // responsive flow grid with upstream labels and no cables.
+  const routeDepth=n=>{let depth=0,k=n;const seen=new Set();while(k&&!seen.has(k.id)){seen.add(k.id);if(k.kind!=='terminal')depth++;k=by.get(k.parent);}return depth;};
+  const midDepthEstimate=Math.max(0,...nodes.map(routeDepth)),terminalsEstimate=nodes.filter(n=>n.kind==='terminal');
+  const directEstimate=midDepthEstimate===0&&terminalsEstimate.length>0&&terminalsEstimate.length<=4&&terminalsEstimate.every(n=>allPorts.includes(n.parent))&&new Set(terminalsEstimate.map(n=>n.parent)).size===terminalsEstimate.length;
+  const slotsEstimate=Math.max(1,midDepthEstimate+(midDepthEstimate===0&&!directEstimate&&terminalsEstimate.length>1?2:1));
+  const mobile=physicalW<Math.max(540,190+slotsEstimate*170+slotsEstimate*28+32);
+  if(mobile)zoom=1;
+  zoomTools.hidden=mobile;viewport.classList.toggle('pg-graph-compact-viewport',mobile);
+  const viewportW=physicalW/zoom,lanH=84,nodeH=66,infraH=84,cardGap=9,terminalGap=16;
+  const rootW=mobile?190:Math.max(190,Math.min(290,Math.round(physicalW*.235)));
+  const nodeW=mobile?170:Math.max(170,Math.min(298,Math.floor((physicalW-rootW-slotsEstimate*28-32)/slotsEstimate)));
   const coords=new Map(),childMap=new Map(),routes=new Map(),visited=new Set(),pad=10;
   for(const n of nodes){if(!childMap.has(n.parent))childMap.set(n.parent,[]);childMap.get(n.parent).push(n);routes.set(n.id,M.route(nodes,n.id,[...allPorts,LOCAL_AP]));}
   for(const items of childMap.values())items.sort((a,b)=>Number(a.kind==='terminal')-Number(b.kind==='terminal')||nodeName(a).localeCompare(nodeName(b)));
@@ -245,7 +253,7 @@ function create(opts){
   allPorts.forEach((p,i)=>coords.set(p,{x:left,y:pad+i*(lanH+cardGap),w:rootW,h:lanH,port:true,index:i}));
   const unlinked=nodes.filter(n=>!n.parent||!allPorts.includes(n.parent)&&!by.has(n.parent));
   let maxX=left+rootW,sizeH;
-  canvas.classList.toggle('pg-graph-vertical',mobile);
+  canvas.classList.toggle('pg-graph-compact',mobile);
   if(mobile){
    let y=pad+groupH+26;
    function place(n,depth){if(visited.has(n.id))return;visited.add(n.id);
@@ -269,7 +277,7 @@ function create(opts){
    const midDepth=Math.max(0,...midCols.keys()),directRoots=terminals.map(n=>allPorts.includes(n.parent)?n.parent:null);
    const compactDirect=midDepth===0&&terminals.length>0&&terminals.length<=4&&directRoots.every(Boolean)&&new Set(directRoots).size===terminals.length;
    const termCols=midDepth===0&&!compactDirect&&terminals.length>1?2:1,slots=midDepth+termCols;
-   const gap=compactDirect?44:Math.max(36,Math.floor((viewportW-rootW-slots*nodeW-2*pad-12)/Math.max(1,slots)));
+   const gap=compactDirect?44:Math.max(28,Math.floor((viewportW-rootW-slots*nodeW-2*pad-12)/Math.max(1,slots)));
    const offset=compactDirect?Math.max(0,(viewportW-rootW-nodeW-gap-2*pad-12)/2):0;
    if(offset)for(const p of allPorts)coords.get(p).x+=offset;
    const startX=left+offset+rootW+gap,terminalX=startX+midDepth*(nodeW+gap),terminalW=termCols*nodeW+(termCols-1)*gap;
@@ -319,26 +327,7 @@ function create(opts){
    }
   }
   const sizeW=Math.max(maxX+pad+(mobile?28:0),viewportW);
-  // Measure the natural responsive layout at 100% before fitting; the
-  // second layout pass keeps both edge columns centered at the fitted scale.
-  // Manual zoom remains authoritative until the Fit canvas button is used.
-  if(autoFit&&!fitPass&&viewport.clientWidth){
-   const style=getComputedStyle(viewport),maxH=parseFloat(style.maxHeight)||590;
-   const availableH=Math.max(1,maxH-parseFloat(style.borderTopWidth||0)-parseFloat(style.borderBottomWidth||0));
-   const next=Math.max(.03,Math.min(1,physicalW/sizeW,availableH/sizeH));
-   if(next<.999){zoom=next;return render(true);}
-  }
-  // Positions use a normalized free area, independent of screen/zoom.
-  // LAN still belongs to the automatic left bank. Mobile keeps the
-  // vertical organizer for navigation; saved desktop positions are intact.
-  const freeLeft=mobile?pad:left+rootW+14;
-  const freeRect=c=>({left:freeLeft,right:Math.max(freeLeft,sizeW-c.w-pad),top:pad,bottom:Math.max(pad,sizeH-c.h-pad)});
-  const normalized=(c,px,py)=>{const z=freeRect(c),clamp=v=>Math.max(0,Math.min(1,v));return {x:Math.round(clamp((px-z.left)/Math.max(1,z.right-z.left))*10000),y:Math.round(clamp((py-z.top)/Math.max(1,z.bottom-z.top))*10000)};};
-  const applyPosition=(c,pos)=>{const z=freeRect(c);c.x=z.left+(z.right-z.left)*pos.x/10000;c.y=z.top+(z.bottom-z.top)*pos.y/10000;};
-  // Mobile uses the same normalized positions when manually rearranged; the
-  // default vertical auto layout remains useful on narrow screens.
-  for(const [id,pos] of Object.entries(draftPos)){const c=coords.get(id);if(c&&!c.port)applyPosition(c,pos);}
-  intrinsicW=sizeW;intrinsicH=sizeH;canvas.style.width=sizeW+'px';canvas.style.height=sizeH+'px';canvas.style.setProperty('background','radial-gradient(circle at 6px 8px, var(--pg-stroke) .7px, transparent .85px) 0 0 / 16px 16px, var(--pg-surface2)','important');updateScale();canvas.replaceChildren();
+  intrinsicW=sizeW;intrinsicH=sizeH;canvas.style.width=sizeW+'px';canvas.style.height=sizeH+'px';canvas.style.setProperty('background','radial-gradient(circle at 6px 8px, var(--pg-stroke) .7px, transparent .85px) 0 0 / 16px 16px, var(--pg-surface2)','important');updateScale();if(mobile){extent.style.width='100%';extent.style.height='auto';canvas.style.width='100%';canvas.style.height='auto';canvas.style.transform='none';}canvas.replaceChildren();
   const wires=svg('svg',{class:'pg-graph-wires',viewBox:'0 0 '+sizeW+' '+sizeH,'aria-hidden':'true'});wires.style.setProperty('background','transparent','important');
   const branch=n=>n.local?LOCAL_AP:routes.get(n.id)?.port||null;
   const portRow=p=>portSamples?.rows?.get(p)||null;
@@ -385,14 +374,8 @@ function create(opts){
    const f=visibleRect(a),q=visibleRect(b);if(!f||!q)return;
    const cy=q.y+q.h/2;
    let d;
-   // On mobile, all cards occupy a single vertical sequence. Run the
-   // cables through a reserved gutter beyond every card rather than
-   // crossing a different card between the parent and child.
-   if(mobile&&!Object.keys(draftPos).length&&!previewMove){const rail=maxX+7+(f.port?f.index:Math.max(0,nodes.findIndex(n=>n.id===a))%4)*4;d='M '+(f.x+f.w)+' '+(f.y+f.h/2)+' H '+rail+' V '+cy+' H '+(q.x+q.w);}
-   else{
-    const obstacles=[...coords.keys()].filter(id=>id!==a&&id!==b).map(visibleRect).filter(Boolean);
-    d=Object.keys(draftPos).length||previewMove?M.freeWirePath(f,q,obstacles,sizeW,sizeH):M.wirePath(f,q,obstacles,sizeH,cy);
-   }
+   const obstacles=[...coords.keys()].filter(id=>id!==a&&id!==b).map(visibleRect).filter(Boolean);
+   d=M.wirePath(f,q,obstacles,sizeH,cy);
    if(!d)return;
    const path=svg('path',{class:'pg-graph-wire pg-wire-'+state,d,'data-from':a,'data-to':b});path.style.setProperty('--pg-branch',color(p));wires.append(path);
    if(flow){const motion=svg('path',{class:'pg-wire-flow',d});motion.style.setProperty('--pg-branch',color(p));wires.append(motion);}
@@ -401,45 +384,24 @@ function create(opts){
    const p=branch(n),stale=staled(n),manual=n.manual||n.legacy,active=!!p&&!stale&&(p===LOCAL_AP?localAp()?.state==='up':portRow(p)?.carrier==='1')&&observedActive(n);
    return [n.parent,n.id,p,stale?'stale':manual?'manual':active?'actual':'unknown',active];
   });
-  function drawWires(){wires.replaceChildren();for(const args of wireSpecs)wire(...args);}
-  canvas.append(wires);
+  function drawWires(){if(mobile)return;wires.replaceChildren();for(const args of wireSpecs)wire(...args);}
+  if(!mobile)canvas.append(wires);
   const flex=(...a)=>E('span',{class:'pg-graph-row'},a);
   const dot=(v,label)=>E('i',{class:'pg-graph-dot pg-graph-dot-'+v,title:label,role:'img','aria-label':label});
   const val=(v,down)=>E('span',{class:'pg-graph-rate'+(down&&Number.isFinite(v)&&v>0?' pg-graph-rate-active':'')},(down?'↓ ':'↑ ')+rateText(v));
   function position(el,c,p,tone){el.style.left=c.x+'px';el.style.top=c.y+'px';el.style.width=c.w+'px';el.style.height=c.h+'px';el.style.setProperty('--pg-branch',color(p));el.dataset.tone=tone;return el;}
-  const clampPosition=(id,px,py)=>{const c=coords.get(id);if(!c||c.port)return null;const pos=normalized(c,px,py),next={...c};applyPosition(next,pos);return {pos,next};};
-  function commitPosition(id,px,py,keepPicked=false){
-   if(!editable()||!canPlace(id))return false;
-   const v=clampPosition(id,px,py);if(!v)return false;
-   const {pos}=v; // Manual placement is authoritative, even if cards overlap.
-   const updated={...draftPos,[id]:pos};if(!M.positions(updated)){note(tr('位置记录已满，请先整理拓扑。','Position storage full; organize the topology first.'));return false;}
-   draftPos=updated;dirty=true;picked=keepPicked?id:null;selected=id;render();note(tr('位置已调整，保存后保留。','Position changed; save to retain it.'));return true;
-  }
-  const pointerPosition=(e,id,offset)=>{const b=canvas.getBoundingClientRect(),c=coords.get(id);return [(e.clientX-b.left)/zoom-(offset?.x??c.w/2),(e.clientY-b.top)/zoom-(offset?.y??c.h/2)];};
-  canvas.ondragover=e=>{
-   if(!dragFrom||!canPlace(dragFrom)||e.target!==canvas)return;e.preventDefault();e.dataTransfer.dropEffect='move';
-   const [px,py]=pointerPosition(e,dragFrom,dragOffset),v=clampPosition(dragFrom,px,py);if(!v)return;
-   if(!previewMove)previewMove={id:dragFrom,initial:{...coords.get(dragFrom)}};
-   Object.assign(coords.get(dragFrom),v.next);
-   if(!previewMove.pending){previewMove.pending=true;requestAnimationFrame(()=>{if(previewMove){previewMove.pending=false;drawWires();}});}
-  };
-  canvas.ondrop=e=>{
-   if(e.target!==canvas||!dragFrom)return;e.preventDefault();const id=dragFrom,[px,py]=pointerPosition(e,id,dragOffset);dragFrom=null;previewMove=null;dragOffset=null;commitPosition(id,px,py);
-  };
-  canvas.onclick=e=>{if(e.target===canvas&&picked&&canPlace(picked)){const [px,py]=pointerPosition(e,picked,null);commitPosition(picked,px,py);}};
   function interaction(el,id,n,isPort){
    const move=()=>editable()&&canPlace(id),accept=()=>editable()&&canParent(id);
    el.addEventListener('click',e=>{if(suppressClick===id){suppressClick=null;e.preventDefault();return;}select(id,!!picked);});
    el.addEventListener('keydown',e=>{
     if(e.key==='Escape'&&picked){e.preventDefault();picked=null;render();note(hint);return;}
-    if(picked===id&&['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();const c=coords.get(id),step=e.shiftKey?60:24;commitPosition(id,c.x+(e.key==='ArrowRight'?step:e.key==='ArrowLeft'?-step:0),c.y+(e.key==='ArrowDown'?step:e.key==='ArrowUp'?-step:0),true);return;}
     if(e.key===' '&&editable()){e.preventDefault();if(picked){if(picked===id){picked=null;render();note(hint);}else connect(id,picked);}else if(move())choose(id);}
    });
-   el.addEventListener('dragstart',e=>{if(!move()){e.preventDefault();return;}dragFrom=id;picked=null;const c=coords.get(id),b=el.getBoundingClientRect();dragOffset={x:(e.clientX-b.left)/zoom,y:(e.clientY-b.top)/zoom};e.dataTransfer.setData('text/plain',id);e.dataTransfer.effectAllowed='move';el.classList.add('pg-graph-connecting','pg-graph-moving');});
-   el.addEventListener('dragend',()=>{const restore=!!previewMove;dragFrom=null;dragOffset=null;previewMove=null;if(restore)render();else canvas.querySelectorAll('.pg-graph-connecting,.pg-graph-drop,.pg-graph-moving').forEach(x=>x.classList.remove('pg-graph-connecting','pg-graph-drop','pg-graph-moving'));});
+   el.addEventListener('dragstart',e=>{if(!move()){e.preventDefault();return;}dragFrom=id;picked=null;e.dataTransfer.setData('text/plain',id);e.dataTransfer.effectAllowed='move';el.classList.add('pg-graph-connecting','pg-graph-moving');});
+   el.addEventListener('dragend',()=>{dragFrom=null;canvas.querySelectorAll('.pg-graph-connecting,.pg-graph-drop,.pg-graph-moving').forEach(x=>x.classList.remove('pg-graph-connecting','pg-graph-drop','pg-graph-moving'));});
    el.addEventListener('dragover',e=>{if(dragFrom&&canMove(dragFrom)&&accept()&&dragFrom!==id){e.preventDefault();e.dataTransfer.dropEffect='move';el.classList.add('pg-graph-drop');}});
    el.addEventListener('dragleave',e=>{if(!el.contains(e.relatedTarget))el.classList.remove('pg-graph-drop');});
-   el.addEventListener('drop',e=>{e.preventDefault();e.stopPropagation();const from=dragFrom;dragFrom=null;dragOffset=null;previewMove=null;if(from&&canMove(from)&&accept()){if(!connect(id,from))render();}else render();});
+   el.addEventListener('drop',e=>{e.preventDefault();e.stopPropagation();const from=dragFrom;dragFrom=null;if(from&&canMove(from)&&accept()){if(!connect(id,from))render();}else render();});
    // Long press picks a downstream device without consuming normal touch
    // scrolling. Release and tap the new parent; ordinary short taps select.
    const clear=()=>{if(touch){clearTimeout(touch.timer);touch=null;}}
@@ -448,28 +410,33 @@ function create(opts){
    el.addEventListener('pointerup',clear);el.addEventListener('pointercancel',clear);
    el.addEventListener('contextmenu',e=>{if(picked||touch)e.preventDefault();});
   }
+  const lanGroup=E('div',{class:'pg-graph-compact-group'}),infraGroup=E('div',{class:'pg-graph-compact-group'}),termGroup=E('div',{class:'pg-graph-compact-group'});
+  if(mobile)canvas.append(E('strong',{class:'pg-graph-compact-heading'},tr('LAN 端口','LAN ports')),lanGroup);
   for(const p of allPorts){
    const v=portRow(p),state=v?.carrier==='1'?'up':v?.carrier==='0'?'down':'unknown',desc=state==='up'?tr('已连接','Link up'):state==='down'?tr('未连接','Link down'):tr('状态未知','Unknown');
    const speed=state==='down'?tr('未连接','Disconnected'):state==='up'&&Number.isFinite(v.speed)?(v.speed>=1000?(v.speed/1000)+' Gbps':v.speed+' Mbps'):'—';
    const a=E('button',{type:'button',class:'pg-graph-card pg-graph-lan'+(picked===p?' pg-graph-connecting':''),'data-node':p,'aria-label':p.toUpperCase()+' · '+desc,'aria-pressed':String(selected===p),draggable:'false'},[
     flex(E('span',{class:'pg-graph-title'},E('strong',{},p.toUpperCase())),E('small',{class:'pg-graph-speed'},speed)),val(v?.down,true),val(v?.up,false),dot(state,desc)]);
-   position(a,coords.get(p),p,state);interaction(a,p,null,true);canvas.append(a);
+   position(a,coords.get(p),p,state);interaction(a,p,null,true);(mobile?lanGroup:canvas).append(a);
   }
   function card(n){
    const c=coords.get(n.id);if(!c)return;
    const o=observed(n),p=branch(n),stale=staled(n),state=online(n),r=measured(n),label=nodeName(n),up=by.get(n.parent);
    const stateLabel=state==='up'?tr('在线','Online'):state==='down'?tr('未启用','Disabled'):state==='recent'?tr('近期出现','Seen recently'):tr('状态未知','Unknown');
    const meta=n.local?state==='up'?tr('本机无线','Local Wi-Fi'):state==='down'?tr('无线未启用','Wi-Fi disabled'):tr('无线状态未知','Wi-Fi status unknown'):stale?tr('实际端口已变更','Port changed'):n.model||up&&nodeName(up)||o?.wifi&&'Wi-Fi'||(n.manual&&!n.mac?kindName(n.kind)+' · '+tr('手工标注','Manual'):kindName(n.kind));
+   const upstream=up?nodeName(up):allPorts.includes(n.parent)?n.parent.toUpperCase():n.local?tr('本机无线','Local Wi-Fi'):tr('未连接','Unconnected');
+   const shownMeta=mobile?upstream+(n.model?' · '+n.model:''):meta;
    const active=!stale&&observedActive(n),tone=stale?'stale':active?'active':'quiet';
    const el=E('button',{type:'button',class:'pg-graph-card pg-graph-device'+(isInfra(n)?' pg-graph-infra':'')+(picked===n.id?' pg-graph-connecting':''),'data-node':n.id,'aria-label':label+' · '+meta,'aria-pressed':String(selected===n.id),draggable:String(editable()&&canPlace(n.id)),title:stateLabel},[
     flex(E('span',{class:'pg-graph-title'},[icons.node(nodeIcon(n)),E('strong',{},t(label)),isInfra(n)?null:dot(state,stateLabel)]),val(r?.down,true)),
-    flex(E('small',{class:'pg-graph-meta'},t(meta)),val(r?.up,false)),
+    flex(E('small',{class:'pg-graph-meta',title:shownMeta},t(shownMeta)),val(r?.up,false)),
     isInfra(n)?E('small',{class:'pg-graph-count',title:tr('拓扑中的直接下游设备','Direct downstream nodes in the diagram')},[E('b',{},String(children(n.id).length)),tr(' 台下游设备',' downstream devices')]):null,
     isInfra(n)?dot(state,stateLabel):null
    ]);
-   position(el,c,p,tone);interaction(el,n.id,n,false);canvas.append(el);
+   position(el,c,p,tone);interaction(el,n.id,n,false);(mobile?(isInfra(n)?infraGroup:termGroup):canvas).append(el);
   }
   nodes.forEach(card);
+  if(mobile){if(infraGroup.childElementCount)canvas.append(E('strong',{class:'pg-graph-compact-heading'},tr('中继设备','Network devices')),infraGroup);if(termGroup.childElementCount)canvas.append(E('strong',{class:'pg-graph-compact-heading'},tr('终端设备','Clients')),termGroup);}
   centerBank=()=>{
    if(mobile)return;
    const visible=Math.min(sizeH,viewport.clientHeight/zoom),top=visible>=groupH+2*pad?Math.max(pad,Math.min(sizeH-groupH-pad,viewport.scrollTop/zoom+(visible-groupH)/2)):Math.max(pad,(sizeH-groupH)/2);
@@ -479,9 +446,9 @@ function create(opts){
   };
   drawWires();viewport.scrollLeft=autoFit?0:oldScroll;viewport.scrollTop=autoFit?0:oldTop;centerBank();if(active)canvas.querySelector('[data-node="'+active+'"]')?.focus({preventScroll:true});
   const n=by.get(selected),port=allPorts.includes(selected);
-  inspector.replaceChildren(E('div',{class:'pg-graph-selection'},[E('strong',{},selected?port?selected.toUpperCase():nodeName(n):tr('选择图中的设备','Select a device in the diagram')),E('small',{},picked?tr('已拾取 '+nodeName(by.get(picked))+'，选择空白处或新的上游','Picked '+nodeName(by.get(picked))+'; choose blank space or upstream'):tr('实线：检测路径；虚线：手工拓扑；流动：观测流量。','Solid: observed access path. Dashed: manual topology. Motion: measured activity.'))]),E('div',{class:'pg-graph-actions'},[
+  inspector.replaceChildren(E('div',{class:'pg-graph-selection'},[E('strong',{},selected?port?selected.toUpperCase():nodeName(n):tr('选择图中的设备','Select a device in the diagram')),E('small',{},picked?tr('已拾取 '+nodeName(by.get(picked))+'，选择新的上游','Picked '+nodeName(by.get(picked))+'; choose an upstream'):mobile?tr('紧凑视图 · 卡片显示上游设备。','Compact view · cards show upstream devices.'):tr('实线：检测路径；虚线：手工拓扑；流动：观测流量。','Solid: observed access path. Dashed: manual topology. Motion: measured activity.'))]),E('div',{class:'pg-graph-actions'},[
    n&&!n.local&&(!n.localClient||!!nodeProfile(n)&&!nodeProfile(n).conflict)?button(tr('编辑设备','Edit device'),()=>edit(n),'secondary',!editable()):null,
-   n?.manual&&!n.localClient?button(tr('删除标注','Remove annotation'),()=>{draft=M.remove(draft,n.id);draftPos={...draftPos};delete draftPos[n.id];dirty=true;selected=null;picked=null;propagate();},'secondary',!editable()):null
+   n?.manual&&!n.localClient?button(n.mac||n.neighbor?tr('删除标注','Remove annotation'):tr('删除设备','Delete device'),()=>{draft=M.remove(draft,n.id);dirty=true;selected=null;picked=null;propagate();},'secondary',!editable()):null
   ]));
 
  }

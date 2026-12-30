@@ -132,8 +132,10 @@ def main():
   assert pg.get_by_label('IPv4 静态绑定').input_value()=='10.0.0.20' and pg.get_by_label('IPv6 固定后缀').input_value()=='::1234'
   assert '公网 IPv6（GUA）' in pg.locator('#dlg').inner_text() and '内网 IPv6（ULA）' in pg.locator('#dlg').inner_text()
   assert not pg.get_by_role('button',name='拓扑属性',exact=True).count() and not pg.get_by_role('button',name='设备资料',exact=True).count()
-  assert pg.locator('.pg-graph-edit-fields').evaluate("n=>getComputedStyle(n).gridTemplateColumns.split(' ').length===2")
-  assert all(pg.get_by_label(name,exact=True).count()==1 for name in ('复用已检测设备','名称','类型','型号（可选）'))
+  assert pg.locator('.pg-graph-edit-fields').evaluate("n=>getComputedStyle(n).gridTemplateColumns.split(' ').length===1")
+  assert pg.locator('.pg-graph-edit-fields .pg-graph-binding-grid').evaluate("n=>getComputedStyle(n).gridTemplateColumns.split(' ').length===2")
+  assert all(pg.get_by_label(name,exact=True).count()==1 for name in ('名称','类型','型号（可选）'))
+  assert not pg.get_by_label('复用已检测设备').count()
   assert '2001:db8::1' in pg.locator('.pg-graph-ipv6-current').inner_text() and 'fd12:3456:789a::1234' in pg.locator('.pg-graph-ipv6-current').inner_text()
   ip6=pg.get_by_label('IPv6 固定后缀');ip6.fill('::beef')
   assert '2001:db8::beef' in pg.locator('.pg-graph-ipv6-current').inner_text() and 'fd12:3456:789a::beef' in pg.locator('.pg-graph-ipv6-current').inner_text()
@@ -222,30 +224,29 @@ def main():
   assert pg.locator('.pg-term-detail-grid').locator(':scope > section').first.locator('svg[data-pg-icon="phone"]').count()==1
   assert pg.locator('.pg-graph-device .pg-graph-dot').count()==pg.locator('.pg-graph-device').count()
   # Add an unmanaged switch and remove its draft, without creating an endpoint.
-  pg.get_by_role('button',name='添加设备').click();pg.get_by_label('名称',exact=True).fill('Spare switch');pg.get_by_role('button',name='投影仪',exact=True).click();pg.get_by_role('button',name='确定',exact=True).click();assert pg.get_by_role('button',name='Spare switch · 交换机').count()==1;assert pg.get_by_role('button',name='Spare switch · 交换机').locator('svg[data-pg-icon="projector"]').count()==1;assert pg.get_by_role('button',name='Spare switch · 交换机').locator('.pg-graph-dot-unknown').count()==1;pg.get_by_role('button',name='撤销未保存修改').click();assert not pg.get_by_role('button',name='Spare switch · 交换机').count()
+  pg.get_by_role('button',name='添加设备').click();pg.get_by_label('名称',exact=True).fill('Spare switch');assert pg.locator('.pg-graph-icon-grid button').count()==3 and not pg.get_by_role('button',name='投影仪',exact=True).count();pg.get_by_label('类型',exact=True).select_option('ap');assert pg.get_by_role('button',name='AP',exact=True).get_attribute('aria-pressed')=='true';pg.get_by_label('类型',exact=True).select_option('switch');pg.get_by_role('button',name='确定',exact=True).click();assert pg.get_by_role('button',name='Spare switch · 交换机').count()==1;assert pg.get_by_role('button',name='Spare switch · 交换机').locator('svg[data-pg-icon="switch"]').count()==1;assert pg.get_by_role('button',name='Spare switch · 交换机').locator('.pg-graph-dot-unknown').count()==1;pg.get_by_role('button',name='Spare switch · 交换机').click();pg.get_by_role('button',name='删除设备').click();assert not pg.get_by_role('button',name='Spare switch · 交换机').count();pg.get_by_role('button',name='撤销未保存修改').click()
   if a.screenshot_dir:
    pg.evaluate('window._fixture.demoOnly=true;window._tick()')
    a.screenshot_dir.mkdir(parents=True,exist_ok=True);pg.locator('.pg-graph-editor').locator('xpath=ancestor::section[1]').screenshot(path=str(a.screenshot_dir/'topology-desktop.png'))
-  for width in [1440,768,360]:
+  for width in [1440,1000,768,360]:
    pg.set_viewport_size({'width':width,'height':900});pg.wait_for_timeout(120);assert pg.evaluate('document.documentElement.scrollWidth<=innerWidth'),width
-   assert pg.locator('.pg-graph-viewport').evaluate('el=>el.scrollWidth<=el.clientWidth+3&&el.scrollHeight<=el.clientHeight+3'),width
+   assert pg.locator('.pg-graph-viewport').evaluate('el=>el.scrollWidth<=el.clientWidth+3'),width
+   assert pg.locator('.pg-graph-device').evaluate_all('els=>els.every(e=>e.getBoundingClientRect().height>=63&&parseFloat(getComputedStyle(e.querySelector("strong")).fontSize)>=13)'),width
+   if width<=768:
+    assert pg.locator('.pg-graph-compact').count()==1 and not pg.locator('.pg-graph-wires').count()
+    assert pg.locator('.pg-graph-compact-group').count()>=2
   if a.screenshot_dir:pg.locator('.pg-graph-editor').screenshot(path=str(a.screenshot_dir/'topology-mobile.png'))
   pg.set_viewport_size({'width':1440,'height':900});pg.evaluate('window._fixture.large=35;window._tick()')
   assert pg.locator('.pg-graph-device').count()>=35
   v=pg.locator('.pg-graph-viewport')
   assert not pg.locator('.pg-graph-terminal-scroll').count()
-  assert v.evaluate('el=>el.scrollHeight<=el.clientHeight+3&&el.scrollWidth<=el.clientWidth+3')
-  assert pg.locator('.pg-graph-device').evaluate_all('els=>els.every(el=>el.offsetHeight>=56)')
-  # Fit includes every visible node on the one canvas, even in dense graphs.
-  pg.get_by_role('button',name='适应画布').click();pg.wait_for_timeout(100)
-  assert v.evaluate('el=>el.scrollHeight<=el.clientHeight+3&&el.scrollWidth<=el.clientWidth+3')
+  assert v.evaluate('el=>el.scrollWidth<=el.clientWidth+3')
+  assert pg.locator('.pg-graph-device').evaluate_all('els=>els.every(el=>el.getBoundingClientRect().height>=56)')
   old=int(pg.locator('.pg-graph-zoom-label').inner_text().rstrip('%'));pg.get_by_role('button',name='放大').click();assert int(pg.locator('.pg-graph-zoom-label').inner_text().rstrip('%'))>old
-  pg.get_by_role('button',name='缩小').click()
+  pg.get_by_role('button',name='恢复默认').click();assert pg.locator('.pg-graph-zoom-label').inner_text()=='100%'
   pg.evaluate('window._fixture.large=110;window._tick()')
   assert pg.locator('.pg-graph-device').count()<=96 and pg.locator('button.pg-term-row').count()>100
-  pg.get_by_role('button',name='适应画布').click();pg.wait_for_timeout(100)
-  assert v.evaluate('el=>el.scrollHeight<=el.clientHeight+3&&el.scrollWidth<=el.clientWidth+3')
-  assert pg.locator('.pg-graph-device').evaluate_all('els=>els.every(e=>{const a=e.getBoundingClientRect(),v=e.closest(".pg-graph-viewport").getBoundingClientRect();return a.top>=v.top-2&&a.bottom<=v.bottom+2&&a.left>=v.left-2&&a.right<=v.right+2})')
+  assert v.evaluate('el=>el.scrollWidth<=el.clientWidth+3')
   # Reinstantiate view against the same mock native stored graph: no dup AP.
   pg.set_viewport_size({'width':1440,'height':900});pg.evaluate(BOOT,sources)
   pg.evaluate('window._fixture.extra=true;window._tick()')
@@ -265,7 +266,7 @@ def main():
   pg.evaluate('window._tick()');assert pg.locator('.pg-wire-flow').count()==4
   if a.screenshot_dir:pg.locator('.pg-graph-editor').locator('xpath=ancestor::section[1]').screenshot(path=str(a.screenshot_dir/'topology-direct-four.png'))
   pg.evaluate('window._fixture.large=35;window._tick()')
-  assert pg.locator('.pg-graph-viewport').evaluate('el=>el.scrollHeight<=el.clientHeight+3&&el.scrollWidth<=el.clientWidth+3')
+  assert pg.locator('.pg-graph-viewport').evaluate('el=>el.scrollWidth<=el.clientWidth+3')
   assert pg.locator('.pg-graph-device').evaluate_all('els=>new Set(els.map(e=>e.offsetLeft)).size===2')
   if a.screenshot_dir:pg.locator('.pg-graph-editor').screenshot(path=str(a.screenshot_dir/'topology-direct-many.png'))
   # Realistic mixed direct + nested paths reproducing the user's screenshot.
@@ -289,36 +290,19 @@ def main():
    assert edges['left']<20 and edges['right']<25 and edges['lanCenter']<4 and edges['terminalCenter']<4,edges
    if a.screenshot_dir:pg.locator('.pg-graph-editor').screenshot(path=str(a.screenshot_dir/('topology-mixed-'+percent[:-1]+'.png')))
   pg.get_by_role('button',name='放大').click();pg.get_by_role('button',name='放大').click();assert pg.locator('.pg-graph-zoom-label').inner_text()=='100%'
-  # Free placement deliberately moves one AP onto unoccupied canvas;
-  # stored relationships are unchanged, positions survive reload/zoom.
+  # Old saved coordinates no longer dictate layout; connections stay intact.
+  assert not pg.get_by_role('button',name='整理拓扑').count()
   before_nodes=pg.evaluate('_graph.nodes')
-  ap=pg.locator('[data-node="n-auto-021122334403"]');cv=pg.locator('.pg-graph-canvas');before=ap.bounding_box()
-  ap.drag_to(cv,target_position={'x':850,'y':330})
-  after=ap.bounding_box();assert abs(after['y']-before['y'])>80,(before,after)
-  assert pg.get_by_role('button',name='保存拓扑').is_enabled()
-  pg.get_by_role('button',name='撤销未保存修改').click();again=ap.bounding_box();assert abs(again['y']-before['y'])<3
-  ap.drag_to(cv,target_position={'x':850,'y':330});pg.get_by_role('button',name='保存拓扑').click()
-  assert pg.evaluate('_graph.nodes')==before_nodes
-  assert pg.locator('.pg-graph-wire').count()==len([n for n in before_nodes if n['parent']])
-  position=pg.evaluate('_graph.positions["n-auto-021122334403"]');assert position and set(position)=={'x','y'}
-  after=ap.bounding_box()
-  if a.screenshot_dir:pg.locator('.pg-graph-editor').screenshot(path=str(a.screenshot_dir/'topology-freeform.png'))
-  pg.evaluate('window._nextFixture={demoOnly:true}');pg.evaluate(BOOT,sources);pg.evaluate('window._tick()')
-  ap=pg.locator('[data-node="n-auto-021122334403"]');assert abs(ap.bounding_box()['y']-after['y'])<3
-  pg.get_by_role('button',name='缩小').click();assert pg.evaluate('_graph.positions["n-auto-021122334403"]')==position
-  pg.get_by_role('button',name='放大').click()
-  pg.get_by_role('button',name='整理拓扑').click();assert pg.get_by_role('button',name='保存拓扑').is_enabled()
-  pg.get_by_role('button',name='保存拓扑').click();assert pg.evaluate('_graph.nodes')==before_nodes and pg.evaluate('_graph.positions')=={}
-  # Deliberately overlapping saved manual coordinates remain authoritative.
   overlap={'n-peer-lan1':{'x':3500,'y':3500},'n-auto-021122334403':{'x':3500,'y':3500}}
   pg.evaluate('p=>{window._graph.positions=p;window._nextFixture={demoOnly:true}}',overlap);pg.evaluate(BOOT,sources)
   sw=pg.locator('[data-node="n-peer-lan1"]');ap=pg.locator('[data-node="n-auto-021122334403"]')
-  assert abs(sw.bounding_box()['y']-ap.bounding_box()['y'])<2
-  pg.evaluate('window._tick()');pg.get_by_role('button',name='缩小').click();pg.set_viewport_size({'width':1280,'height':900});pg.wait_for_timeout(100)
-  assert pg.evaluate('_graph.positions')==overlap and abs(sw.bounding_box()['y']-ap.bounding_box()['y'])<2
-  pg.set_viewport_size({'width':1440,'height':900});pg.get_by_role('button',name='放大').click()
-  pg.get_by_role('button',name='整理拓扑').click();assert abs(sw.bounding_box()['y']-ap.bounding_box()['y'])>=40
-  pg.get_by_role('button',name='保存拓扑').click();assert pg.evaluate('_graph.positions')=={}
+  assert abs(sw.bounding_box()['y']-ap.bounding_box()['y'])>=40
+  assert pg.evaluate('_graph.positions')==overlap and pg.evaluate('_graph.nodes')==before_nodes
+  # Drag onto a new upstream causes automatic rearrangement; no free-position save.
+  ap.drag_to(pg.locator('[data-node="lan2"]'));pg.get_by_role('button',name='保存拓扑').click()
+  assert pg.evaluate('_graph.positions')=={} and pg.evaluate('_graph.nodes.find(n=>n.id==="n-auto-021122334403").parent')=='lan2'
+  ap.drag_to(sw);pg.get_by_role('button',name='保存拓扑').click()
+  assert pg.evaluate('_graph.positions')=={} and pg.evaluate('_graph.nodes.find(n=>n.id==="n-auto-021122334403").parent')=='n-peer-lan1'
   # Unconnected manual switch and unknown terminal names appear in warning.
   pg.evaluate('window._fixture.unknown=true;window._tick()')
   pg.get_by_role('button',name='添加设备').click();pg.get_by_label('名称',exact=True).fill('Unwired switch');pg.get_by_role('button',name='确定',exact=True).click()
@@ -350,14 +334,13 @@ def main():
     parent=ident
   pg.evaluate('g=>{window._graph={revision:7,nodes:g};window._nextFixture={direct:true,large:35}}',dense);pg.evaluate(BOOT,sources)
   assert pg.locator('.pg-graph-infra').count()==20
-  pg.get_by_role('button',name='适应画布').click();pg.wait_for_timeout(100)
-  assert pg.locator('.pg-graph-viewport').evaluate('el=>el.scrollHeight<=el.clientHeight+3&&el.scrollWidth<=el.clientWidth+3')
-  assert pg.locator('.pg-graph-device').evaluate_all('els=>els.every(e=>{const a=e.getBoundingClientRect(),v=e.closest(".pg-graph-viewport").getBoundingClientRect();return a.top>=v.top-2&&a.bottom<=v.bottom+2&&a.left>=v.left-2&&a.right<=v.right+2})')
+  assert pg.locator('.pg-graph-compact').count()==1 and not pg.locator('.pg-graph-wires').count()
+  assert pg.locator('.pg-graph-device').evaluate_all('els=>els.every(e=>{const a=e.getBoundingClientRect(),v=e.closest(".pg-graph-viewport").getBoundingClientRect();return a.top>=v.top-2&&a.bottom<=v.bottom+2&&a.left>=v.left-2&&a.right<=v.right+2&&a.height>=63})')
   # Actual local AP is reserved, not a fifth LAN; independent of an external AP.
   pg.evaluate('g=>{window._graph={revision:2,nodes:g};window._nextFixture={demoOnly:true,wifi:"up"}}',graph)
   pg.evaluate(BOOT,sources);pg.wait_for_timeout(150)
   pg.evaluate('window._tick()');ap=pg.locator('[data-node="local-ap"]');assert ap.count()==1 and ap.locator('.pg-graph-dot-up').count()==1
-  assert ap.get_attribute('draggable')=='true'
+  assert ap.get_attribute('draggable')=='false'
   assert ap.locator('.pg-graph-count').inner_text().startswith('1')
   assert pg.locator('.pg-graph-lan').count()==4
   assert '光猫 AP' in pg.locator('button.pg-term-row').filter(has_text='Local phone').inner_text()
@@ -369,11 +352,8 @@ def main():
   ap.click();assert pg.get_by_role('button',name='编辑设备',exact=True).count()==0 and pg.get_by_role('button',name='连接下游设备',exact=True).count()==0
   phone.click();pg.get_by_role('button',name='编辑设备',exact=True).click();assert pg.get_by_label('名称',exact=True).count()==1 and pg.get_by_label('类型',exact=True).is_disabled();pg.get_by_role('button',name='取消').click()
   assert pg.evaluate("()=>{const t=document.querySelector('.pg-graph-editor'),l=document.querySelector('.pg-term-table'),d=document.querySelector('.pg-term-detail-grid');return [l,d].every((e,i)=>e&&([t,l][i].compareDocumentPosition(e)&Node.DOCUMENT_POSITION_FOLLOWING))&&!document.querySelector('#pg-guest-network')}")
-  # Built-in AP can move as a visual card, but never becomes a manual node.
-  ap=pg.locator('[data-node="local-ap"]');cv=pg.locator('.pg-graph-canvas');graph_before=pg.evaluate('_graph.nodes')
-  ap.drag_to(cv,target_position={'x':850,'y':250})
-  assert pg.get_by_role('button',name='保存拓扑').is_enabled()
-  pg.get_by_role('button',name='保存拓扑').click();assert pg.evaluate('_graph.nodes')==graph_before and pg.evaluate('_graph.positions["local-ap"]') is not None
+  # Built-in AP is auto-placed; it cannot become a manual node.
+  assert ap.get_attribute('draggable')=='false' and pg.get_by_role('button',name='保存拓扑').is_disabled()
   pg.set_viewport_size({'width':360,'height':900});assert pg.evaluate('document.documentElement.scrollWidth<=innerWidth')
   pg.set_viewport_size({'width':1440,'height':900});pg.evaluate('window._fixture.wifi="down";window._tick()')
   assert ap.locator('.pg-graph-dot-down').count()==1 and ap.locator('.pg-graph-count').inner_text().startswith('0')
@@ -415,5 +395,5 @@ def main():
   assert mobile.evaluate('_graph.nodes.find(n=>n.id==="n-auto-021122334411").parent')=='lan2'
   mobile.close()
   b.close()
- print('PASS real Chromium native LuCI DOM: downstream drag reparent, keyboard/touch, cycle rejection, detected AP conversion, legacy fields, actual obstacle-free SVG, centered zoom/pan + dense fit, free placement/save/undo/organize and isolated warning, compact direct-only and two columns, device detail linkage, reduced motion, persistence/reload; list/search/IPv6, DHCP/forward gates, retired guest controls, XSS-safe, responsive 360/768/1440px.')
+ print('PASS real Chromium native LuCI DOM: downstream drag reparent, keyboard/touch, cycle rejection, detected AP conversion, legacy fields, actual obstacle-free SVG, centered manual zoom/pan, responsive non-scaled compact grid, auto reparent/save/undo and isolated warning, compact direct-only and two columns, device detail linkage, reduced motion, persistence/reload; list/search/IPv6, DHCP/forward gates, retired guest controls, XSS-safe, responsive 360/768/1440px.')
 if __name__=='__main__':main()
