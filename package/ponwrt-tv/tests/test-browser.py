@@ -226,7 +226,7 @@ def tests(w,root,qemu,chrome,env,screens):
             for n,data in static.items():(w/'www'/n).write_bytes(data)
         page.goto('https://'+HOST+':8443/?v=8',wait_until='domcontentloaded',timeout=30000)
         assert page.locator('#legacy-stale').count()==0
-        assert page.evaluate("document.querySelector('script[src*=\"app.js?v=8\"]')!==null")
+        assert page.evaluate("document.querySelector('script[src*=\"app.js?v=9\"]')!==null")
         print('PASS versioned management launch bypasses actual previously controlling stale SW and JS cache')
         assert page.evaluate('window.isSecureContext') and page.evaluate('location.protocol')=='https:'
         assert page.locator('#login-dialog').count()==0 and page.locator('#viewer-key').count()==0
@@ -260,7 +260,7 @@ def tests(w,root,qemu,chrome,env,screens):
         cache=page.evaluate("(async()=>{let out=[];for(const k of await caches.keys())for(const r of await (await caches.open(k)).keys())out.push(new URL(r.url).pathname);return out})()")
         assert len(cache)==9 and all('/cgi-bin/' not in x and '.ts' not in x and '.m3u8' not in x for x in cache),cache
         exact_cache=page.evaluate("(async()=>{let out=[];for(const k of await caches.keys())for(const r of await (await caches.open(k)).keys())out.push(new URL(r.url).pathname+new URL(r.url).search);return out})()")
-        assert '/app.js?v=8' in exact_cache and '/app.css?v=6' in exact_cache and '/app.js' not in exact_cache
+        assert '/app.js?v=9' in exact_cache and '/app.css?v=6' in exact_cache and '/app.js' not in exact_cache
         # Exact new cached root and /index.html must match installed bytes,
         # not merely be present under the new cache name. A stale browser
         # HTTP cache must never be reimported by the worker update.

@@ -67,7 +67,7 @@ def main():
  for l in manifest.read_text().splitlines():
   if not l.strip():continue
   n,v=l.split(' - ',1);assert n not in entries;entries[n]=v
- assert att['name']=='ponwrt-tv' and att['version']=='0.1.0-r8'
+ assert att['name']=='ponwrt-tv' and att['version']=='0.1.0-r9'
  db=(root/'lib/apk/db/installed').read_text();owner={};vers={}
  for block in db.split('\n\n'):
   pkg=next((l[2:] for l in block.splitlines() if l.startswith('P:')),None)
@@ -78,7 +78,7 @@ def main():
    if line.startswith('F:'):folder=line[2:].strip('/')
    if line.startswith('R:'):
     path=folder+'/'+line[2:];assert path not in owner,(path,pkg,owner.get(path));owner[path]=pkg
- assert vers['ponwrt-tv']==entries['ponwrt-tv']=='0.1.0-r8'
+ assert vers['ponwrt-tv']==entries['ponwrt-tv']=='0.1.0-r9'
  for name,v in att['providers'].items():assert vers[v['name']]==entries[v['name']]==v['version'],(name,v)
  for rel,e in att['owned'].items():
   p=root/rel

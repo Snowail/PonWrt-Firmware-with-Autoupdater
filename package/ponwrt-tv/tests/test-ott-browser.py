@@ -4,7 +4,7 @@ All origin content is locally generated, no external OTT traffic. DNS/WAN
 routing and socket binding are isolated fixtures; curl pin args are asserted
 before mapping the one mock origin IP to loopback. No router/QoS/firewall writes.
 """
-import argparse, importlib.util, json, os, pathlib, re, shlex, ssl, subprocess as sp, tempfile, time
+import argparse, importlib.util, json, os, pathlib, re, shlex, ssl, subprocess as sp, tempfile, threading, time
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlsplit
@@ -41,6 +41,10 @@ class Origin(BaseHTTPRequestHandler):
     chain=False
     live_started=None
     live_sequences=[]
+    before_redirect=None
+    large_gate=None
+    large_partial=None
+    large_completed=None
     def log_message(self,*_):pass
     def do_GET(self):
         p=urlsplit(self.path).path
@@ -52,6 +56,9 @@ class Origin(BaseHTTPRequestHandler):
         def location(target):
             self.send_response(302);self.send_header('Location',target);self.send_header('Content-Length','0');self.end_headers()
         if host==ORIGIN+':8403' and p=='/channel/cdn-live.m3u8':
+            # Test-only concurrent owner update during an ongoing CGI request.
+            callback=type(self).before_redirect;type(self).before_redirect=None
+            if callback:callback()
             location('http://'+EDGES[type(self).cdn]+':8403/edge/a/entry?private=SYNTHETIC_REDIRECT_SECRET');return
         if host==ORIGIN+':8403' and p=='/channel/cdn-live.ts':
             location('http://'+EDGES[type(self).cdn]+':8403/edge/a/ts-entry');return
@@ -142,7 +149,20 @@ class Origin(BaseHTTPRequestHandler):
         else:self.send_error(404);return
         self.send_response(200);self.send_header('Content-Type','application/vnd.apple.mpegurl' if p.endswith('.m3u8') else 'video/mp2t')
         self.send_header('Content-Length',str(len(data)));self.end_headers()
-        try:self.wfile.write(data)
+        try:
+            cls=type(self)
+            if p.startswith('/channel/large-') and p.endswith('.ts') and cls.large_gate is not None:
+                # Deliver ~2.4 seconds of a 10s valid TS, then hold the tail.
+                # Small keepalive data prevents upstream low-speed timeout.
+                gate=cls.large_gate;partial=cls.large_partial;completed=cls.large_completed
+                offset=188*(4*1024*1024//188)
+                self.wfile.write(data[:offset]);self.wfile.flush();partial.set()
+                deadline=time.monotonic()+20
+                while not gate.wait(.2) and time.monotonic()<deadline:
+                    end=min(offset+188*8,len(data))
+                    self.wfile.write(data[offset:end]);self.wfile.flush();offset=end
+                self.wfile.write(data[offset:]);completed.set()
+            else:self.wfile.write(data)
         except (BrokenPipeError,ConnectionResetError):pass # browser channel switch / close
 def setup(w,root,qemu,mixed=False):
     env=B.fixture(w,root,qemu)
@@ -325,6 +345,28 @@ def run(w,root,qemu,chrome,env,ids,manifest_compat_only=False):
       # live-reload test advances its own clock. Production time is unchanged.
       clock(int(time.time()))
       cdn='/ott-manifest?id='+ids['动态 CDN 测试']
+      # The approved output is unchanged; the source owner now drops the
+      # selected URL (even with the same source token) between redirect hops.
+      # Cached validated maps must never allow the next destination.
+      owner_file=w/'playlist/channels.json';owner_original=owner_file.read_text()
+      owner_new=json.loads(owner_original)
+      source_lines=json.loads(owner_original)['raw'].splitlines()
+      replacement=[]
+      for line in source_lines:
+        if line=='http://'+ORIGIN+':8403/channel/cdn-live.m3u8':
+            assert replacement[-1].startswith('#EXTINF:');replacement.pop()
+        else:replacement.append(line)
+      owner_new['raw']='\n'.join(replacement)+'\n'
+      def revoke_owner():
+        B.write(w/'playlist/channels.next',json.dumps(owner_new,ensure_ascii=False),0o600)
+        os.replace(w/'playlist/channels.next',owner_file)
+      Origin.before_redirect=revoke_owner;before=len(Origin.host_hits)
+      try:
+        denied=curl(cdn);assert b'403 Forbidden' in denied and len(Origin.host_hits)==before+1,denied[:512]
+      finally:
+        B.write(w/'playlist/channels.restore',owner_original,0o600)
+        os.replace(w/'playlist/channels.restore',owner_file)
+      print('PASS in-flight owner bytes change with same token revokes cached lookup before second redirect hop')
       def edge_hits(n):return sum(x[0]==EDGES[n]+':8403' for x in Origin.host_hits)
       for n in (0,1,2):
         Origin.cdn=n;before=edge_hits(n)
@@ -399,15 +441,28 @@ def run(w,root,qemu,chrome,env,ids,manifest_compat_only=False):
             B.wait_js(page,"document.querySelector('video').currentTime > .5 && document.querySelector('video').videoWidth===640 && document.querySelector('#playback-state').textContent==='直播中'",timeout=40000)
             page.screenshot(path=str(w/('ott-ts.png' if name.endswith('TS') else 'ott-hls.png')))
             print('PASS actual browser',name,'through credentialless trusted-LAN HTTPS; time',page.evaluate("document.querySelector('video').currentTime"))
-        page.get_by_role('button',name='播放 合成高码率长分片',exact=True).click()
-        B.wait_js(page,"document.querySelector('video').currentTime > .5 && document.querySelector('video').videoWidth===640 && document.querySelector('#playback-state').textContent==='直播中'",timeout=40000)
+        Origin.large_gate=threading.Event();Origin.large_partial=threading.Event();Origin.large_completed=threading.Event()
+        started=time.monotonic()
+        try:
+            page.get_by_role('button',name='播放 合成高码率长分片',exact=True).click()
+            B.wait_js(page,"document.querySelector('video').currentTime > .5 && document.querySelector('video').videoWidth===640 && document.querySelector('#playback-state').textContent==='直播中'",timeout=16000)
+            assert Origin.large_partial.is_set() and not Origin.large_completed.is_set(),'First picture must decode before full 10s segment arrives'
+            print('PASS progressive first picture before full 10s segment download, elapsed',round(time.monotonic()-started,2),'s (synthetic throttling)')
+        finally:
+            Origin.large_gate.set();Origin.large_gate=None
         assert any(p.startswith('/channel/large-') and p.endswith('.ts') for p in Origin.hits)
         page.screenshot(path=str(w/'ott-high-bitrate-segment.png'))
         print('PASS actual Chromium 3x10s >8MiB HLS segment playback through ARM64 OTT HTTPS')
+        # Progressive HLS switches to Fetch (not just XHR). Verify that the
+        # actual native reason header still reaches the current viewer.
+        page.get_by_role('button',name='播放 合成超限分片',exact=True).click()
+        B.wait_js(page,"document.querySelector('#screen-desc').textContent.includes('32 MiB') && !document.querySelector('#placeholder').hidden && !document.querySelector('#screen-action').hidden",timeout=20000)
+        assert page.locator('#now-name').inner_text()=='合成超限分片'
+        print('PASS progressive Fetch 403 exposes the native segment_size diagnosis and retry')
         if manifest_compat_only:
             assert all(u.startswith('https://'+HOST+':8443/') or u.startswith('blob:') for u in requests),requests
             assert not errors,errors
-            page.wait_for_function("document.querySelector('script[src*=\"app.js?v=8\"]')!==null")
+            page.wait_for_function("document.querySelector('script[src*=\"app.js?v=9\"]')!==null")
             context.close()
             print('PASS focused carrier EXTINF compatibility and ordinary TS/HLS browser playback; no actual media contacted')
             return

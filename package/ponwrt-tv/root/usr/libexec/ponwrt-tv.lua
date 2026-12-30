@@ -196,12 +196,14 @@ local function ott_path()
  dir(DIR,false)
  return DIR.."/ott-approved.json"
 end
-local function library_raw(owner)
+local function library_text(owner)
  must(owner=="personal" or owner=="jsyd" or owner=="custom","Unknown channel source")
  local st,code=fs.lstat(PL);if not st and code==2 then return nil end
  dir(PL,false)
  local n=owner=="personal" and "channels.json" or owner=="jsyd" and "preset-jsyd.json" or "subscription-custom.json"
- local text=read(PL.."/"..n,524288,600,true)
+ return read(PL.."/"..n,524288,600,true)
+end
+local function library_data(owner,text)
  if not text then return nil end
  local data=must(json.parse(text),"Invalid private IPTV source")
  if owner~="personal" then must(data.id==owner,"Unexpected subscription source") end
@@ -209,6 +211,7 @@ local function library_raw(owner)
  must(type(data.raw)=="string" and type(data.token)=="string" and #data.token==64 and data.token:match("^[a-f0-9]+$"),"Invalid private IPTV source")
  return data.raw,data.token
 end
+local function library_raw(owner) return library_data(owner,library_text(owner)) end
 local function parse_ott(raw,skip_unsafe)
  local entries,seen,skipped,unsafe={},{},0,0
  for _,r in ipairs(P.parse(raw)) do
@@ -244,17 +247,39 @@ local function fingerprint(data)
  return h
 end
 local function valid_fingerprint(v)return type(v)=="string" and #v==64 and v:match("^[0-9a-f]+$") end
+-- One cache per CGI process, never shared with another request. Re-read ALL
+-- participating files with the original private-file integrity checks on every
+-- lookup, including missing files, and compare their exact contents rather
+-- than size/mtime. A concurrent approval or source refresh therefore forces
+-- revalidation before the next hop, header write or stream recheck.
+local ott_cache
 local function ott_load(allow_legacy)
  local raw=read(ott_path(),1600000,600,true)
- if not raw then return {},{},nil end
+ if not raw then ott_cache=nil;return {},{},nil end
+ if ott_cache and ott_cache.raw==raw and ott_cache.legacy==allow_legacy then
+  local same=true
+  for owner,text in pairs(ott_cache.owners) do
+   local ok,current=pcall(library_text,owner)
+   if not ok or (current or false)~=text then same=false;break end
+  end
+  if same then return ott_cache.visible,ott_cache.map,ott_cache.rev end
+ end
+ ott_cache=nil
  local t=must(json.parse(raw));must(type(t.rev)=="string" and #t.rev==64 and t.rev:match("^[0-9a-f]+$") and type(t.rows)=="table" and #t.rows<=500)
  local visible,map,allowed,seen={},{},{},{}
+ local snapshots,cacheable={},true
  for _,r in ipairs(t.rows) do
   local u=OTT.url(r.url);local owner=r.owner or "manual"
   must((owner=="manual" or owner=="personal" or owner=="jsyd" or owner=="custom") and u and u.raw==r.url and u.kind==r.kind and OTT.label(r.name,200) and OTT.label(r.group,100) and type(r.id)=="string" and #r.id==28 and r.id:match("^ott%-[0-9a-f]+$"),"Unsafe approved OTT store")
   if owner~="manual" and allowed[owner]==nil then
    allowed[owner]={urls={}}
-   local ok,rows,token=pcall(function()local raw,token=library_raw(owner);if not raw then return {},nil end;return (parse_ott(raw,true)),token end)
+   local ok,rows,token=pcall(function()
+    local text=library_text(owner);snapshots[owner]=text or false
+    local source,token=library_data(owner,text)
+    if not source then return {},nil end
+    return (parse_ott(source,true)),token
+   end)
+   if not ok then cacheable=false end
    if ok then allowed[owner].token=token;for _,x in ipairs(rows) do allowed[owner].urls[x.url]=true end end
   end
   -- A preset refresh can only remove/revoke old approved exact URLs; it
@@ -265,6 +290,7 @@ local function ott_load(allow_legacy)
    if not seen[r.url] then seen[r.url]=true;visible[#visible+1]={id=r.id,name=r.name,group=r.group,kind="ott-"..u.kind,fingerprint=valid_fingerprint(r.fingerprint) and r.fingerprint or nil} end
   end
  end
+ if cacheable then ott_cache={raw=raw,legacy=allow_legacy,owners=snapshots,visible=visible,map=map,rev=t.rev} end
  return visible,map,t.rev
 end
 local function ott_preview(raw,owner,ownerToken)

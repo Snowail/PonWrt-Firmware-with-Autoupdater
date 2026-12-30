@@ -5,7 +5,7 @@ Never generate device credentials, start services, fetch streams or assemble ima
 import hashlib,json,os,pathlib,shutil,subprocess as sp,sys
 ib,files,feed,work=map(lambda p:pathlib.Path(p).resolve(),sys.argv[1:])
 src=pathlib.Path(__file__).resolve().parents[2]/'package/ponwrt-tv';host=ib/'staging_dir/host';apk=host/'bin/apk';fake=host/'bin/fakeroot'
-NAME,VERSION='ponwrt-tv','0.1.0-r8'
+NAME,VERSION='ponwrt-tv','0.1.0-r9'
 DEPS=['uhttpd','libustream-openssl','lua','luci-lib-nixio','luci-lib-jsonc','curl','openssl-util','nftables-json','ip-full','flock','bind-dig','libuci-lua','luci-app-ponwrt-iptv>=0.1.0-r6','ponwrt-ui-system>=3.2.0-r1','ponwrt-ui-services>=3.2.0-r1']
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def dump(p):return json.loads(sp.check_output([str(apk),'adbdump','--format','json',str(p)]))
