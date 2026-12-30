@@ -111,7 +111,7 @@ return baseclass.extend({
    const listView=E('div',{class:'pg-iptv-catalogue-list'});
    const redraw=()=>{listView.replaceChildren(...catalogue.filter(s=>(!region.value||s.region===region.value)&&(!operator.value||s.isp===operator.value)&&(!transport.value||s.delivery===transport.value)).map(s=>{
     const installed=s.id==='jsyd'?!!ps.enabled:!!s.enabled;
-    const details=[E('strong',{},s.title),E('small',{},[s.repo,' · '+s.license,' · '+Number(s.observed_rows||0)+' 条（目录记录）',s.source_updated?' · 清单更新 '+s.source_updated:'',s.line_test_pending?' · 等待当地线路实测':'']),E('small',{class:'pg-iptv-muted'},s.delivery==='local_proxy'?'适用本地区组播；由本机转播服务生成地址':s.delivery==='multicast'?'适用本地区已开通 IPTV 的线路':'适用江苏移动单播线路')];
+    const details=[E('strong',{},s.title),E('small',{},[s.repo,' · '+s.license,' · '+Number(s.observed_rows||0)+' 条（目录记录）']),E('small',{class:'pg-iptv-muted'},s.delivery==='local_proxy'?'适用本地区组播；由本机转播服务生成地址':s.delivery==='multicast'?'适用本地区已开通 IPTV 的线路':'适用江苏移动单播线路')];
     const reference=typeof s.reference==='string'&&s.reference.startsWith('https://github.com/')?E('a',{href:s.reference,target:'_blank',rel:'noopener noreferrer',class:'pg-iptv-reference'},'来源'):null;
     return E('div',{class:'pg-iptv-source-row'},[E('div',{class:'pg-iptv-source-info'},[b.icon('tv'),E('div',{},details)]),E('div',{class:'pg-iptv-source-actions'},[reference,button(installed?'已添加':'添加',()=>s.id==='jsyd'?showPreset():showCatalogueAdd(s),installed?'secondary':'add',write&&!installed)].filter(Boolean))]);
    }));if(!listView.childElementCount)listView.append(b.empty('暂未收录符合条件的来源。'))};

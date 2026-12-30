@@ -203,7 +203,7 @@ local function item(st,id)
  for _,v in ipairs(st.catalogue) do if v.id==id then return v end end
 end
 local s=check(run("status"))
-assert(#s.catalogue==10 and item(s,"jsyd") and not item(s,"jsyd").enabled)
+assert(#s.catalogue==64 and item(s,"jsyd") and not item(s,"jsyd").enabled)
 local n=curl_count()
 assert(not run("catalogue_add",{id="jsyd"}).ok and not run("catalogue_add",{id="../../etc/passwd"}).ok and not run("catalogue_add",{id="catalog-bj-cu",url=custom_url}).ok)
 assert(not run("subscription",{source={id="x"}}).ok and curl_count()==n)
@@ -211,12 +211,22 @@ local ids={}
 for _,src in ipairs(C.entries) do
  assert(src.url:match("^https://raw%.githubusercontent%.com/") and src.reference:match("^https://github%.com/") and #src.source_commit==40 and src.license and not ids[src.id]);ids[src.id]=true
  if src.id~="jsyd" then
-  local raw=src.format=="genre_txt" and "LAN,#genre#\r\nMC,udp://239.4.5.6:1234\r\n" or src.relay_prefix and "#EXTM3U\n#EXTINF:-1,MC\n"..src.relay_prefix.."udp/239.4.5.6:1234\n" or mc
+  assert(not C.public(src).verified and not C.public(src).line_test_pending and not C.public(src).source_updated)
+  local raw=src.format=="genre_txt" and "LAN,#genre#\r\nMC,udp://239.4.5.6:1234\r\n" or src.format=="dual_m3u_header" and "#EXTM3U name=\"fixture\"\n#EXTM3U x-tvg-url=\"https://example.test/epg.xml\"\n#EXTINF:-1,MC\nudp://239.4.5.6:1234\n" or src.relay_prefix and "#EXTM3U\n#EXTINF:-1,MC\n"..src.relay_prefix.."udp/239.4.5.6:1234\n" or mc
   local canonical,rows=C.normalize(src,raw);assert(#rows==1 and rows[1].kind=="multicast" and canonical:find("udp://@239.4.5.6:1234",1,true))
   assert(not pcall(C.normalize,src,ott))
   assert(not pcall(C.normalize,src,"#EXTM3U\n#EXTINF:-1,MC\nhttp://192.168.222.1:4022/udp/239.4.5.6:1234\n"))
  end
 end
+local dualSrc=C.get("catalog-xy-gz-cu")
+local dual='#EXTM3U name="fixture"\n#EXTM3U x-tvg-url="https://example.test/epg.xml"\n'
+local dualRaw=dual..mc:sub(9)
+assert(#select(2,C.normalize(dualSrc,dualRaw))==1)
+assert(not pcall(C.normalize,dualSrc,dual..ott:sub(9)))
+assert(not pcall(C.normalize,dualSrc,dual.."#EXTVLCOPT:http-referrer=bad\n"..mc:sub(9)))
+assert(not pcall(C.normalize,dualSrc,dual.."#EXTM3U\n"..mc:sub(9)))
+assert(not pcall(C.normalize,{id=dualSrc.id,repo=dualSrc.repo,format=dualSrc.format},dualRaw))
+assert(not pcall(C.normalize,C.get("catalog-bj-ct"),dualRaw))
 local txtSrc=C.get("catalog-sc-cd-ct")
 local txt="本地,#genre#\r\nMC,rtp://239.4.5.7:1234\r\n其他,#genre#\nMC2,udp://@239.4.5.8:1234\n"
 local canon,txtRows=C.normalize(txtSrc,"\239\187\191"..txt)
@@ -251,11 +261,11 @@ check(run("catalogue_remove",{id=b}));assert(not files[b_file] and load(custom).
 local c="catalog-sc-cd-ct";local d="catalog-bj-ct"
 local c_file=dir.."/"..C.file(c);local d_file=dir.."/"..C.file(d)
 fetch_body=txt;s=check(run("catalogue_add",{id=c}))
-assert(item(s,c).counts.multicast==2 and item(s,c).line_test_pending and item(s,c).source_updated=="2026-12-23" and not item(s,c).format and not item(s,c).auto)
+assert(item(s,c).counts.multicast==2 and not item(s,c).line_test_pending and not item(s,c).source_updated and not item(s,c).format and not item(s,c).auto)
 local ct=load(c_file).token
 fetch_body=mc;s=check(run("catalogue_add",{id=d}))
-assert(item(s,d).counts.multicast==1 and item(s,d).line_test_pending and not item(s,d).auto and load(d_file).token~=ct)
+assert(item(s,d).counts.multicast==1 and not item(s,d).line_test_pending and not item(s,d).auto and load(d_file).token~=ct)
 fetch_body="LAN,#genre#\nMC,https://example.test/live";s=check(run("catalogue_refresh",{id=c}));assert(item(s,c).error=="invalid" and load(c_file).token==ct and load(c_file).raw:match("^#EXTM3U"))
 assert(load(custom).token==old_custom.token and load(personal).token==token)
 check(run("catalogue_remove",{id=c}));check(run("catalogue_remove",{id=d}))
-oldprint("PASS 10-entry curated catalogue; 9 independent local multicast sources, fixed TXT adapter, relay normalization, fixed origin, safe ID, no fetch on view, no HTTP injection, cache/token isolation, refresh retention, timer opt-in, CGI relay/revocation")
+oldprint("PASS 64-entry curated catalogue; 63 independent local multicast sources, fixed TXT adapter, relay normalization, fixed origin, safe ID, no fetch on view, no HTTP injection, cache/token isolation, refresh retention, timer opt-in, CGI relay/revocation")
