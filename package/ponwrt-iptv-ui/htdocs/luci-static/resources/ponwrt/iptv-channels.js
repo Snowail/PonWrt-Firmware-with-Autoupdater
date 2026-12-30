@@ -6,6 +6,7 @@
 'require ponwrt.icons as icons';
 'require ponwrt.controls as controls';
 'require ponwrt.page as pg';
+'require ponwrt.iptv-proxy as sharedProxy';
 // This shared native module uses only the Graphite core, not the Basic
 // service package, avoiding a dependency cycle with ponwrt-ui-services.
 const b={
@@ -52,8 +53,8 @@ function subURL(response,expected,source){
  return location.origin+'/cgi-bin/ponwrt-iptv-list?'+(source==='personal'?'':'source='+source+'&')+'token='+response.token;
 }
 return baseclass.extend({
- load:()=>Promise.all([read().catch(()=>null),tvStatus().catch(()=>null),Promise.all(['ott_preview','ott_commit','ott_clear'].map(m=>access('ubus',tv,m).catch(()=>false)))]),
- render([state,ts,tvACL]){
+ load:()=>Promise.all([read().catch(()=>null),tvStatus().catch(()=>null),Promise.all(['ott_preview','ott_commit','ott_clear'].map(m=>access('ubus',tv,m).catch(()=>false))),Promise.all(['read','write'].map(m=>access('file','/etc/ponwrt-update.proxy',m).catch(()=>false)))]),
+ render([state,ts,tvACL,proxyACL]){
   const ok=state?.ok===true&&Array.isArray(state.rows),write=b.W()&&ok,canApprove=write&&ts?.ok===true&&Array.isArray(tvACL)&&tvACL.every(x=>x===true);
   state=state||{};const personal={...state,enabled:sourceCount(state)>0||!!state.personal_error};const ps=state.preset||{},cs=state.custom||{};
   const catalogue=(Array.isArray(state.catalogue)?state.catalogue:[]).filter(s=>s&&typeof s.title==='string'&&(s.id==='jsyd'||/^catalog-[a-z0-9-]+$/.test(s.id||''))&&['multicast','local_proxy','carrier_ott_hls'].includes(s.delivery));
@@ -140,7 +141,8 @@ return baseclass.extend({
   }
   // Source rows put import, preset/HTTPS subscription, per-source refresh,
   // TV authorization and private outbound subscription in one compact card.
-  const sourcesCard=b.card('频道来源与订阅','本地文件、可选预设和自定义订阅均可使用；不会自动添加节目。',[...Object.entries(sources).map(([id,s])=>sourceCardRow(id,s)),b.textNote('含组播的私网订阅需要确认 HTTP 转播；纯单播只需可信 LAN。新增/变更的单播须管理员授权后才可由 PonWrt TV 中转。')],[button('地区 IPTV 订阅',showCatalogue,'add',catalogue.length>0)]);
+  const proxyButton=button('设置代理',()=>sharedProxy.open(!write,null,true),'secondary',write&&proxyACL?.every(x=>x===true));
+  const sourcesCard=b.card('频道来源与订阅','本地文件、地区预设和自定义订阅。GitHub 订阅下载与备份更新、软件包共用代理。',[...Object.entries(sources).map(([id,s])=>sourceCardRow(id,s)),b.textNote('含组播的私网订阅需要确认 HTTP 转播；纯单播只需可信 LAN。新增/变更的单播须管理员授权后才可由 PonWrt TV 中转。')],[proxyButton,button('地区 IPTV 订阅',showCatalogue,'add',catalogue.length>0)]);
   const listCard=b.card('频道列表',null,[count,items,pager],[dl]);
   const filterCard=b.card('筛选条件',null,[controls.field('来源',source),controls.field('类型',type),controls.field('分组',group),controls.field('搜索',search),button('清除筛选',()=>{source.value='all';type.value='';search.value='';groups();group.value='';refilter()},'ghost')]);
   sourcesCard.classList.add('pg-iptv-source-card');listCard.classList.add('pg-iptv-list-card');filterCard.classList.add('pg-iptv-filter-card');

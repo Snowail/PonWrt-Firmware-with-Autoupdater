@@ -20,13 +20,17 @@ BASE['catalogue']=[
 def main():
  p=argparse.ArgumentParser();p.add_argument('--rootfs',type=Path,required=True);p.add_argument('--staged',type=Path,required=True);p.add_argument('--shared',type=Path,required=True);p.add_argument('--chromium',required=True);p.add_argument('--qemu',type=Path,required=True);p.add_argument('--screens',type=Path);a=p.parse_args()
  root,stage,shared=map(Path.resolve,(a.rootfs,a.staged,a.shared));menu=complete_menu(root,stage)
- data=copy.deepcopy(BASE);state={'readonly':False,'session':0,'approved':{},'review_owner':None};calls=[];errors=[]
+ data=copy.deepcopy(BASE);state={'readonly':False,'session':0,'approved':{},'review_owner':None,'proxy':'http://10.0.0.3:7897\n'};calls=[];errors=[]
  APPROVAL='d'*64;CUSTOM='https://feeds.example.net/qa.m3u?secret=fixture'
  LOCAL='#EXTM3U x-tvg-url="https://epg.example.net/ignored.xml"\n#EXTINF:-1 tvg-name="a,b" group-title="本地",合成单播\nhttp://ott.example.net/channel/index.m3u8\n'
  def respond(msg):
   if msg['method']=='list':return {'jsonrpc':'2.0','id':msg.get('id'),'result':{}}
   _,obj,method,args=msg['params'];args=args or {};calls.append((obj,method,args));code=0;d={}
   if obj=='session' and method=='access':d={'access':not state['readonly'] or args.get('function') not in ('write','ott_preview','ott_commit','ott_clear')}
+  elif obj=='file' and method=='read' and args.get('path')=='/etc/ponwrt-update.proxy':
+   assert args['path']=='/etc/ponwrt-update.proxy';d={'data':state['proxy']}
+  elif obj=='file' and method=='write':
+   assert args['path']=='/etc/ponwrt-update.proxy' and not state['readonly'];state['proxy']=args['data'];return {'jsonrpc':'2.0','id':msg.get('id'),'result':[0]}
   elif obj=='uci' and method=='get':d={'values':{}}
   elif obj=='uci' and method=='changes':d={'changes':{}}
   elif obj=='luci' and method=='getFeatures':d={'apk':True}
@@ -93,7 +97,19 @@ def main():
   state.update(readonly=readonly,session=state['session']+1);calls.clear()
   pg=ctx.new_page();pg.set_default_timeout(45000);pg.on('pageerror',lambda e:errors.append(str(e)));pg.goto('http://10.0.0.1/cgi-bin/luci/'+path)
   pg.get_by_role('heading',name='频道列表',exact=True).wait_for();pg.wait_for_timeout(150)
-  assert not errors,errors;assert not writes();return pg
+  assert not errors,errors;assert not writes()
+  proxy=pg.get_by_role('button',name='设置代理',exact=True)
+  if readonly: expect(proxy).to_be_disabled()
+  else:
+   expect(proxy).to_be_enabled();proxy.click()
+   inp=pg.locator('#modal_overlay input');expect(inp).to_have_value(state['proxy'].strip())
+   inp.fill('http://10.0.0.8:8080')
+   pg.locator('#modal_overlay').get_by_role('button',name='保存',exact=True).click()
+   expect(pg.locator('#modal_overlay')).not_to_be_visible()
+   assert state['proxy']=='http://10.0.0.8:8080\n'
+   proxy.click();expect(pg.locator('#modal_overlay input')).to_have_value('http://10.0.0.8:8080')
+   pg.locator('#modal_overlay').get_by_role('button',name='取消',exact=True).click()
+  return pg
  def confirm(pg,button):pg.locator('#modal_overlay').get_by_role('button',name=button,exact=True).click()
  def wait_text(pg,s):pg.get_by_text(s,exact=False).first.wait_for()
  with sync_playwright() as pw:

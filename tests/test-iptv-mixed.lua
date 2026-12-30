@@ -80,8 +80,11 @@ function io.popen(cmd)
  assert(cmd:find("--proto '=https'",1,true) and cmd:find("--max-filesize 262144",1,true))
  assert(not cmd:find("--insecure",1,true) and not cmd:find(" -L ",1,true) and not cmd:find("--location",1,true) and not cmd:find(url,1,true))
  local tmp=assert(cmd:match("-o '([^']+)'"))
+ local config=cmd:match("--config '([^']+)'")
+ if config then assert(files[config] and files[config].mode==600 and files[config].data:match('^proxy = "') and not cmd:find("fixture-secret",1,true));assert(cmd:find("--noproxy ''",1,true)) end
  if tmp:find(dir.."/custom-download.",1,true) then
-  assert(cmd:find(custom_url,1,true) and cmd:find("--interface 'if!pppoe-wan'",1,true) and cmd:find("--resolve 'feeds.example.net:443:93.184.216.34'",1,true) and cmd:find("--noproxy '*'",1,true) and not cmd:find("--proxy ",1,true) and cmd:find("--max-time 15",1,true))
+  if custom_url:find("raw.githubusercontent.com",1,true) and config then assert(cmd:find(custom_url,1,true) and not cmd:find("--interface",1,true)) else
+  assert(cmd:find(custom_url,1,true) and cmd:find("--interface 'if!pppoe-wan'",1,true) and cmd:find("--resolve 'feeds.example.net:443:93.184.216.34'",1,true) and cmd:find("--noproxy '*'",1,true) and not cmd:find("--proxy ",1,true) and cmd:find("--max-time 15",1,true)) end
  else
   local found=cmd:find(source,1,true)
   for _,src in ipairs(C.entries) do if cmd:find(src.url,1,true) then found=true end end
@@ -139,10 +142,13 @@ fetch_body="#EXTM3U\n#EXT-X-STREAM-INF:invalid\n"..url
 now=now+10;s=check(run("preset_refresh"));assert(s.preset.error=="invalid" and load(preset).token==saved_token and load(preset).raw==saved_raw)
 fetch_result="302OK";fetch_body=ott;now=now+10
 s=check(run("preset_refresh"));assert(s.preset.error=="download" and load(preset).raw==saved_raw)
--- Existing safe plain HTTP(S) proxy is reused, but never auth or shell chars.
+-- Shared proxy configuration is accepted, credentials never enter argv.
 store(proxy,"http://192.168.1.2:8080\n");files[proxy].mode=644
 fetch_result="200OK";check(run("preset_refresh"))
-assert(cmds[#cmds]:find("--proxy 'http://192.168.1.2:8080'",1,true))
+assert(cmds[#cmds]:find("--config ",1,true) and not cmds[#cmds]:find("192.168.1.2:8080",1,true))
+store(proxy,"http://proxyuser:fixture-secret@192.168.1.2:8080\n");files[proxy].mode=600
+check(run("preset_refresh"));assert(cmds[#cmds]:find("--config ",1,true) and not cmds[#cmds]:find("fixture-secret",1,true))
+for p in pairs(files)do assert(not p:find("/proxy-config.",1,true),"temporary proxy config leaked")end
 store(proxy,"http://example.test:8080';bad");check(run("preset_refresh"))
 assert(cmds[#cmds]:find("--noproxy '*'",1,true))
 -- No scheduled fetch until explicit opt-in and one day elapsed.
@@ -181,6 +187,15 @@ fetch_body=ott;check(run("custom_refresh"));assert(load(custom).raw==ott and loa
 local p0=curl_count();check(run("custom_auto",{enabled=true}));now=now+86400;run("scheduled");assert(curl_count()==p0+1)
 check(run("custom_remove"));assert(not files[custom] and load(personal).token==token)
 vars.QUERY_STRING="source=custom&token="..ct;blocked()
+-- Manual exact GitHub Raw source can use the trusted shared proxy;
+-- ordinary custom origins remain pinned/direct even with a configured proxy.
+store(proxy,"http://user:fixture-secret@10.0.0.8:8080\n");files[proxy].mode=600
+check(run("custom_set",{name="custom",url=custom_url}));assert(not cmds[#cmds]:find("--config ",1,true))
+check(run("custom_remove"))
+custom_url="https://raw.githubusercontent.com/test/repo/main/list.m3u"
+check(run("custom_set",{name="GitHub",url=custom_url}));assert(cmds[#cmds]:find("--config ",1,true) and not cmds[#cmds]:find("fixture-secret",1,true))
+check(run("custom_remove"));files[proxy]=nil
+custom_url="https://feeds.example.net/private/list.m3u?secret=QA_TEXT_ONLY"
 oldprint("PASS native mixed M3U RPC/CGI; OTT-only VLAN-off; redaction, fixed HTTPS text preset, independent tokens, failure retention, daily opt-in, proxy constraints and revocation; custom HTTPS source/pinned WAN/DNS, private reject, atomic retention/auto/source isolation")
 
 -- Region catalogue selection and source isolation. No media/network I/O.

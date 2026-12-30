@@ -93,14 +93,53 @@ local function capture_text(cmd,max)
  local s=f:read(max+64);f:close();local out,rc=(s or ""):match("^(.*)\n__PONWRT_IPTV_RC__(%d+)$")
  must(out and tonumber(rc)==0 and #out<=max,"Cannot inspect local network");return out
 end
+-- Read the updater's root-owned shared configuration. Never copy its value
+-- into command arguments, RPC responses, or diagnostics.
+local function existing_proxy()
+ local p="/etc/ponwrt-update.proxy";local s=fs.lstat(p)
+ if not s or s.type~="reg" or s.uid~=0 or s.nlink~=1 or type(s.size)~="number" or s.size>1024 then return nil end
+ local mode=tonumber(s.modedec) or 777
+ if math.floor(mode/10)%10%4>=2 or mode%10%4>=2 then return nil end
+ local f=io.open(p,"rb");if not f then return nil end;local v=f:read(1025);f:close()
+ local after=fs.lstat(p)
+ if not after or after.ino~=s.ino or after.dev~=s.dev or after.size~=s.size or after.mtime~=s.mtime or after.type~=s.type or after.uid~=s.uid or after.nlink~=s.nlink or after.ctime~=s.ctime or after.modedec~=s.modedec then return nil end
+ v=v and v:gsub("\n$",""):gsub("\r$","")
+ if not v or #v>1022 or v:find('[%z\1-\32\127-\255"\\?#]') then return nil end
+ local scheme,authority=v:match("^([a-z0-9]+)://([^/]+)/?$")
+ local schemes={http=true,https=true,socks4=true,socks4a=true,socks5=true,socks5h=true}
+ if not schemes[scheme] or not authority then return nil end
+ local credentials,host=authority:match("^([^@]+)@([^@]+)$")
+ if not host then host=authority end
+ if credentials and not credentials:match("^[A-Za-z0-9%%._~!$&'()*+,:;=%-]+$") then return nil end
+ local hostname,port=host:match("^([A-Za-z0-9.%-]+):(%d+)$")
+ if not hostname then hostname,port=host:match("^(%[[%x:%.]+%]):(%d+)$") end
+ if not hostname then hostname=host:match("^([A-Za-z0-9.%-]+)$") or host:match("^(%[[%x:%.]+%])$") end
+ if not hostname or port and (tonumber(port)<1 or tonumber(port)>65535) then return nil end
+ return v
+end
+local function github_raw(u)
+ return u and u.scheme=="https" and u.host=="raw.githubusercontent.com" and u.port==443 and not u.query
+end
+local function with_proxy(proxy,fn)
+ -- The directory is already root-only. The transient config stays mode 0600
+ -- and is removed even when curl or the parser fails.
+ local tmp=dir.."/proxy-config."..random()
+ local f=must(io.open(tmp,"wb"),"Cannot prepare shared proxy")
+ local ok=f:write('proxy = "'..proxy..'"\n');local closed=f:close()
+ if not ok or not closed or not fs.chmod(tmp,"600") then fs.unlink(tmp);error("Cannot prepare shared proxy",0) end
+ local good,r,e=pcall(fn,"--config "..H.quote(tmp).." --noproxy ''")
+ fs.unlink(tmp)
+ if not good then error("Subscription proxy fetch failed",0) end
+ return r,e
+end
 local function fetch_custom(url)
  safe_dir(true)
  local u=H.url(url);must(u and u.scheme=="https","Custom subscription requires HTTPS")
- local ip,dev=H.public_target(u,capture_text,function(cmd)return must(json.parse(capture_text(cmd)),"Public WAN route unavailable") end)
  local q=H.quote;local tmp=dir.."/custom-download."..random()
- -- Direct public HTTPS text only. No proxy, redirects, arbitrary headers, or
- -- media request. Pin DNS to validated public A & WAN interface on every fetch.
- local cmd="/usr/bin/curl -q --request GET --ipv4 --http1.1 --globoff --path-as-is --proto '=https' --tlsv1.2 --fail --silent --max-redirs 0 --connect-timeout 5 --max-time 15 --max-filesize 262144 --noproxy '*' --interface "..q("if!"..dev).." --resolve "..q(u.host..":"..u.port..":"..ip).." -o "..q(tmp).." -w '%{http_code}' "..q(u.raw).." 2>/dev/null && printf OK"
+ -- Arbitrary HTTPS sources retain direct WAN/A pinning. Only the exact
+ -- GitHub Raw HTTPS host permits the configured proxy, without redirects.
+ local function attempt(via)
+ local cmd="/usr/bin/curl -q --request GET --ipv4 --http1.1 --globoff --path-as-is --proto '=https' --tlsv1.2 --fail --silent --max-redirs 0 --connect-timeout 5 --max-time 15 --max-filesize 262144 "..via.." -o "..q(tmp).." -w '%{http_code}' "..q(u.raw).." 2>/dev/null && printf OK"
  local f=io.popen(cmd,"r");if not f then return nil end
  local code=f:read(16);f:close()
  if code~="200OK" then fs.unlink(tmp);return nil,"download" end
@@ -113,6 +152,14 @@ local function fetch_custom(url)
  end)
  fs.unlink(tmp);if not good then return nil,"invalid" end
  return raw
+ end
+ local proxy=github_raw(u) and existing_proxy()
+ if proxy then
+  local raw,err=with_proxy(proxy,attempt)
+  if raw or err=="invalid" then return raw,err end
+ end
+ local ip,dev=H.public_target(u,capture_text,function(cmd)return must(json.parse(capture_text(cmd)),"Public WAN route unavailable") end)
+ return attempt("--noproxy '*' --interface "..q("if!"..dev).." --resolve "..q(u.host..":"..u.port..":"..ip))
 end
 local function refresh_custom(t)
  local now=os.time();local ok,raw,err=pcall(fetch_custom,t.url);t.last_attempt=now
@@ -127,24 +174,11 @@ local function capture(cmd)
 end
 -- Only this fixed approved HTTPS TEXT source is fetchable. No arbitrary URL
 -- input, redirects, media probes, external EPG/logo fetching or credentials.
-local function existing_proxy()
- local p="/etc/ponwrt-update.proxy";local s=fs.lstat(p)
- if not s or s.type~="reg" or s.uid~=0 or s.nlink~=1 or type(s.size)~="number" or s.size>1024 then return nil end
- local mode=tonumber(s.modedec) or 777
- if math.floor(mode/10)%10%4>=2 or mode%10%4>=2 then return nil end
- local f=io.open(p,"rb");if not f then return nil end;local v=f:read(1025);f:close()
- v=v and v:gsub("\n$",""):gsub("\r$","")
- -- Reuse only ordinary existing HTTP(S) proxies with strict authority and
- -- explicit port; no credentials, query, path or shell characters.
- if not v or not (v:match("^https?://[A-Za-z0-9.%-]+:%d+$") or v:match("^https?://%[[%x:%.]+%]:%d+$")) or not P.http_url(v) then return nil end
- return v
-end
 local function fetch_preset(url,normalize)
  url=url or PRESET
  safe_dir(true)
  local tmp=dir.."/preset-download."..random()
- local function attempt(proxy)
-  local via=proxy and ("--proxy '"..proxy.."' --noproxy ''") or "--noproxy '*'"
+ local function attempt(via)
   local cmd="/usr/bin/curl -q --proto '=https' --tlsv1.2 --fail --silent --max-redirs 0 --connect-timeout 5 --max-time 12 --max-filesize 262144 "..via.." -o '"..tmp.."' -w '%{http_code}' '"..url.."' 2>/dev/null && printf OK"
   local f=io.popen(cmd,"r");if not f then return nil end
   local code=f:read(16);f:close()
@@ -156,9 +190,9 @@ local function fetch_preset(url,normalize)
   local ok,normalized=pcall(normalize or function(v)P.parse(v);return v end,raw);if not ok then return nil,"invalid" end
   return normalized
  end
- local proxy=existing_proxy()
- if proxy then local raw,err=attempt(proxy);if raw then return raw end;if err=="invalid" then return nil,err end end
- return attempt(nil)
+ local proxy=github_raw(H.url(url)) and existing_proxy()
+ if proxy then local raw,err=with_proxy(proxy,attempt);if raw then return raw end;if err=="invalid" then return nil,err end end
+ return attempt("--noproxy '*'")
 end
 local function refresh_preset(t)
  local now=os.time()
