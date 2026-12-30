@@ -203,7 +203,7 @@ local function item(st,id)
  for _,v in ipairs(st.catalogue) do if v.id==id then return v end end
 end
 local s=check(run("status"))
-assert(#s.catalogue==8 and item(s,"jsyd") and not item(s,"jsyd").enabled)
+assert(#s.catalogue==10 and item(s,"jsyd") and not item(s,"jsyd").enabled)
 local n=curl_count()
 assert(not run("catalogue_add",{id="jsyd"}).ok and not run("catalogue_add",{id="../../etc/passwd"}).ok and not run("catalogue_add",{id="catalog-bj-cu",url=custom_url}).ok)
 assert(not run("subscription",{source={id="x"}}).ok and curl_count()==n)
@@ -211,12 +211,19 @@ local ids={}
 for _,src in ipairs(C.entries) do
  assert(src.url:match("^https://raw%.githubusercontent%.com/") and src.reference:match("^https://github%.com/") and #src.source_commit==40 and src.license and not ids[src.id]);ids[src.id]=true
  if src.id~="jsyd" then
-  local raw=src.relay_prefix and "#EXTM3U\n#EXTINF:-1,MC\n"..src.relay_prefix.."udp/239.4.5.6:1234\n" or mc
+  local raw=src.format=="genre_txt" and "LAN,#genre#\r\nMC,udp://239.4.5.6:1234\r\n" or src.relay_prefix and "#EXTM3U\n#EXTINF:-1,MC\n"..src.relay_prefix.."udp/239.4.5.6:1234\n" or mc
   local canonical,rows=C.normalize(src,raw);assert(#rows==1 and rows[1].kind=="multicast" and canonical:find("udp://@239.4.5.6:1234",1,true))
   assert(not pcall(C.normalize,src,ott))
   assert(not pcall(C.normalize,src,"#EXTM3U\n#EXTINF:-1,MC\nhttp://192.168.222.1:4022/udp/239.4.5.6:1234\n"))
  end
 end
+local txtSrc=C.get("catalog-sc-cd-ct")
+local txt="本地,#genre#\r\nMC,rtp://239.4.5.7:1234\r\n其他,#genre#\nMC2,udp://@239.4.5.8:1234\n"
+local canon,txtRows=C.normalize(txtSrc,"\239\187\191"..txt)
+assert(#txtRows==2 and txtRows[1].group=="本地" and txtRows[2].group=="其他" and #C.stored(txtSrc,canon)==2)
+for _,bad in ipairs({"MC,rtp://239.4.5.6:1234", "LAN,#genre#\nMC,https://example.test/live", "LAN,#genre#\nMC,rtp://192.168.1.1:1234", "LAN,#genre#\nMC,rtp://239.4.5.6:1234?token=xx", "invalid<group,#genre#\nMC,udp://239.4.5.6:1234", "LAN,#genre#\nMC,udp://239.4.5.6:1234\n#EXTVLCOPT:foo", "LAN,#genre#", "LAN,#genre#\n"..string.rep("MC,udp://239.4.5.6:1234\n",501)}) do assert(not pcall(C.normalize,txtSrc,bad)) end
+assert(not pcall(C.normalize,C.get("catalog-bj-ct"),txt))
+assert(not pcall(C.normalize,{id="custom",format="genre_txt"},txt))
 fetch_result="200OK";fetch_body=ott;check(run("custom_set",{name="QA preserve",url=custom_url}));local old_custom=load(custom)
 fetch_body=mc;local a="catalog-bj-cu";local b="catalog-cq-cu-relay"
 local a_file=dir.."/"..C.file(a);local b_file=dir.."/"..C.file(b)
@@ -241,4 +248,14 @@ run("scheduled");assert(curl_count()==n+1)
 check(run("catalogue_remove",{id=a}));assert(not files[a_file] and load(b_file).token==bt and load(custom).token==old_custom.token)
 vars.QUERY_STRING="source="..a.."&token="..at;blocked()
 check(run("catalogue_remove",{id=b}));assert(not files[b_file] and load(custom).token==old_custom.token and load(personal).token==token)
-oldprint("PASS 8-entry curated catalogue; 7 independent local multicast sources, relay normalization, fixed origin, safe ID, no fetch on view, no HTTP injection, cache/token isolation, refresh retention, timer opt-in, CGI relay/revocation")
+local c="catalog-sc-cd-ct";local d="catalog-bj-ct"
+local c_file=dir.."/"..C.file(c);local d_file=dir.."/"..C.file(d)
+fetch_body=txt;s=check(run("catalogue_add",{id=c}))
+assert(item(s,c).counts.multicast==2 and item(s,c).line_test_pending and item(s,c).source_updated=="2026-12-23" and not item(s,c).format and not item(s,c).auto)
+local ct=load(c_file).token
+fetch_body=mc;s=check(run("catalogue_add",{id=d}))
+assert(item(s,d).counts.multicast==1 and item(s,d).line_test_pending and not item(s,d).auto and load(d_file).token~=ct)
+fetch_body="LAN,#genre#\nMC,https://example.test/live";s=check(run("catalogue_refresh",{id=c}));assert(item(s,c).error=="invalid" and load(c_file).token==ct and load(c_file).raw:match("^#EXTM3U"))
+assert(load(custom).token==old_custom.token and load(personal).token==token)
+check(run("catalogue_remove",{id=c}));check(run("catalogue_remove",{id=d}))
+oldprint("PASS 10-entry curated catalogue; 9 independent local multicast sources, fixed TXT adapter, relay normalization, fixed origin, safe ID, no fetch on view, no HTTP injection, cache/token isolation, refresh retention, timer opt-in, CGI relay/revocation")

@@ -16,6 +16,8 @@ BASE['catalogue']=[
  {'id':'jsyd','title':'江苏移动 · 单播','region':'江苏','isp':'移动','delivery':'carrier_ott_hls','repo':'fixture/jsyd','license':'GPL-2.0','observed_rows':210,'enabled':False,'reference':'https://github.com/fixture/jsyd'},
  {'id':'catalog-bj-cu','title':'北京联通 · 原生组播','region':'北京','isp':'联通','delivery':'multicast','repo':'fixture/bj','license':'CC0-1.0','observed_rows':135,'enabled':False,'reference':'https://github.com/fixture/bj'},
  {'id':'catalog-cq-cu-relay','title':'重庆联通 · 组播转播模板','region':'重庆','isp':'联通','delivery':'local_proxy','repo':'fixture/cq','license':'MIT','observed_rows':153,'enabled':False,'reference':'https://github.com/fixture/cq'},
+ {'id':'catalog-bj-ct','title':'北京电信 · 原生组播','region':'北京','isp':'电信','delivery':'multicast','repo':'OpenGG/bj-telecom-iptv','license':'GPL-3.0','observed_rows':148,'enabled':False,'source_updated':'2020-01-30','line_test_pending':True,'reference':'https://github.com/OpenGG/bj-telecom-iptv'},
+ {'id':'catalog-sc-cd-ct','title':'四川成都电信 · 原生组播','region':'四川','isp':'电信','delivery':'multicast','repo':'buildyuan/iptv','license':'MIT','observed_rows':243,'enabled':False,'source_updated':'2026-12-23','line_test_pending':True,'reference':'https://github.com/buildyuan/iptv'},
 ]
 def main():
  p=argparse.ArgumentParser();p.add_argument('--rootfs',type=Path,required=True);p.add_argument('--staged',type=Path,required=True);p.add_argument('--shared',type=Path,required=True);p.add_argument('--chromium',required=True);p.add_argument('--qemu',type=Path,required=True);p.add_argument('--screens',type=Path);a=p.parse_args()
@@ -164,7 +166,26 @@ def main():
 
    # Catalogue selection is read-only until a specific add is confirmed.
    n=len(writes());pg.get_by_role('button',name='添加订阅',exact=True).click()
-   mod=pg.locator('#modal_overlay');mod.get_by_label('地区',exact=True).select_option('重庆')
+   mod=pg.locator('#modal_overlay');mod.get_by_label('地区',exact=True).select_option('四川')
+   mod.get_by_label('运营商',exact=True).select_option('电信')
+   mod.get_by_label('接入方式',exact=True).select_option('multicast')
+   assert mod.get_by_text('四川成都电信 · 原生组播',exact=True).count()==1
+   assert mod.get_by_text('北京电信 · 原生组播',exact=True).count()==0
+   assert '2026-12-23' in mod.inner_text() and '等待当地线路实测' in mod.inner_text()
+   mod.get_by_role('button',name='添加',exact=True).click();assert len(writes())==n
+   confirm(pg,'添加订阅');source_row('四川成都电信 · 原生组播').wait_for()
+   assert writes()[-1]==('ponwrt.iptv-playlist','catalogue_add',{'id':'catalog-sc-cd-ct'})
+   assert data['custom']['enabled'] and data['preset']['enabled'] and data['rows'][0]['name']=='合成单播'
+   pg.get_by_label('来源',exact=True).select_option('catalog-sc-cd-ct');wait_text(pg,'示例组播')
+   source_row('四川成都电信 · 原生组播').get_by_role('button',name='移除',exact=True).click();confirm(pg,'确认移除')
+   source_row('四川成都电信 · 原生组播').wait_for(state='detached')
+   n=len(writes());pg.get_by_role('button',name='添加订阅',exact=True).click()
+   mod=pg.locator('#modal_overlay');mod.get_by_label('地区',exact=True).select_option('北京')
+   mod.get_by_label('运营商',exact=True).select_option('电信')
+   assert mod.get_by_text('北京电信 · 原生组播',exact=True).count()==1
+   assert '2020-01-30' in mod.inner_text()
+   mod.get_by_label('地区',exact=True).select_option('重庆')
+   mod.get_by_label('运营商',exact=True).select_option('')
    assert mod.get_by_text('重庆联通 · 组播转播模板',exact=True).count()==1 and mod.get_by_text('北京联通 · 原生组播',exact=True).count()==0
    mod.get_by_label('运营商',exact=True).select_option('移动')
    assert not mod.locator('.pg-iptv-source-row').count()

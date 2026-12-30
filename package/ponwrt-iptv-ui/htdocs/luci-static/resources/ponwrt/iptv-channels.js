@@ -100,7 +100,7 @@ return baseclass.extend({
    async function put(wantTV){const raw=input.value;if(!raw||new Blob([raw]).size>262144)b.fail('请选择或粘贴不超过 256 KiB 的 M3U。');if(personal.enabled){/* The replacement is explicit in this modal. */}await after(await save(raw),'personal',wantTV)}
    modal(personal.enabled?'替换本地 M3U':'导入本地 M3U',[b.textNote(personal.enabled?'替换后旧私网订阅链接失效；不会覆盖其他订阅来源。':'只导入你有权使用的 M3U；不访问节目、EPG 或图标。'),controls.field('选择文件',file),controls.field('或粘贴内容',input)], [cancel(),button('仅用于原生客户端',()=>put(false),'secondary',write),button('导入并审核 TV',()=>put(true),'primary',write&&canApprove)]);
   }
-  function showPreset(){modal('添加地区订阅',[E('p',{},'江苏移动 · 单播'),b.textNote('社区 cicivi/jsyd-iptv · GPL-2.0'),b.textNote('使用你有观看权限的江苏移动线路。按需下载 M3U 文本，保留原有来源。')],[cancel(showCatalogue),button('仅添加来源',async()=>after(await addPreset(),'preset',false),'secondary',write),button('添加并审核 TV',async()=>after(await addPreset(),'preset',true),'primary',write&&canApprove)]);}
+  function showPreset(){modal('添加地区订阅',[E('p',{},'江苏移动 · 单播'),b.textNote('社区 cicivi/jsyd-iptv · GPL-2.0'),b.textNote('使用你有观看权限的江苏移动线路。按需下载频道清单，保留原有来源。')],[cancel(showCatalogue),button('仅添加来源',async()=>after(await addPreset(),'preset',false),'secondary',write),button('添加并审核 TV',async()=>after(await addPreset(),'preset',true),'primary',write&&canApprove)]);}
   function subscriptionTabs(mode){
    const tab=(label,key)=>{const n=button(label,()=>key==='region'?showCatalogue():showCustom(true),mode===key?'primary':'secondary',true);n.setAttribute('aria-pressed',mode===key?'true':'false');return n};
    return E('div',{class:'pg-iptv-subscription-tabs'},[tab('地区订阅','region'),tab('自定义 HTTPS','custom')]);
@@ -111,7 +111,7 @@ return baseclass.extend({
    const listView=E('div',{class:'pg-iptv-catalogue-list'});
    const redraw=()=>{listView.replaceChildren(...catalogue.filter(s=>(!region.value||s.region===region.value)&&(!operator.value||s.isp===operator.value)&&(!transport.value||s.delivery===transport.value)).map(s=>{
     const installed=s.id==='jsyd'?!!ps.enabled:!!s.enabled;
-    const details=[E('strong',{},s.title),E('small',{},[s.repo,' · '+s.license,' · '+Number(s.observed_rows||0)+' 条（目录记录）']),E('small',{class:'pg-iptv-muted'},s.delivery==='local_proxy'?'适用本地区组播；由本机转播服务生成地址':s.delivery==='multicast'?'适用本地区已开通 IPTV 的线路':'适用江苏移动单播线路')];
+    const details=[E('strong',{},s.title),E('small',{},[s.repo,' · '+s.license,' · '+Number(s.observed_rows||0)+' 条（目录记录）',s.source_updated?' · 清单更新 '+s.source_updated:'',s.line_test_pending?' · 等待当地线路实测':'']),E('small',{class:'pg-iptv-muted'},s.delivery==='local_proxy'?'适用本地区组播；由本机转播服务生成地址':s.delivery==='multicast'?'适用本地区已开通 IPTV 的线路':'适用江苏移动单播线路')];
     const reference=typeof s.reference==='string'&&s.reference.startsWith('https://github.com/')?E('a',{href:s.reference,target:'_blank',rel:'noopener noreferrer',class:'pg-iptv-reference'},'来源'):null;
     return E('div',{class:'pg-iptv-source-row'},[E('div',{class:'pg-iptv-source-info'},[b.icon('tv'),E('div',{},details)]),E('div',{class:'pg-iptv-source-actions'},[reference,button(installed?'已添加':'添加',()=>s.id==='jsyd'?showPreset():showCatalogueAdd(s),installed?'secondary':'add',write&&!installed)].filter(Boolean))]);
    }));if(!listView.childElementCount)listView.append(b.empty('暂未收录符合条件的来源。'))};
@@ -119,7 +119,7 @@ return baseclass.extend({
    redraw();modal('添加订阅',[subscriptionTabs('region'),b.textNote('选择所在地及运营商的订阅。'),E('div',{class:'pg-iptv-catalogue-filters'},[controls.field('地区',region),controls.field('运营商',operator),controls.field('接入方式',transport)]),listView],[button('完成',()=>ui.hideModal())]);
   }
   function showCatalogueAdd(s){
-   modal('添加地区订阅',[E('p',{},s.title),b.textNote(deliveryName(s.delivery)+' · '+s.repo+' · '+s.license),b.textNote('按需下载 M3U 文本，保留原有来源。'+(s.delivery==='local_proxy'?'转播模板将转换成原生组播；若需 HTTP 播放，请在接入设置中开启本机转播。':'使用已开通 IPTV 的本地区线路观看。'))],[cancel(showCatalogue),button('添加订阅',async()=>after(await catalogueAdd(s.id),s.id,false),'primary',write)]);
+   modal('添加地区订阅',[E('p',{},s.title),b.textNote(deliveryName(s.delivery)+' · '+s.repo+' · '+s.license),b.textNote('按需下载频道清单，保留原有来源。'+(s.delivery==='local_proxy'?'转播模板将转换成原生组播；若需 HTTP 播放，请在接入设置中开启本机转播。':'使用已开通 IPTV 的本地区线路观看。'))],[cancel(showCatalogue),button('添加订阅',async()=>after(await catalogueAdd(s.id),s.id,false),'primary',write)]);
   }
   function showCustom(fromAdd=false){const name=b.input(cs.name||'','例如：我的直播订阅','text',80),url=b.input('','https://…/playlist.m3u','url',2048);
    async function put(wantTV){const v=url.value.trim(),n=name.value.trim();if(!n||!v.startsWith('https://'))b.fail('请输入名称和完整 HTTPS M3U 订阅地址。');await after(await customSet(n,v),'custom',wantTV)}
