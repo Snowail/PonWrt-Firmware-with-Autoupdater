@@ -18,12 +18,12 @@ function create(opts){
  const holder=E('div',{class:'pg-graph-editor'}),viewport=E('div',{class:'pg-graph-viewport',tabindex:0,'aria-label':tr('网络拓扑图，可滚动查看','Scrollable network topology')}),extent=E('div',{class:'pg-graph-extent'}),canvas=E('div',{class:'pg-graph-canvas'}),toolbar=E('div',{class:'pg-graph-actions'}),status=E('p',{class:'pg-graph-status','aria-live':'polite'}),inspector=E('div',{class:'pg-graph-inspect'});
  const style=E('link',{rel:'stylesheet',href:L.resource('ponwrt/topology.css')});holder.append(style,toolbar,viewport,inspector,status);viewport.append(extent);extent.append(canvas);
  const pendingProfiles=new Map();
- let saved=[],draft=[],savedPos={},draftPos={},revision=0,loaded=false,failed=false,dirty=false,live=null,portSamples=null,labels=()=>'',selected=null,picked=null,dragFrom=null,ports=[],visual=[],saving=false,touch=null,pan=null,suppressClick=null,zoom=1,intrinsicW=0,intrinsicH=0,centerBank=()=>{},previewMove=null,dragOffset=null;
+ let saved=[],draft=[],savedPos={},draftPos={},revision=0,loaded=false,failed=false,dirty=false,live=null,portSamples=null,labels=()=>'',selected=null,picked=null,dragFrom=null,ports=[],visual=[],saving=false,touch=null,pan=null,suppressClick=null,zoom=1,autoFit=true,intrinsicW=0,intrinsicH=0,centerBank=()=>{},previewMove=null,dragOffset=null;
  const hint=tr('拖动卡片到空白处调整位置；拖到上游设备更改接入。空格键或长按拾取，方向键移动。','Drag a card onto blank canvas to move it, or onto an upstream device to reparent. Space or long press picks up; use arrows to move.');
  const zoomLabel=E('span',{class:'pg-graph-zoom-label','aria-live':'polite'},'100%');
  function updateScale(){extent.style.width=Math.max(1,intrinsicW*zoom)+'px';extent.style.height=Math.max(1,intrinsicH*zoom)+'px';canvas.style.transform='scale('+zoom+')';zoomLabel.textContent=Math.round(zoom*100)+'%';}
- function setZoom(next,x=viewport.clientWidth/2,y=viewport.clientHeight/2){const old=zoom,px=(viewport.scrollLeft+x)/old,py=(viewport.scrollTop+y)/old;zoom=Math.max(.03,Math.min(1.75,next));render();viewport.scrollLeft=px*zoom-x;viewport.scrollTop=py*zoom-y;centerBank();}
- const zoomTools=E('div',{class:'pg-graph-zoom'},[button('−',()=>setZoom(zoom/1.2)),zoomLabel,button('+',()=>setZoom(zoom*1.2)),button(tr('适应画布','Fit canvas'),()=>{if(intrinsicW&&intrinsicH){setZoom(Math.min(1,viewport.clientWidth/intrinsicW,viewport.clientHeight/intrinsicH),0,0);viewport.scrollLeft=0;viewport.scrollTop=0;centerBank();}})]);
+ function setZoom(next,x=viewport.clientWidth/2,y=viewport.clientHeight/2){autoFit=false;const old=zoom,px=(viewport.scrollLeft+x)/old,py=(viewport.scrollTop+y)/old;zoom=Math.max(.03,Math.min(1.75,next));render();viewport.scrollLeft=px*zoom-x;viewport.scrollTop=py*zoom-y;centerBank();}
+ const zoomTools=E('div',{class:'pg-graph-zoom'},[button('−',()=>setZoom(zoom/1.2)),zoomLabel,button('+',()=>setZoom(zoom*1.2)),button(tr('适应画布','Fit canvas'),()=>{autoFit=true;render();viewport.scrollLeft=0;viewport.scrollTop=0;centerBank();})]);
  zoomTools.children[0].setAttribute('aria-label',tr('缩小','Zoom out'));zoomTools.children[2].setAttribute('aria-label',tr('放大','Zoom in'));
  viewport.addEventListener('wheel',e=>{if(!e.ctrlKey)return;e.preventDefault();const b=viewport.getBoundingClientRect();setZoom(zoom*(e.deltaY<0?1.12:1/1.12),e.clientX-b.left,e.clientY-b.top);},{passive:false});
  let centerPending=false;viewport.addEventListener('scroll',()=>{if(centerPending)return;centerPending=true;requestAnimationFrame(()=>{centerPending=false;centerBank();});},{passive:true});
@@ -152,14 +152,14 @@ function create(opts){
     v4=bindingField(tr('IPv4 静态绑定','IPv4 reservation'),q?.binding?.ip??reservation.ip,reservation.suggestion4,'',reservation.can4||reservation.canEdit&&!!reservation.ip);
     v6=bindingField(tr('IPv6 固定后缀','IPv6 fixed suffix'),q?.binding?.hostid??label6(reservation.hostid),label6(reservation.suggestion6),'::1234',reservation.can6);
     const actualPublic=reservation.public6||[],actualLocal=reservation.local6||[],start6=v6.el.value;
-    const pub=E('span',{},actualPublic.join(' · ')||'—'),loc=E('span',{},actualLocal.join(' · ')||'—');
+    const pub=E('div',{class:'pg-graph-ipv6-values'}),loc=E('div',{class:'pg-graph-ipv6-values'});
     const live=E('div',{class:'pg-graph-ipv6-current'},[
      E('div',{},[E('small',{},tr('公网 IPv6（GUA）','Global IPv6 (GUA)')),pub]),
      E('div',{},[E('small',{},tr('内网 IPv6（ULA）','Local IPv6 (ULA)')),loc])]);
     function preview(){const val=v6.el.value.trim(),valid=!!label6(val)&&label6(val)!==label6(start6);
-     const show=arr=>[...new Set(arr.map(a=>{const next=valid?opts.previewIPv6?.(a,val):null;return next?next+' ('+tr('地址预览','Address preview')+')':a;}))].join(' · ')||'—';
-     pub.textContent=show(actualPublic);loc.textContent=show(actualLocal);}
-    v6.el.addEventListener('input',preview);
+     const show=(el,arr)=>{const values=[...new Set(arr.map(a=>{const next=valid?opts.previewIPv6?.(a,val):null;return next?next+' ('+tr('地址预览','Address preview')+')':a;}))];el.replaceChildren(...(values.length?values:['—']).map(a=>E('span',{},a)));};
+     show(pub,actualPublic);show(loc,actualLocal);}
+    v6.el.addEventListener('input',preview);preview();
     const state=E('small',{class:'pg-muted'},reservation.dhcp6?tr('DHCPv6 已启用','DHCPv6 enabled'):tr('DHCPv6 未启用','DHCPv6 disabled'));
     bindingHolder.append(E('div',{class:'pg-graph-binding'},[E('div',{class:'pg-graph-binding-heading'},[E('strong',{},tr('静态地址绑定','Static address reservation')),state]),E('div',{class:'pg-graph-binding-grid'},[v4.field,v6.field]),live,reservation.conflict?E('small',{class:'pg-muted'},tr('高级绑定记录 · 只读','Advanced reservation · read-only')):null]));
    }
@@ -230,7 +230,8 @@ function create(opts){
   }catch(e){note(tr('保存失败，请重试。','Save failed; retry.'));}finally{saving=false;render();}
  }
  async function applyQueued(){if(!pendingProfiles.size)return;const entries=[...pendingProfiles.values()];if(await opts.applyProfiles?.(entries,status)){pendingProfiles.clear();propagate();}}
- function render(){
+ function render(fitPass=false){
+  if(autoFit&&!fitPass)zoom=1;
   toolbar.replaceChildren(...[button(tr('添加设备','Add device'),()=>edit(null),'add',!editable()),button(tr('整理拓扑','Organize topology'),()=>{if(Object.keys(draftPos).length){draftPos={};dirty=true;}picked=null;render();note(tr('拓扑已整理，连接关系未改变。','Topology organized; links unchanged.'));},'secondary',!editable()),button(tr('保存拓扑','Save topology'),()=>persist(),'primary',!editable()||!dirty&&!pendingProfiles.size),button(tr('撤销未保存修改','Discard changes'),reset,'secondary',!dirty&&!pendingProfiles.size||saving),failed?button(tr('重新读取','Reload'),load):null,E('span',{class:'pg-muted'},dirty||pendingProfiles.size?tr('未保存','Unsaved'):revision?tr('已保存','Saved'):tr('检测视图','Detected view')),zoomTools].filter(Boolean));
   const active=document.activeElement?.dataset?.node,oldScroll=viewport.scrollLeft,oldTop=viewport.scrollTop,nodes=visual,by=new Map(nodes.map(n=>[n.id,n])),allPorts=ports.length?ports:['lan1','lan2','lan3','lan4'];
   const physicalW=viewport.clientWidth||650,mobile=physicalW<760,viewportW=physicalW/zoom,colors={lan1:'#79a891',lan2:'#7a9bb0',lan3:'#c39a6c',lan4:'#ab91b9',[LOCAL_AP]:'#8faaa8'};
@@ -318,6 +319,15 @@ function create(opts){
    }
   }
   const sizeW=Math.max(maxX+pad+(mobile?28:0),viewportW);
+  // Measure the natural responsive layout at 100% before fitting; the
+  // second layout pass keeps both edge columns centered at the fitted scale.
+  // Manual zoom remains authoritative until the Fit canvas button is used.
+  if(autoFit&&!fitPass&&viewport.clientWidth){
+   const style=getComputedStyle(viewport),maxH=parseFloat(style.maxHeight)||590;
+   const availableH=Math.max(1,maxH-parseFloat(style.borderTopWidth||0)-parseFloat(style.borderBottomWidth||0));
+   const next=Math.max(.03,Math.min(1,physicalW/sizeW,availableH/sizeH));
+   if(next<.999){zoom=next;return render(true);}
+  }
   // Positions use a normalized free area, independent of screen/zoom.
   // LAN still belongs to the automatic left bank. Mobile keeps the
   // vertical organizer for navigation; saved desktop positions are intact.
@@ -467,7 +477,7 @@ function create(opts){
    for(const p of allPorts){const c=coords.get(p),y=top+c.index*(lanH+cardGap);if(Math.abs(c.y-y)>.25){c.y=y;const el=canvas.querySelector('[data-node="'+p+'"]');if(el)el.style.top=y+'px';changed=true;}}
    if(changed)drawWires();
   };
-  drawWires();viewport.scrollLeft=oldScroll;viewport.scrollTop=oldTop;centerBank();if(active)canvas.querySelector('[data-node="'+active+'"]')?.focus({preventScroll:true});
+  drawWires();viewport.scrollLeft=autoFit?0:oldScroll;viewport.scrollTop=autoFit?0:oldTop;centerBank();if(active)canvas.querySelector('[data-node="'+active+'"]')?.focus({preventScroll:true});
   const n=by.get(selected),port=allPorts.includes(selected);
   inspector.replaceChildren(E('div',{class:'pg-graph-selection'},[E('strong',{},selected?port?selected.toUpperCase():nodeName(n):tr('选择图中的设备','Select a device in the diagram')),E('small',{},picked?tr('已拾取 '+nodeName(by.get(picked))+'，选择空白处或新的上游','Picked '+nodeName(by.get(picked))+'; choose blank space or upstream'):tr('实线：检测路径；虚线：手工拓扑；流动：观测流量。','Solid: observed access path. Dashed: manual topology. Motion: measured activity.'))]),E('div',{class:'pg-graph-actions'},[
    n&&!n.local&&(!n.localClient||!!nodeProfile(n)&&!nodeProfile(n).conflict)?button(tr('编辑设备','Edit device'),()=>edit(n),'secondary',!editable()):null,
@@ -479,7 +489,7 @@ function create(opts){
  function focus(d){const n=visual.find(x=>M.endpoint(x)===d.key);if(!n)return;selected=n.id;render();canvas.querySelector('[data-node="'+n.id+'"]')?.focus();holder.scrollIntoView({block:'nearest'});}
  function location(d,ds){return localAssociated(d)?{kind:'wifi',radio:d.wifi}:M.observedLocation(saved.map(n=>({...n,name:nodeName(n)})),d,ds,ports);}
  visual=viewNodes();render();load();
- if(typeof ResizeObserver!=='undefined'){let width=0;new ResizeObserver(()=>{const w=viewport.clientWidth;if(w&&w!==width){width=w;render();}}).observe(viewport);}
+ if(typeof ResizeObserver!=='undefined'){let width=0;new ResizeObserver(()=>{const w=viewport.clientWidth;if(w&&w!==width&&!dragFrom&&!touch){width=w;render();}}).observe(viewport);}
  return {node:holder,update,location,focus};
 }
 return baseclass.extend({create});

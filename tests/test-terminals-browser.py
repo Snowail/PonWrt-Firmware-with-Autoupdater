@@ -11,7 +11,7 @@ const mk=(name,deps)=>new Function(...Object.keys(deps),sources[name])(...Object
 const common={baseclass,E,L,_,ui,dom},icons=mk('icons',common),page=mk('page',{...common,icons}),controls=mk('controls',{...common,icons}),net=mk('network-page',{...common,page,icons});
 const sec=(t,n,o)=>({'.type':t,'.name':n,...o}),state={ponwrt_terminals:[sec('defaults','main',{}),sec('terminal','alias',{mac:'02:11:22:33:44:01',device:'br-lan',alias:'TrueNAS',icon:'nas'}),sec('terminal','phone',{mac:'02:11:22:33:44:05',device:'br-lan',alias:'iPhone'}),sec('terminal','sensor',{mac:'02:11:22:33:44:06',device:'br-lan',alias:'lunarsensor'})],network:[sec('interface','lan',{proto:'static',device:'br-lan',ipaddr:'10.0.0.1',netmask:'255.255.255.0'}),sec('interface','guest',{proto:'static',device:'br-guest',ipaddr:'10.1.0.1',netmask:'255.255.255.0'})],dhcp:[sec('dhcp','lan',{interface:'lan'}),sec('dhcp','guest',{interface:'guest'}),sec('host','nas',{mac:['02:11:22:33:44:01'],ip:'10.0.0.20',hostid:'1234',leasetime:'infinite'})],firewall:[sec('zone','lan',{name:'lan',network:['lan']}),sec('zone','wan',{name:'wan',network:['wan','wan6'],masq:'1'})],dropbear:[sec('dropbear','main',{Port:'22'})],uhttpd:[sec('uhttpd','main',{listen_http:['0.0.0.0:80'],listen_https:['0.0.0.0:443']})]};
 window._calls=[];window._fixture={missing:false,tick:0,...(window._nextFixture||{})};window._nextFixture=null;if(_fixture.overridePhone)state.ponwrt_terminals.find(r=>r['.name']==='phone').icon=_fixture.overridePhone;let now=100000;Date.now=()=>now;
-const d={key:'br-lan/02:11:22:33:44:01',device:'br-lan',network:'lan',mac:'02:11:22:33:44:01',ips:['10.0.0.20','2001:db8::1','fd12:3456:789a::1234','fe80::a'],ports:['lan1'],routerPort:'lan1',sharedUplink:true,uplinkKnown:true,uplink:{kind:'switch',name:'Fixture Switch',mac:'02:11:22:33:44:a0',peerPort:'Port 6'},separate:false,state:'reachable',count:2,flowCoverage:false};
+const d={key:'br-lan/02:11:22:33:44:01',device:'br-lan',network:'lan',mac:'02:11:22:33:44:01',ips:['10.0.0.20','2001:db8::1','2001:db8:2345:6789:abcd:ef01:2345:6789','fd12:3456:789a::1234','fe80::a'],ports:['lan1'],routerPort:'lan1',sharedUplink:true,uplinkKnown:true,uplink:{kind:'switch',name:'Fixture Switch',mac:'02:11:22:33:44:a0',peerPort:'Port 6'},separate:false,state:'reachable',count:2,flowCoverage:false};
 const g={key:'br-guest/02:11:22:33:44:02',device:'br-guest',network:'guest',mac:'02:11:22:33:44:02',ips:['10.1.0.20'],ports:['lan3'],routerPort:'lan3',sharedUplink:false,uplinkKnown:false,separate:true,state:'learned',count:0,flowCoverage:true};
 if(_fixture.fresh){state.network=state.network.filter(x=>x['.name']!=='guest');state.dhcp=state.dhcp.filter(x=>x.interface!=='guest');}
 if(_fixture.legacyPlan){
@@ -59,7 +59,7 @@ def main():
    from urllib.parse import urlsplit
    u=urlsplit(r.request.url)
    if u.hostname!='terminals.test':return r.abort()
-   if u.path=='/':return r.fulfill(content_type='text/html; charset=utf-8',body='<!doctype html><html lang="zh-CN" class="ponwrt-graphite"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/bootstrap.css"><link rel="stylesheet" href="/graphite.css"><script src="/luci.js"></script><style>body{margin:0}#view{padding:12px}</style><main id="view"></main><dialog id="dlg"></dialog><div id="notice"></div></html>')
+   if u.path=='/':return r.fulfill(content_type='text/html; charset=utf-8',body='<!doctype html><html lang="zh-CN" class="ponwrt-graphite"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/bootstrap.css"><link rel="stylesheet" href="/graphite.css"><script src="/luci.js"></script><style>body{margin:0}#view{padding:12px}</style><main id="view"></main><dialog id="dlg" class="modal"></dialog><div id="notice"></div></html>')
    if u.path in assets:return r.fulfill(content_type=('text/javascript' if u.path.endswith('.js') else 'text/css')+'; charset=utf-8',body=assets[u.path])
    r.fulfill(status=404,body='')
   pg.route('**/*',route);pg.goto('http://terminals.test/');pg.evaluate(BOOT,sources)
@@ -123,7 +123,7 @@ def main():
   assert pg.evaluate('_graph.revision')==1
   assert pg.evaluate('_graph.nodes.length')==2
   assert 'LAN1 → Fixture Switch' in pg.locator('button.pg-term-row').filter(has_text='NAS').inner_text()
-  assert '2001:db8::1 · fd12:3456:789a::1234 · fe80::a' in pg.locator('.pg-term-detail-grid').inner_text()
+  assert '2001:db8::1 · 2001:db8:2345:6789:abcd:ef01:2345:6789 · fd12:3456:789a::1234 · fe80::a' in pg.locator('.pg-term-detail-grid').inner_text()
   assert pg.get_by_role('button',name='限速 · 待支持').is_disabled()
   assert 'Test current mapping' in pg.locator('.pg-term-detail-grid').inner_text()
   assert not pg.get_by_role('button',name='编辑名称 / 图标').count()
@@ -138,6 +138,9 @@ def main():
   ip6=pg.get_by_label('IPv6 固定后缀');ip6.fill('::beef')
   assert '2001:db8::beef' in pg.locator('.pg-graph-ipv6-current').inner_text() and 'fd12:3456:789a::beef' in pg.locator('.pg-graph-ipv6-current').inner_text()
   assert pg.get_by_text('2001:db8::beef (地址预览)',exact=True).count()==1
+  assert pg.get_by_text('2001:db8:2345:6789::beef (地址预览)',exact=True).count()==1
+  assert pg.locator('.pg-graph-ipv6-values').first.locator('span').count()==2
+  assert pg.locator('#dlg').evaluate('el=>el.getBoundingClientRect().width<=601&&el.scrollWidth<=el.clientWidth+2')
   assert pg.get_by_text('fd12:3456:789a::beef (地址预览)',exact=True).count()==1
   if a.screenshot_dir:
    a.screenshot_dir.mkdir(parents=True,exist_ok=True);pg.locator('#dlg').screenshot(path=str(a.screenshot_dir/'edit-device-ipv6-preview.png'))
@@ -224,13 +227,14 @@ def main():
    pg.evaluate('window._fixture.demoOnly=true;window._tick()')
    a.screenshot_dir.mkdir(parents=True,exist_ok=True);pg.locator('.pg-graph-editor').locator('xpath=ancestor::section[1]').screenshot(path=str(a.screenshot_dir/'topology-desktop.png'))
   for width in [1440,768,360]:
-   pg.set_viewport_size({'width':width,'height':900});assert pg.evaluate('document.documentElement.scrollWidth<=innerWidth'),width
+   pg.set_viewport_size({'width':width,'height':900});pg.wait_for_timeout(120);assert pg.evaluate('document.documentElement.scrollWidth<=innerWidth'),width
+   assert pg.locator('.pg-graph-viewport').evaluate('el=>el.scrollWidth<=el.clientWidth+3&&el.scrollHeight<=el.clientHeight+3'),width
   if a.screenshot_dir:pg.locator('.pg-graph-editor').screenshot(path=str(a.screenshot_dir/'topology-mobile.png'))
   pg.set_viewport_size({'width':1440,'height':900});pg.evaluate('window._fixture.large=35;window._tick()')
   assert pg.locator('.pg-graph-device').count()>=35
   v=pg.locator('.pg-graph-viewport')
   assert not pg.locator('.pg-graph-terminal-scroll').count()
-  assert v.evaluate('el=>el.scrollHeight>el.clientHeight')
+  assert v.evaluate('el=>el.scrollHeight<=el.clientHeight+3&&el.scrollWidth<=el.clientWidth+3')
   assert pg.locator('.pg-graph-device').evaluate_all('els=>els.every(el=>el.offsetHeight>=56)')
   # Fit includes every visible node on the one canvas, even in dense graphs.
   pg.get_by_role('button',name='适应画布').click();pg.wait_for_timeout(100)
@@ -261,7 +265,7 @@ def main():
   pg.evaluate('window._tick()');assert pg.locator('.pg-wire-flow').count()==4
   if a.screenshot_dir:pg.locator('.pg-graph-editor').locator('xpath=ancestor::section[1]').screenshot(path=str(a.screenshot_dir/'topology-direct-four.png'))
   pg.evaluate('window._fixture.large=35;window._tick()')
-  assert pg.locator('.pg-graph-viewport').evaluate('el=>el.scrollHeight>el.clientHeight')
+  assert pg.locator('.pg-graph-viewport').evaluate('el=>el.scrollHeight<=el.clientHeight+3&&el.scrollWidth<=el.clientWidth+3')
   assert pg.locator('.pg-graph-device').evaluate_all('els=>new Set(els.map(e=>e.offsetLeft)).size===2')
   if a.screenshot_dir:pg.locator('.pg-graph-editor').screenshot(path=str(a.screenshot_dir/'topology-direct-many.png'))
   # Realistic mixed direct + nested paths reproducing the user's screenshot.

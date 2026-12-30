@@ -45,7 +45,8 @@
 .pg-graph-vertical .pg-graph-lan{padding:9px 12px!important;gap:4px}.pg-graph-vertical .pg-graph-infra{padding:9px 11px!important;gap:4px}
 
 /* Unified device profile and topology attributes dialog. */
-.pg-graph-edit-body{display:grid;gap:10px;min-width:0;width:min(560px,calc(100vw - 48px));max-width:100%}
+.modal:has(.pg-graph-edit-body){box-sizing:border-box;width:min(600px,calc(100vw - 24px))!important;min-width:0!important;max-width:calc(100vw - 24px)!important}
+.pg-graph-edit-body{display:grid;gap:10px;min-width:0;width:100%;max-width:100%}
 .pg-graph-edit-body p:empty{display:none}
 .pg-graph-edit-body>.pg-graph-actions{justify-content:flex-end}
 .pg-graph-icon-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:3px}
@@ -63,7 +64,8 @@
 .pg-graph-ipv6-current{display:grid;gap:5px;font-size:11px;min-width:0}
 .pg-graph-ipv6-current>div{display:grid;grid-template-columns:minmax(104px,auto) minmax(0,1fr);gap:8px;align-items:baseline}
 .pg-graph-ipv6-current small{color:var(--pg-muted)}
-.pg-graph-ipv6-current span{font-family:ui-monospace,monospace;overflow-wrap:anywhere;color:var(--pg-fg)}
+.pg-graph-ipv6-values{display:grid;gap:3px;min-width:0}
+.pg-graph-ipv6-values span{display:block;min-width:0;font-family:ui-monospace,monospace;overflow-wrap:anywhere;color:var(--pg-fg)}
 
 .pg-graph-edit-fields>div{min-width:0}
 .pg-graph-edit-fields select,.pg-graph-edit-fields input{width:100%;min-width:0}
