@@ -256,12 +256,12 @@ local function reserve(s)
 end
 local function build(req,s)
  must(type(req)=="table" and type(s)=="table","无效请求")
+ -- operator_confirm is ignored for legacy saved requests and in-flight previews.
  local allowed={mode=true,port=true,uplink=true,service_vlan=true,multicast_vlan=true,igmp_vlan=true,upstream=true,downstream=true,sources=true,listen_addr=true,guided=true,create=true,management_confirm=true,operator_confirm=true}
  for k in pairs(req) do must(allowed[k],"未知 IPTV 设置字段") end
  local mode=req.mode
  must(mode=="off" or mode=="bridge" or mode=="direct" or mode=="http","无效模式")
  must(req.guided==nil or req.guided==true,"无效普通模式标识")
- must(not req.create or req.operator_confirm==true,"请确认使用运营商授权的 VLAN/配置")
  must(not req.create or req.guided==true and (mode=="direct" or mode=="http"),"新上游仅用于普通组播/HTTP")
  local state={mode=mode};if req.guided then state.guided=true end;local ops,changes={},{}
  local function op(t,k,v) ops[#ops+1]={op=t,key=k,value=v} end
@@ -286,7 +286,7 @@ local function build(req,s)
   local pd=device(s,port);must(pd.lan==true and (pd.physical_lan==true or pd.physical_lan==nil and port:match("^lan%d+$")),"端口不属于物理 LAN")
   must(dev(up) and up:match("^pon%d+$") and up~=port,"请选择现有物理 PON 上联设备")
   device(s,up)
-  if req.guided then must(req.management_confirm==true and req.operator_confirm==true,"请确认独立管理网口与运营商授权");must(device(s,up).physical_pon==true,"物理光口未确认");must(has((function()local a={};for _,v in ipairs(M.eligibility(s).ports) do a[#a+1]=v.name end;return a end)(),port),"必须保留另一个已连接可管理 LAN 口");state.management_confirm=true;state.operator_confirm=true end
+  if req.guided then must(req.management_confirm==true,"请确认独立管理网口");must(device(s,up).physical_pon==true,"物理光口未确认");must(has((function()local a={};for _,v in ipairs(M.eligibility(s).ports) do a[#a+1]=v.name end;return a end)(),port),"必须保留另一个已连接可管理 LAN 口");state.management_confirm=true end
   local svc=req.service_vlan; local mc=req.multicast_vlan or "";local igmp=req.igmp_vlan or ""
   must(decimal(svc,1,4094),"业务 VLAN 必须为 1–4094")
   must(mc=="" or decimal(mc,1,4094),"组播 VLAN 无效")
@@ -363,7 +363,7 @@ local function build(req,s)
  end
  must(updev~=di.device and uz~=dz and uz~="wan","上游与下游设备/区域冲突")
  state.upstream=u;state.downstream=d
- if created then state.create=created;state.guided=true;state.operator_confirm=true end
+ if created then state.create=created;state.guided=true end
  local function describe_creation()
   return "新建独立 "..updev.." IPTV IPv4 上游（"..created.proto.."），不接管宽带默认路由/DNS，不修改 WAN/LAN 或校准；专用防火墙区无 NAT，禁入站/转发（仅必要规则）"
  end

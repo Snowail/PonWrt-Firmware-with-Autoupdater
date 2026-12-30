@@ -440,15 +440,30 @@ def main():
        assert guide.get_by_text(label,exact=True).is_visible() and guide.get_by_role('link',name=label,exact=True).count()==0
 
     p.locator('.pg-basic-mode[data-mode=bridge]').click();ports=p.get_by_label('机顶盒 LAN 口').locator('option').all_text_contents();assert ports==['请选择','lan1','lan2'],ports
+    def finish_iptv_preview(reqmode):
+     p.get_by_role('button',name='预览变更',exact=True).click();p.wait_for_selector('.modal')
+     req=json.loads([c[2]['request'] for c in calls if c[:2]==('ponwrt.iptv','preview')][-1]);assert req['mode']==reqmode and 'operator_confirm' not in req
+     p.get_by_role('button',name='应用并等待确认').click();p.get_by_role('button',name='保留配置',exact=True).wait_for(timeout=14000)
+     p.get_by_role('button',name='立即回滚',exact=True).click();p.get_by_role('button',name='确认',exact=True).click();p.wait_for_timeout(800);assert not fixture['pending']
+    # Bridge requires separate management acknowledgement, never the removed statement.
+    p.get_by_label('机顶盒 LAN 口').select_option('lan2');p.get_by_label('业务 VLAN',exact=True).fill('95')
+    p.get_by_role('button',name='预览变更',exact=True).click();p.wait_for_timeout(350);assert not any(c[:2]==('ponwrt.iptv','preview') for c in calls)
+    p.get_by_text('我已通过另一个有线 LAN 口管理光猫，且机顶盒专口不再用于管理',exact=True).click()
+    p.get_by_label('业务 VLAN',exact=True).fill('4095');p.get_by_role('button',name='预览变更',exact=True).click();p.wait_for_timeout(350);assert not any(c[:2]==('ponwrt.iptv','preview') for c in calls)
+    p.get_by_label('业务 VLAN',exact=True).fill('95');finish_iptv_preview('bridge');calls.clear()
+    # Direct multicast retains upstream and CIDR checks.
+    p.locator('.pg-basic-mode[data-mode=direct]').click();p.get_by_label('IPTV 上游配置').select_option('existing');p.get_by_label('已建立的 IPTV 上游接口').select_option('iptvwan')
+    p.get_by_label('运营商源网络（每行一个 IPv4 CIDR）').fill('0.0.0.0/0');p.get_by_role('button',name='预览变更',exact=True).click();p.wait_for_timeout(350);assert not any(c[:2]==('ponwrt.iptv','preview') for c in calls)
+    p.get_by_label('运营商源网络（每行一个 IPv4 CIDR）').fill('10.20.0.0/16');finish_iptv_preview('direct');calls.clear()
     p.locator('.pg-basic-mode[data-mode=http]').click();assert p.get_by_label('观看设备的 LAN 接口').count()==0
     assert p.get_by_text('LAN · br-lan · 10.0.0.1',exact=True).is_visible()
     assert p.get_by_label('已建立的 IPTV 上游接口').locator('option').all_text_contents()==['请选择','iptvwan（pon0.85）']
     p.get_by_label('IPTV 上游配置').select_option('create');p.get_by_label('IPTV 业务 VLAN').fill('95');p.get_by_label('IPv4 获取方式').select_option('static');p.get_by_label('静态 IPv4 地址').fill('10.99.0.2');p.get_by_label('IPv4 前缀长度').fill('24')
-    p.get_by_text('这些 VLAN 和接入参数由运营商提供，我有权使用此 IPTV 业务',exact=True).click();p.get_by_role('button',name='预览变更').click();p.wait_for_selector('.modal')
-    req=json.loads([c[2]['request'] for c in calls if c[:2]==('ponwrt.iptv','preview')][-1]);assert req['create']=={'pon':'pon0','vid':'95','proto':'static','ipaddr':'10.99.0.2','prefix':'24'} and req['downstream']=='lan' and req['guided'] and req['operator_confirm']
+    assert p.get_by_text('这些 VLAN 和接入参数由运营商提供，我有权使用此 IPTV 业务',exact=True).count()==0;p.get_by_role('button',name='预览变更').click();p.wait_for_selector('.modal')
+    req=json.loads([c[2]['request'] for c in calls if c[:2]==('ponwrt.iptv','preview')][-1]);assert req['create']=={'pon':'pon0','vid':'95','proto':'static','ipaddr':'10.99.0.2','prefix':'24'} and req['downstream']=='lan' and req['guided'] and 'operator_confirm' not in req
     assert not any(c[:2]==('ponwrt.iptv','apply') for c in calls)
     p.get_by_role('button',name='应用并等待确认').click();p.get_by_role('button',name='保留配置',exact=True).wait_for(timeout=14000);p.get_by_role('button',name='立即回滚',exact=True).click();p.get_by_role('button',name='确认',exact=True).click();p.wait_for_timeout(800);assert not fixture['pending']
-    p.close();browser.close();print('PASS guided OTT no write, hardware port choices, fixed LAN, new static upstream preview/apply/rollback (actual LuCI class loader with synthetic RPC)',flush=True);return
+    p.close();browser.close();print('PASS guided OTT no write, bridge management/VLAN validation, direct CIDR validation, all three managed preview/apply/rollback without redundant operator confirmation (actual LuCI class loader with synthetic RPC)',flush=True);return
    if a.zt_native_only:
     for width in (1440,390):
      for dark in ('true','false'):
@@ -525,7 +540,7 @@ def main():
    assert any(x[0]=='native-ui' and x[1]=='apply_rollback' for x in calls),calls
    p.close();fixture['delta']={};CONFIG.clear();CONFIG.update(copy.deepcopy(original))
    # All four choices are UI-only until preview, and backend token gates apply.
-   p=openpage('iptv');p.locator('.pg-basic-mode[data-mode=http]').click();p.get_by_label('已建立的 IPTV 上游接口').select_option('iptvwan');p.get_by_text('这些 VLAN 和接入参数由运营商提供，我有权使用此 IPTV 业务',exact=True).click();p.get_by_label('LAN 监听地址').select_option('10.0.0.1');p.get_by_role('button',name='预览变更').click();p.wait_for_selector('.modal');assert not any(x[:2]==('ponwrt.iptv','apply') for x in calls)
+   p=openpage('iptv');p.locator('.pg-basic-mode[data-mode=http]').click();p.get_by_label('已建立的 IPTV 上游接口').select_option('iptvwan');assert p.get_by_text('这些 VLAN 和接入参数由运营商提供，我有权使用此 IPTV 业务',exact=True).count()==0;p.get_by_label('LAN 监听地址').select_option('10.0.0.1');p.get_by_role('button',name='预览变更').click();p.wait_for_selector('.modal');assert not any(x[:2]==('ponwrt.iptv','apply') for x in calls)
    p.get_by_role('button',name='应用并等待确认').click();p.get_by_role('button',name='保留配置',exact=True).wait_for(timeout=14000);assert fixture['pending']
    assert any(x[:2]==('ponwrt.iptv','apply') and x[2]['token']=='a'*32 for x in calls),calls
    p.get_by_role('button',name='立即回滚',exact=True).click();p.get_by_role('button',name='确认',exact=True).click();p.wait_for_timeout(800);assert not fixture['pending'];p.close()

@@ -69,10 +69,9 @@ return view.extend({
  const off=E('div',{},[b.textNote('HTTP(S) 单播直接使用已有宽带。选择该模式无需专用 VLAN 或组播代理；切换自其他专用模式时仅撤销本页已管理的 IPTV，不改宽带或用户手工网络。'),clientGuide()]);
  function checked(label){const x=E('input',{type:'checkbox'});return {x,row:E('label',{class:'pg-basic-row'},[x,E('span',{},label)])};}
  const management=checked('我已通过另一个有线 LAN 口管理光猫，且机顶盒专口不再用于管理');
- const operator=checked('这些 VLAN 和接入参数由运营商提供，我有权使用此 IPTV 业务');
  // A read-only session must never get editable fields, including the
  // currently hidden modes. Mode changes only affect disclosure, not ACL.
- const editControls=[port,uplink,serviceVlan,multicast,igmp,setup,upstream,createPon,vid,proto,staticIP,prefix,sources,listen,httpPort,management.x,operator.x];
+ const editControls=[port,uplink,serviceVlan,multicast,igmp,setup,upstream,createPon,vid,proto,staticIP,prefix,sources,listen,httpPort,management.x];
  for(const x of editControls)x.disabled=!write;
  const bridge=E('div',{},[b.textNote('机顶盒独占实际物理 LAN 端口；保留另一个已连接管理端口。虚拟接口、WAN 和已有其他用途的端口不会列出。'),b.fields(b.field('机顶盒 LAN 口',port),b.field('实际运营商上联设备',uplink),b.field('业务 VLAN',serviceVlan),b.field('组播 VLAN',multicast,'与业务 VLAN 相同则留空'),b.field('IGMP VLAN',igmp,'留空使用已有组播/业务 VLAN')),management.row]);
  const existing=E('div',{},[b.field('已建立的 IPTV 上游接口',upstream,'仅列出已上线且具有独立防火墙区域的 PON VLAN 接口；宽带 WAN 不可选。'),!ups.length?b.textNote('没有符合普通模式要求的现有上游。请选择在此创建独立 IPTV 上游。'):null]);
@@ -83,22 +82,21 @@ return view.extend({
  function syncUp(){creation.hidden=setup.value!=='create';existing.hidden=setup.value==='create';staticFields.hidden=proto.value!=='static';}
  setup.addEventListener('change',syncUp);proto.addEventListener('change',syncUp);syncUp();
  const buttons=E('div',{class:'pg-basic-mode-choices'});
- function sync(){off.hidden=mode!=='off';operator.row.hidden=!['bridge','direct','http'].includes(mode);bridge.hidden=mode!=='bridge';routed.hidden=!['direct','http'].includes(mode);direct.hidden=mode!=='direct';http.hidden=mode!=='http';buttons.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.mode===mode)));}
+ function sync(){off.hidden=mode!=='off';bridge.hidden=mode!=='bridge';routed.hidden=!['direct','http'].includes(mode);direct.hidden=mode!=='direct';http.hidden=mode!=='http';buttons.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.mode===mode)));}
  for(const [v,title,desc] of MODES){const x=E('button',{type:'button',class:'btn pg-basic-mode','data-mode':v,disabled:!write||null},[b.icon(({off:'tv',bridge:'network',direct:'route',http:'tv'})[v]),E('strong',{},title),E('small',{},desc)]);x.onclick=()=>{mode=v;sync();};buttons.append(x);}
 
  function request(){
   const o={mode,guided:true};if(mode==='off')return o;
   if(mode==='bridge'){
-   if(!management.x.checked||!operator.x.checked)b.fail('请确认独立管理端口和运营商授权。');
+   if(!management.x.checked)b.fail('请确认独立管理端口。');
    if(!names(eligible).includes(port.value)||!names(pon).includes(uplink.value)||!b.integer(serviceVlan.value,1,4094)||[multicast.value,igmp.value].some(x=>x&&!b.integer(x,1,4094))||multicast.value===serviceVlan.value)b.fail('请选择可用专口、实际上联和有效 VLAN。共享 VLAN 请留空。');
-   return {...o,management_confirm:true,operator_confirm:true,port:port.value,uplink:uplink.value,service_vlan:serviceVlan.value,multicast_vlan:multicast.value,igmp_vlan:igmp.value};
+   return {...o,management_confirm:true,port:port.value,uplink:uplink.value,service_vlan:serviceVlan.value,multicast_vlan:multicast.value,igmp_vlan:igmp.value};
   }
   if(downstream!=='lan')b.fail('未检测到合规的家庭 LAN；请检查网络配置，复杂布局使用专业模式。');
   o.downstream=downstream;
-  if(!operator.x.checked)b.fail('请确认运营商授权及提供的实际参数。');
   if(setup.value==='create'){
    if(!names(pon).includes(createPon.value)||!b.integer(vid.value,1,4094))b.fail('请选择实际光口并填写运营商提供的业务 VLAN。');
-   o.operator_confirm=true;o.create={pon:createPon.value,vid:vid.value,proto:proto.value};
+   o.create={pon:createPon.value,vid:vid.value,proto:proto.value};
    if(proto.value==='static'){
     if(!b.ipv4(staticIP.value)||!b.integer(prefix.value,1,30))b.fail('请填写运营商分配的静态 IPv4 及前缀。');
     o.create.ipaddr=staticIP.value;o.create.prefix=prefix.value;
@@ -123,7 +121,7 @@ return view.extend({
  },true,write&&!st.conflict);
  const syncGo=()=>{go.hidden=mode==='off'&&s.mode==='off';};buttons.addEventListener('click',syncGo);sync();syncGo();
  return b.layout('IPTV 接入','选择一种接入方式，不内置播放器。',[
-  status,b.card('选择观看方式','普通网络直播无需配置，三种专用接入互斥。参数以运营商实际提供为准。',[buttons,off,bridge,routed,direct,http,operator.row,go]),
+  status,b.card('选择观看方式','普通网络直播无需配置，三种专用接入互斥。参数以运营商实际提供为准。',[buttons,off,bridge,routed,direct,http,go]),
   b.card('如何观看',null,[b.textNote('机顶盒：插入专口。组播：优先用 VLC、IINA 或 Kodi 直接打开授权 M3U。手机或不支持组播的设备：使用已确认的 HTTP 转播和私网订阅。'),clientGuide()])],[b.button('重新读取',b.reload)]);
  }
 });

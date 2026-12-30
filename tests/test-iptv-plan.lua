@@ -81,7 +81,7 @@ local function guided()
  return f
 end
 local function create(proto)
- local r={mode="http",guided=true,operator_confirm=true,downstream="lan",listen_addr="10.0.0.1",port="4022",create={pon="pon0",vid="85",proto=proto}}
+ local r={mode="http",guided=true,downstream="lan",listen_addr="10.0.0.1",port="4022",create={pon="pon0",vid="85",proto=proto}}
  if proto=="static" then r.create.ipaddr="10.99.0.2";r.create.prefix="24" end
  return r
 end
@@ -91,8 +91,8 @@ assert(e.upstream[1].name=="iptvwan" and e.downstream[1].device=="br-lan")
 f.devices[2].carrier=false;assert(#M.eligibility(f).ports==1 and M.eligibility(f).ports[1].name=="lan2")
 f=guided();f.network.lanbr.ports={"lan1","ether-a"};f.devices[2].name="ether-a"
 e=M.eligibility(f);assert(#e.ports==2 and e.ports[2].name=="ether-a")
-r=reqbridge();r.guided=true;r.operator_confirm=true;r.management_confirm=true;r.port="ether-a"
-okay(r,f);r.management_confirm=false;no(r,f)
+r=reqbridge();r.guided=true;r.management_confirm=true;r.port="ether-a"
+p=okay(r,f);assert(p.state.management_confirm==true and p.state.operator_confirm==nil);r.management_confirm=false;no(r,f)
 r.port="lan99";r.management_confirm=true;no(r,f)
 for _,proto in ipairs({"dhcp","static"}) do
  f=guided();r=create(proto);p=okay(r,f)
@@ -113,7 +113,8 @@ r=create("dhcp");r.mode="direct";r.port=nil;r.listen_addr=nil;r.sources={"10.20.
 p=okay(r,guided());assert(p.nft:find('ip saddr { 10.20.0.0/16 }',1,true) and p.service=="igmpproxy")
 r=reqhttp();r.guided=true;okay(r,guided());r.downstream="wan";no(r,guided())
 for _,v in ipairs({"0","01","4095","81;bad","50","10",""}) do r=create("dhcp");r.create.vid=v;no(r,guided()) end
-r=create("dhcp");r.operator_confirm=false;no(r,guided())
+-- Legacy request field is accepted but neither required nor persisted.
+r=create("dhcp");r.operator_confirm=false;p=okay(r,guided());assert(p.state.operator_confirm==nil)
 r=create("pppoe");no(r,guided())
 r=create("dhcp");r.create.username="never";no(r,guided())
 r=create("dhcp");r.create.ipaddr="10.99.0.2";no(r,guided())

@@ -63,7 +63,7 @@ local function fixture()
  return txn.new(a,planner),a,live,original,state,services,snapshot,log
 end
 local function req()
- return {mode="http",guided=true,operator_confirm=true,downstream="lan",listen_addr="10.0.0.1",port="4022",create={pon="pon0",vid="95",proto="dhcp"}}
+ return {mode="http",guided=true,downstream="lan",listen_addr="10.0.0.1",port="4022",create={pon="pon0",vid="95",proto="dhcp"}}
 end
 local function rejected(f) assert(not pcall(f)) end
 local function same(a,b)

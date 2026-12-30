@@ -197,7 +197,7 @@ function renderView(st) {
 			['port', 'uplink', 'service_vlan', 'multicast_vlan', 'igmp_vlan'].forEach(function(k) { obj[k] = control[k].value; });
 		} else if (m === 'direct' || m === 'http') {
 			obj.upstream = control.upstream.value; obj.downstream = control.downstream.value;
-			if (state.create && obj.upstream === state.upstream) { obj.create=state.create; obj.guided=true; obj.operator_confirm=true; }
+			if (state.create && obj.upstream === state.upstream) { obj.create=state.create; obj.guided=true; }
 			if (!obj.upstream || !obj.downstream || obj.upstream === obj.downstream) throw new Error(_('Select different upstream and downstream interfaces.'));
 			if (m === 'direct') {
 				obj.sources = control.sources.value.split(/\r?\n/).map(function(x) { return x.trim(); }).filter(Boolean);
