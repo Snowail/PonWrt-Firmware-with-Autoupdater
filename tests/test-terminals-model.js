@@ -29,7 +29,28 @@ console.log('PASS shared conservative device icon inference, explicit Desktop ov
 assert(!m.profilePlan(data,d,'bad\n','nas')&&!m.profilePlan(data,d,'name','nope'));
 assert(m.leasePlan(data,d,'10.0.0.20',s)[0].type==='host');assert(!m.leasePlan(data,d,'10.0.0.1',s));
 assert(!m.leasePlan(data,d,'10.0.0.20',{...s,devices:[d,{...g,ips:['10.0.0.20']}]}));
-data.state.dhcp.push(sec('host','assigned',{mac:[d.mac],ip:'10.0.0.20'}));
+data.state.dhcp.push(sec('host','assigned',{mac:[d.mac],ip:'10.0.0.20',hostid:'00ab',leasetime:'infinite'}));
+assert.equal(m.lease(data,d).ip,'10.0.0.20');assert.equal(m.lease(data,d).hostid,'ab');assert(!m.lease(data,d).conflict);
+const advanced=data.state.dhcp.at(-1);advanced.tag='advanced';assert.equal(m.lease(data,d).ip,'10.0.0.20');assert.equal(m.lease(data,d).hostid,'ab');assert(m.lease(data,d).conflict);delete advanced.tag;
+data.state.dhcp.push(sec('host','multi',{mac:[d.mac],ip:'10.1.0.20',hostid:'abcd',interface:['guest']}));assert.deepEqual(m.lease(data,d).ips,['10.0.0.20']);assert(m.lease(data,d).conflict);data.state.dhcp.pop();
+assert.equal(cfg.hostIdLabel('0001000200030004'),'::1:2:3:4');assert.equal(cfg.hostId('::1:2:3:4'),'1000200030004');assert.equal(cfg.hostId('::'),null);
+assert.equal(m.ipv6Suffix('fd12:3456:789a::ab'),'ab');assert.equal(m.ipv6Suffix('2001:db8::ab'),'ab');assert.equal(m.ipv6Suffix('fe80::ab'),null);
+const noLeases={dhcp_leases:[],dhcp6_leases:[]};
+assert.deepEqual(m.reservationPlan(data,d,{ip:'10.0.0.31',hostid:'::ab'},s,noLeases)[0].values,{ip:'10.0.0.31'}); // valid unused custom address
+assert(!m.reservationPlan(data,d,{ip:'10.0.0.31'},s)); // no live lease evidence
+assert(!m.reservationPlan(data,d,{ip:'10.0.0.31'},s,{dhcp_leases:[{ipaddr:'10.0.0.31',macaddr:g.mac}],dhcp6_leases:[]}));
+assert.deepEqual(m.reservationPlan(data,d,{ip:'',hostid:'::ab'},s,noLeases)[0].values,{ip:null}); // keep IPv6 metadata
+assert.deepEqual(m.reservationPlan(data,d,{ip:'10.0.0.20',hostid:'::1234'},s,noLeases)[0].values,{hostid:'1234'});
+assert.deepEqual(m.reservationPlan(data,d,{ip:'10.0.0.20',hostid:''},s,noLeases)[0].values,{hostid:null}); // keep IPv4 metadata
+assert(!m.reservationPlan(data,d,{hostid:'::1'},s,noLeases));
+data.state.dhcp.push(sec('host','other',{mac:[g.mac],hostid:'1234'}));
+assert(!m.reservationPlan(data,d,{hostid:'::1234'},s,noLeases));data.state.dhcp.pop();
+assert.deepEqual(m.reservationPlan(data,d,{ip:'10.0.0.31',hostid:'::1234'},s,noLeases)[0].values,{ip:'10.0.0.31',hostid:'1234'});
+const profile6={...d,ips:[...d.ips,'fd12::ab','fe80::abcd']},r6=m.reservation(data,profile6,{...s,devices:[profile6,g]},noLeases);
+assert.deepEqual(r6.public6,['2001:db8::1']);assert.deepEqual(r6.local6,['fd12::ab']);
+assert(!r6.suggestion6); // no SLAAC suggestion without DHCPv6 lease
+assert.equal(m.reservation(data,profile6,{...s,devices:[profile6,g]},{...noLeases,dhcp6_leases:[{macaddr:d.mac,ip6addr:'fd12::ab',duid:'00030001020000000001'}]}).suggestion6,'ab');
+
 assert(m.forwardPlan(data,d,'10.0.0.20','tcp','8443','443',dyn,s)[0].values.dest_ip==='10.0.0.20');
 assert(!m.forwardPlan(data,d,'10.0.0.20','tcp','22','443',dyn,s));
 assert(!m.forwardPlan(data,d,'10.0.0.20','tcp','8443','443',{rules:[{proto:'TCP',extport:8443}]},s));

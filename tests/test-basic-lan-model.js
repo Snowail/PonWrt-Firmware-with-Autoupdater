@@ -8,6 +8,8 @@ const a=cfg.lanAddress(lan),s=m.snapshot(lan,dhcp,globals,a),v={...s,ip:a.ip,mas
 assert.deepEqual([s.start,s.end,s.ula,s.suffix,s.ra,s.slaac,s.force],['192.0.2.100','192.0.2.249',globals.ula_prefix,'::1',true,true,true]);
 const plan=(edits={},hosts=[])=>m.plan(lan,dhcp,globals,a,hosts,s,{...v,...edits});
 const untouched=plan();assert.deepEqual([untouched.lan,untouched.dhcp,untouched.globals],[{},{},{}]);
+assert.equal(s.dhcp6,false);assert.deepEqual(plan({dhcp6:true}).dhcp,{dhcpv6:'server',ra_flags:['other-config','managed-config']});
+const on6={...dhcp,dhcpv6:'server',ra_flags:['other-config','managed-config']},snap6=m.snapshot(lan,on6,globals,a);assert(snap6.dhcp6);assert.deepEqual(m.plan(lan,on6,globals,a,[],snap6,{...snap6,ip:a.ip,mask:a.mask,dhcp6:false}).dhcp,{dhcpv6:'disabled',ra_flags:['other-config']});
 const change=plan({start:'192.0.2.110',end:'192.0.2.119',force:false,ra:false,suffix:'::ab',ip6:'fd12:3456:789a::42/64',ula:'fd00:1234:beef::/48'});
 assert.deepEqual(change.lan,{ip6addr:'fd12:3456:789a::42/64',ip6ifaceid:'::ab'});
 assert.deepEqual(change.dhcp,{start:'110',limit:'10',force:'0',ra:'disabled'});

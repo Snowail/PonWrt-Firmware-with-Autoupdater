@@ -120,6 +120,18 @@ function create(opts){
   const profileName=E('input',{type:'text',maxlength:40,value:p?.alias||'','aria-label':tr('设备别名','Alias'),placeholder:tr('例如 客厅投影仪','e.g. Living room projector')});
   function iconPicker(initial,autoIcon){let selected=initial;const keys=['auto',...Object.keys(icons.presets)];const buttons=keys.map(k=>{const b=E('button',{type:'button',class:'btn pg-graph-icon-choice','aria-pressed':String(k===selected)},[icons.node(k==='auto'?autoIcon:k),E('small',{},k==='auto'?tr('自动识别','Automatic'):tr(icons.chinese[k],icons.presets[k]))]);b.addEventListener('click',()=>{selected=k;buttons.forEach((x,i)=>x.setAttribute('aria-pressed',String(keys[i]===k)));});return b;});return {node:E('div',{class:'pg-graph-icon-grid'},buttons),value:()=>selected};}
   const profileIcons=iconPicker(p?.iconExplicit?p.icon:'auto',p?.icon||'devices');
+  const reservation=target&&opts.reservation?.(target);
+  function bindingField(label,initial,suggestion,example,enabled){
+   const el=E('input',{type:'text',value:initial||'',placeholder:suggestion||example,maxlength:label.includes('IPv4')?15:22,'aria-label':label});el.disabled=!enabled;
+   let touched=!!initial;el.addEventListener('input',()=>{touched=true;});
+   el.addEventListener('click',()=>{if(!touched&&!el.value&&suggestion){el.value=suggestion;touched=true;el.select();}});
+   const hint=initial?tr('清空以取消当前绑定。','Clear to remove the existing reservation.'):suggestion?tr('点击输入框采用当前分配地址，保持留空则不绑定。','Click to use the current assignment; leave blank for no reservation.'):tr('留空则不绑定。','Leave blank for no reservation.');
+   return {el,field:controls.field(label,el,{hint}),value:()=>enabled?el.value.trim():undefined};
+  }
+  const v4=bindingField(tr('IPv4 静态绑定','IPv4 reservation'),reservation?.ip,reservation?.suggestion4,'',reservation?.can4||reservation?.canEdit&&!!reservation?.ip);
+  const label6=opts.hostIdLabel||(()=>''),v6=bindingField(tr('IPv6 固定后缀','IPv6 fixed suffix'),label6(reservation?.hostid),label6(reservation?.suggestion6),'::1234',reservation?.can6);
+  const bindingFields=reservation?[E('div',{class:'pg-graph-binding'},[E('strong',{},tr('静态地址绑定','Static address reservation')),E('div',{class:'pg-graph-binding-grid'},[v4.field,v6.field]),E('div',{class:'pg-graph-ipv6-current'},[E('div',{},[E('small',{},tr('公网 IPv6（GUA）','Global IPv6 (GUA)')),E('span',{},reservation.public6?.join(' · ')||'—')]),E('div',{},[E('small',{},tr('内网 IPv6（ULA）','Local IPv6 (ULA)')),E('span',{},reservation.local6?.join(' · ')||'—')])]),E('small',{class:'pg-muted'},reservation.conflict?tr('此设备有高级或多条匹配记录，请到地址分配管理中查看。','Advanced or multiple matching records; check address allocation.'):reservation.dhcp6?tr('公网 GUA 与内网 ULA 共用固定后缀；SLAAC 地址仍可并存。','GUA and ULA use the same fixed suffix; SLAAC addresses may coexist.'):tr('公网 GUA 与内网 ULA 共用固定后缀。当前 DHCPv6 未启用，可提前保存。','GUA and ULA share the suffix. DHCPv6 is currently disabled; save it for later.'))])]:[];
+
   const customIcons=iconPicker(n?.icon||'auto',ico(n?.kind||'switch'));
   const problem=E('p',{'aria-live':'polite',class:'pg-muted'});
   const names=field(tr('名称','Name'),n?.name||'',40),models=field(tr('型号（可选）','Model (optional)'),n?.model||'',40);
@@ -148,7 +160,7 @@ function create(opts){
    },'primary')])
   ];
   const profileProblem=E('p',{'aria-live':'polite',class:'pg-muted'});
-  const profileFields=canProfile?[controls.field(tr('设备别名','Alias'),profileName),E('small',{class:'pg-muted'},tr('设备图标','Device icon')),profileIcons.node,E('p',{class:'pg-muted'},tr('别名和图标会同步到设备列表、拓扑图与首页。','Alias and icon are shared by the device list, topology and overview.')),profileProblem,E('div',{class:'pg-graph-actions'},[button(tr('取消','Cancel'),ui.hideModal),button(tr('预览并应用','Review & apply'),()=>{if(dirty){profileProblem.replaceChildren(t(tr('请先保存或撤销未保存的拓扑修改。','Save or discard unsaved topology changes first.')));return;}opts.applyProfile?.(target,profileName.value.trim(),profileIcons.value());},'primary')])]:[];
+  const profileFields=canProfile?[controls.field(tr('设备别名','Alias'),profileName),E('small',{class:'pg-muted'},tr('设备图标','Device icon')),profileIcons.node,...bindingFields,E('p',{class:'pg-muted'},tr('别名和图标会同步到设备列表、拓扑图与首页。','Alias and icon are shared by the device list, topology and overview.')),profileProblem,E('div',{class:'pg-graph-actions'},[button(tr('取消','Cancel'),ui.hideModal),button(tr('确定','Done'),()=>{if(dirty){profileProblem.replaceChildren(t(tr('请先保存或撤销未保存的拓扑修改。','Save or discard unsaved topology changes first.')));return;}opts.applyProfile?.(target,profileName.value.trim(),profileIcons.value(),{ip:v4.value(),hostid:v6.value()},profileProblem);},'primary')])]:[];
   const content=E('div',{class:'pg-graph-edit-body'}),tabs=E('div',{class:'pg-graph-edit-tabs'});
   function tab(which){const details=which==='profile';for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.tab===which));content.replaceChildren(...(details?profileFields:topoFields));}
   if(canProfile&&!n?.localClient){for(const [key,label] of [['profile',tr('设备资料','Device profile')],['topology',tr('拓扑属性','Topology attributes')]]){const b=button(label,()=>tab(key));b.dataset.tab=key;tabs.append(b);}}

@@ -47,9 +47,22 @@
 /* Unified device profile and topology attributes dialog. */
 .pg-graph-edit-tabs{display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap}
 .pg-graph-edit-tabs button[aria-pressed=true]{border-color:var(--pg-accent)!important;color:var(--pg-fg)}
-.pg-graph-edit-body{display:grid;gap:12px;min-width:0}
-.pg-graph-icon-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:6px}
-.pg-graph-icon-grid .pg-graph-icon-choice{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-width:0;min-height:54px;white-space:normal;text-align:center}
+.pg-graph-edit-body{display:grid;gap:10px;min-width:0;width:min(560px,calc(100vw - 48px));max-width:100%}
+.pg-graph-edit-body p:empty{display:none}
+.pg-graph-edit-body>.pg-graph-actions{justify-content:flex-end}
+.pg-graph-icon-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:3px}
+.pg-graph-icon-grid .pg-graph-icon-choice{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-width:0;min-height:47px;white-space:normal;text-align:center}
 .pg-graph-icon-choice[aria-pressed=true]{outline:2px solid var(--pg-accent,#79ad8d);outline-offset:-2px}
 .pg-graph-icon-choice small{font-size:11px;line-height:1.2}
-@media(max-width:480px){.pg-graph-icon-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:600px){.pg-graph-icon-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}@media(max-width:400px){.pg-graph-icon-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+.pg-graph-binding{display:grid;gap:10px;padding-top:12px;border-top:1px solid var(--pg-line,var(--pg-border,#555))}
+.pg-graph-binding-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.pg-graph-binding-grid input{width:100%;min-width:0}
+.pg-graph-binding-grid input::placeholder{color:var(--pg-dim,#8b8b8b);opacity:1}
+@media(max-width:480px){.pg-graph-binding-grid{grid-template-columns:1fr}}
+
+.pg-graph-ipv6-current{display:grid;gap:5px;font-size:11px;min-width:0}
+.pg-graph-ipv6-current>div{display:grid;grid-template-columns:minmax(104px,auto) minmax(0,1fr);gap:8px;align-items:baseline}
+.pg-graph-ipv6-current small{color:var(--pg-muted)}
+.pg-graph-ipv6-current span{font-family:ui-monospace,monospace;overflow-wrap:anywhere;color:var(--pg-fg)}

@@ -70,26 +70,80 @@ function localNet(data,d){
 }
 function lease(data,d){
  const hosts=cfg.sections(data,'dhcp','host'),rows=hosts.filter(r=>cfg.list(r.mac).some(m=>m.toLowerCase()===d.mac));
+ const relevant=rows.filter(r=>!cfg.list(r.interface).length||cfg.list(r.interface).includes(d.network));
+ const ips=[...new Set(relevant.map(r=>r.ip).filter(ip=>cfg.ip4(ip)!=null))],hostids=[...new Set(relevant.map(r=>cfg.hostId(r.hostid||'')).filter(Boolean))];
  const r=rows.length===1?rows[0]:null;
- const simple=r&&cfg.list(r.mac).length===1&&cfg.ip4(r.ip)!=null&&Object.keys(r).every(k=>k.startsWith('.')||['name','mac','ip','leasetime'].includes(k));
- return {row:r,conflict:rows.length>1||!!r&&!simple,ip:simple?r.ip:null};
+ return {row:r,conflict:rows.length>1||!!r&&!cfg.hostEditable(r),ip:ips.length===1?ips[0]:null,hostid:hostids.length===1?hostids[0]:null,ips,hostids};
 }
 function validLocal(ip,net){const n=cfg.ip4(ip);return net&&n!==null&&n>net.base&&n<net.last&&n!==net.a;}
 function currentOwner(inventory,d,ip){if(!inventory?.ok||!inventory.complete)return false;const matched=inventory.devices.filter(x=>x.ips.includes(ip));return matched.length===1&&matched[0].key===d.key&&!matched[0].ambiguous;}
-function leasePlan(data,d,ip,inventory){
- const net=localNet(data,d),l=lease(data,d);
- if(l.conflict||d.network!=='lan'||!validLocal(ip,net)||!currentOwner(inventory,d,ip))return null;
- const dhcp=cfg.unique(cfg.sections(data,'dhcp','dhcp').filter(r=>r.interface==='lan'));
- if(!dhcp||dhcp.ignore==='1'||['disabled','relay'].includes(dhcp.dhcpv4))return null;
- if(cfg.sections(data,'dhcp','host').some(r=>r!==l.row&&cfg.list(r.ip).includes(ip)))return null;
- if(inventory.devices.some(o=>o.key!==d.key&&o.ips.includes(ip)))return null;
- // Only a positively identified, still present terminal can be assigned.
- if(!inventory.devices.some(o=>o.key===d.key&&o.ips.some(a=>validLocal(a,net))))return null;
- const values={mac:l.row&&!Array.isArray(l.row.mac)?d.mac:[d.mac],ip};
- return l.row?[cfg.setOp('dhcp',l.row['.name'],l.row,values)].filter(Boolean):[cfg.addOp('dhcp','host',values)];
+function ipv6Suffix(address){
+ if(typeof address!=='string')return null;const s=address.split('/')[0].toLowerCase();
+ if(!/^[a-f0-9:]+$/.test(s)||s.length>39||s.startsWith('fe80:')||s.startsWith('ff'))return null;
+ const parts=s.split('::');if(parts.length>2)return null;const a=parts[0]?parts[0].split(':'):[],b=parts.length===2&&parts[1]?parts[1].split(':'):[];
+ if([...a,...b].some(x=>!/^([0-9a-f]{1,4})$/.test(x))||parts.length===1&&a.length!==8||parts.length===2&&a.length+b.length>=8)return null;
+ const all=[...a,...Array(8-a.length-b.length).fill('0'),...b];const first=parseInt(all[0],16);if((first&0xe000)!==0x2000&&(first&0xfe00)!==0xfc00)return null;
+ return cfg.hostId(all.slice(4).map(x=>x.padStart(4,'0')).join(''));
 }
+function current6Lease(d,leases){
+ const rows=Array.isArray(leases?.dhcp6_leases)?leases.dhcp6_leases:[],addresses=d.ips||[];
+ const matching=rows.filter(r=>typeof r.macaddr==='string'&&r.macaddr.toLowerCase()===d.mac||[r.ip6addr,r.ip6addrs,r.ipaddr,r.address].flat().some(a=>typeof a==='string'&&addresses.includes(a.split('/')[0])));
+ const ids=[...new Set(matching.flatMap(r=>[r.ip6addr,r.ip6addrs,r.ipaddr,r.address].flat()).map(ipv6Suffix).filter(Boolean))];
+ // Only propose a DHCPv6 lease, not a random SLAAC/privacy address.
+ return ids.length===1?ids[0]:'';
+}
+function reservation(data,d,inventory,leases){
+ const l=lease(data,d),net=localNet(data,d),dhcp=cfg.unique(cfg.sections(data,'dhcp','dhcp').filter(r=>r.interface==='lan'));
+ const found=inventory?.ok&&inventory.complete&&inventory.devices.filter(x=>x.key===d.key&&x.mac===d.mac&&!x.ambiguous);
+ const canEdit=!!net&&d.network==='lan'&&cfg.validMac(d.mac)&&!!dhcp&&Array.isArray(found)&&found.length===1&&!l.conflict;
+ return {...l,canEdit,can4:canEdit&&dhcp.ignore!=='1'&&!['disabled','relay'].includes(dhcp.dhcpv4),can6:canEdit,suggestion4:(Array.isArray(leases?.dhcp_leases)?leases.dhcp_leases:[]).find(r=>String(r.macaddr||'').toLowerCase()===d.mac&&validLocal(r.ipaddr,net))?.ipaddr||(d.ips||[]).find(a=>validLocal(a,net))||'',suggestion6:current6Lease(d,leases),public6:(d.ips||[]).filter(a=>/^[23][0-9a-f]{3}:/i.test(a)),local6:(d.ips||[]).filter(a=>/^f[cd][0-9a-f]{2}:/i.test(a)),dhcp6:!!dhcp&&dhcp.ignore!=='1'&&dhcp.dhcpv6==='server'&&dhcp.dhcpv6_na!=='0'};
+}
+function reservationPlan(data,d,values,inventory,leases){
+ const l=reservation(data,d,inventory,leases),net=localNet(data,d),hs=cfg.sections(data,'dhcp','host');
+ const ip=values.ip===undefined?l.ip||'':values.ip,hostid=values.hostid===undefined?l.hostid||'':cfg.hostId(values.hostid);
+ if(hostid===null||typeof ip!=='string')return null;
+ const change4=ip!==(l.ip||''),change6=hostid!==(l.hostid||'');
+ if(!change4&&!change6)return [];
+ if(!l.canEdit||change4&&ip&&!l.can4)return null;
+ const updates={};
+ if(change4){
+  if(ip){
+   if(!validLocal(ip,net)||hs.some(r=>r!==l.row&&cfg.list(r.ip).includes(ip)))return null;
+   if(inventory.devices.some(o=>o.key!==d.key&&o.ips.includes(ip)))return null;
+   const active=leases?.dhcp_leases;
+   // For previously unobserved custom addresses, require the current lease inventory.
+   if(!currentOwner(inventory,d,ip)&&!Array.isArray(active))return null;
+   if(Array.isArray(active)&&active.some(r=>r.ipaddr===ip&&String(r.macaddr||'').toLowerCase()!==d.mac))return null;
+  }
+  updates.ip=ip||null;
+ }
+ if(change6){
+  if(hostid){
+   const lan=cfg.unique(cfg.sections(data,'network','interface').filter(x=>x['.name']==='lan'));
+   const routerId=cfg.hostId(lan?.ip6ifaceid||'::1');
+   if(hostid==='1'||hostid===routerId||cfg.list(lan?.ip6addr).some(a=>ipv6Suffix(a)===hostid)||hs.some(r=>r!==l.row&&cfg.hostId(r.hostid||'')===hostid))return null;
+   if(inventory.devices.some(o=>o.key!==d.key&&(o.ips||[]).some(a=>ipv6Suffix(a)===hostid)))return null;
+   // Do not overwrite DUID or interface constraints. MAC matching is native;
+   // a client with a non-MAC DUID may require a verified DUID in Professional mode.
+   if(l.dhcp6&&!Array.isArray(leases?.dhcp6_leases))return null;
+   if(!cfg.list(l.row?.duid).length&&Array.isArray(leases?.dhcp6_leases)){
+    const matching=leases.dhcp6_leases.filter(r=>String(r.macaddr||'').toLowerCase()===d.mac||[r.ip6addr,r.ip6addrs,r.ipaddr,r.address].flat().some(a=>typeof a==='string'&&(d.ips||[]).includes(a.split('/')[0])&&currentOwner(inventory,d,a.split('/')[0])));
+    const duids=[...new Set(matching.map(r=>String(r.duid||'').replaceAll(':','').toLowerCase()).filter(v=>/^(?:[0-9a-f]{2}){2,128}$/.test(v)))];
+    if(duids.length===1){if(hs.some(r=>r!==l.row&&cfg.list(r.duid).some(x=>x.replaceAll(':','').split('%')[0].toLowerCase()===duids[0])))return null;updates.duid=duids[0];}
+   }
+   if(Array.isArray(leases?.dhcp6_leases)&&leases.dhcp6_leases.some(r=>String(r.macaddr||'').toLowerCase()!==d.mac&&![r.ip6addr,r.ip6addrs,r.ipaddr,r.address].flat().some(a=>typeof a==='string'&&(d.ips||[]).includes(a.split('/')[0]))&&[r.ip6addr,r.ip6addrs,r.ipaddr,r.address].flat().some(a=>ipv6Suffix(a)===hostid)))return null;
+  }
+  updates.hostid=hostid||null;
+ }
+ if(l.row){
+  if(!ip&&!hostid)return [cfg.hostClearOp(l.row,['ip','hostid'])].filter(Boolean);
+  return [cfg.setOp('dhcp',l.row['.name'],l.row,updates)].filter(Boolean);
+ }
+ return [cfg.addOp('dhcp','host',{mac:[d.mac],...Object.fromEntries(Object.entries(updates).filter(([,v])=>v!==null))})];
+}
+function leasePlan(data,d,ip,inventory,leases){return reservationPlan(data,d,{ip},inventory,leases);}
 function staticMappings(data,d){
- const l=lease(data,d),ips=new Set(d.ips);if(l.ip)ips.add(l.ip);
+ const l=lease(data,d),ips=new Set(d.ips);for(const ip of l.ips)ips.add(ip);
  return cfg.sections(data,'firewall','redirect').filter(r=>ips.has(r.dest_ip)&&(!r.target||r.target==='DNAT')).map(r=>({name:r.name||r['.name'],section:r['.name'],proto:cfg.list(r.proto).join('/')||'TCP/UDP',outside:r.src_dport||'全部',inside:r.dest_port||r.src_dport||'全部',enabled:r.enabled!=='0',dmz:fw.isDmz(r),source:'config'}));
 }
 function dynamicMappings(reply,d){
@@ -150,4 +204,4 @@ function sample(previous,inventory,ppe,now){
  }
  return {at:now,good,map:current,totals,rates,limited:!good||hw.limited||!inventory.flowComplete||inventory.sampleComplete===false,comparable};
 }
-return baseclass.extend({aliasConfig,key,cleanAlias,iconValid,profile,profilePlan,uplinkProfile,attachmentProfile,pathInfo,topologyPlan,lease,leasePlan,localNet,validLocal,currentOwner,staticMappings,dynamicMappings,forwardPlan,hardwareFlows,sample});
+return baseclass.extend({aliasConfig,key,cleanAlias,iconValid,profile,profilePlan,uplinkProfile,attachmentProfile,pathInfo,topologyPlan,lease,leasePlan,reservation,reservationPlan,ipv6Suffix,localNet,validLocal,currentOwner,staticMappings,dynamicMappings,forwardPlan,hardwareFlows,sample});

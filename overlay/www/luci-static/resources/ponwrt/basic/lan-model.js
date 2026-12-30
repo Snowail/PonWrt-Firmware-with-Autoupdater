@@ -21,7 +21,7 @@ function snapshot(l,d,g,a){
  const raw=Array.isArray(l.ip6addr)?l.ip6addr.length===1?l.ip6addr[0]:l.ip6addr.length===0?'':null:l.ip6addr??'';
  const sfx=l.ip6ifaceid||'::1',ula=g?.ula_prefix??'';
  const ra=d.ra||'disabled',dv6=d.dhcpv6||'disabled';
- return {start:safe?cfg.format4(a.base+n):'',end:safe?cfg.format4(a.base+n+lmt-1):'',lease:d.leasetime||'12h',enabled,force:d.force==='1',ra:d.ignore!=='1'&&ra==='server',slaac:d.ra_slaac!=='0',simple4:(!d.dhcpv4||['server','disabled'].includes(d.dhcpv4))&&/^\d+$/.test(String(st))&&/^\d+$/.test(String(lim))&&d.dynamicdhcp!=='0'&&d.dynamicdhcpv4!=='0',simple6:['server','disabled'].includes(ra)&&['server','disabled'].includes(dv6)&&(!d.ndp||d.ndp==='disabled')&&!(d.ignore==='1'&&(ra==='server'||dv6==='server')),ula:isScalar(ula)?ula:'',simpleULA:!!g&&isScalar(ula)&&(!ula||ulaPrefix(ula)),ip6:raw??'',simpleIP6:raw!==null&&isScalar(raw)&&(!raw||address6(raw)),suffix:sfx,simpleSuffix:typeof sfx==='string'&&suffix6(sfx)};
+ return {start:safe?cfg.format4(a.base+n):'',end:safe?cfg.format4(a.base+n+lmt-1):'',lease:d.leasetime||'12h',enabled,force:d.force==='1',ra:d.ignore!=='1'&&ra==='server',slaac:d.ra_slaac!=='0',dhcp6:d.ignore!=='1'&&dv6==='server'&&d.dhcpv6_na!=='0',simple4:(!d.dhcpv4||['server','disabled'].includes(d.dhcpv4))&&/^\d+$/.test(String(st))&&/^\d+$/.test(String(lim))&&d.dynamicdhcp!=='0'&&d.dynamicdhcpv4!=='0',simple6:['server','disabled'].includes(ra)&&['server','disabled'].includes(dv6)&&(!d.ndp||d.ndp==='disabled')&&!(d.ignore==='1'&&(ra==='server'||dv6==='server')),ula:isScalar(ula)?ula:'',simpleULA:!!g&&isScalar(ula)&&(!ula||ulaPrefix(ula)),ip6:raw??'',simpleIP6:raw!==null&&isScalar(raw)&&(!raw||address6(raw)),suffix:sfx,simpleSuffix:typeof sfx==='string'&&suffix6(sfx)};
 }
 function plan(l,d,g,old,hosts,s,v){
  const bits=cfg.prefix(v.mask),a=bits===null?null:cfg.subnet(v.ip,bits);if(!a||a.a===a.base||a.a===a.last||a.a<2**24||a.a>=224*2**24||Math.floor(a.a/2**24)===127)return {error:'address'};
@@ -39,6 +39,16 @@ function plan(l,d,g,old,hosts,s,v){
  if(s.simple6){
   if(v.ra!==s.ra){dn.ra=v.ra?'server':'disabled';if(v.ra&&d.ignore==='1'){if(!s.simple4)return {error:'complex'};dn.ignore='0';if(!s.enabled&&!v.enabled)dn.dhcpv4='disabled';}}
   if(v.ra&&v.slaac!==s.slaac)dn.ra_slaac=v.slaac?'1':'0';
+  // Only the explicit DHCPv6 toggle changes this service. Keep RA/SLAAC independent.
+  if(typeof v.dhcp6==='boolean'&&v.dhcp6!==s.dhcp6){
+   dn.dhcpv6=v.dhcp6?'server':'disabled';
+   if(v.dhcp6&&d.dhcpv6_na==='0')dn.dhcpv6_na='1';
+   if(v.dhcp6&&d.ignore==='1'){if(!s.simple4)return {error:'complex'};dn.ignore='0';if(!s.enabled&&!v.enabled)dn.dhcpv4='disabled';}
+   if(v.ra){
+    const flags=cfg.list(d.ra_flags??['other-config']).filter(x=>x!=='none'&&x!=='managed-config');
+    if(v.dhcp6)flags.push('managed-config');dn.ra_flags=flags.length?flags:['none'];
+   }
+  }
  }
  if(s.simpleULA&&v.ula!==s.ula){if(v.ula&&!ulaPrefix(v.ula))return {error:'ula'};gn.ula_prefix=v.ula||null;}
  if(s.simpleIP6&&v.ip6!==s.ip6){if(v.ip6&&!address6(v.ip6))return {error:'ip6'};ln.ip6addr=v.ip6?(Array.isArray(l.ip6addr)?[v.ip6]:v.ip6):null;}
