@@ -30,14 +30,17 @@ function create(opts){
  viewport.addEventListener('pointermove',e=>{if(pan?.id===e.pointerId){viewport.scrollLeft=pan.left+pan.x-e.clientX;viewport.scrollTop=pan.top+pan.y-e.clientY;}});
  const endPan=e=>{if(pan?.id===e.pointerId){pan=null;viewport.classList.remove('pg-graph-panning');}};viewport.addEventListener('pointerup',endPan);viewport.addEventListener('pointercancel',endPan);viewport.addEventListener('lostpointercapture',endPan);
  const devs=()=>Array.isArray(live?.devices)?live.devices:[];
- const observed=n=>devs().find(d=>d.key===M.endpoint(n))||devs().find(d=>n.mac&&d.mac===n.mac);
+ const observed=n=>n&&(devs().find(d=>d.key===M.endpoint(n))||devs().find(d=>n.mac&&d.mac===n.mac));
  const reachable=d=>!!d&&(['associated','reachable'].includes(d.state)||opts.activity?.(d));
  const localAp=()=>{const a=live?.topology?.localAp;return a&&Number.isInteger(a.radios)&&a.radios>0&&['up','down','unknown'].includes(a.state)?a:null;};
  const localAssociated=d=>!!d&&d.state==='associated'&&!!d.wifi&&localAp()?.state==='up'&&Array.isArray(localAp()?.interfaces)&&localAp().interfaces.includes(d.wifi);
- const nodeName=n=>n?.name||n?.model||kindName(n?.kind)||'—';
+ const profileTarget=n=>n&&(observed(n)||n.mac&&n.device&&{key:M.endpoint(n),mac:n.mac,device:n.device,name:n.name,model:n.model});
+ const nodeProfile=n=>{const d=profileTarget(n);return d&&opts.profile?.(d);};
+ const nodeName=n=>{if(!n)return '—';const p=nodeProfile(n),d=observed(n);return p?.alias||(n?.kind==='terminal'&&d?labels(d):'')||n?.name||n?.model||kindName(n?.kind)||'—';};
+ const nodeIcon=n=>{const p=nodeProfile(n);return p?.iconExplicit?p.icon:n.icon&&n.icon!=='auto'?n.icon:n.kind==='terminal'?(p?.icon||icons.infer(n.name,n.model)):ico(n.kind);};
  const note=s=>status.replaceChildren(t(s));
  const editable=()=>loaded&&!failed&&opts.canWrite()&&!saving;
- const normalize=n=>M.make(n.id,n.kind,{name:n.name,model:n.model,ssid:n.ssid,device:n.device,mac:n.mac,parent:n.parent,port:n.port});
+ const normalize=n=>M.make(n.id,n.kind,{name:n.name,model:n.model,ssid:n.ssid,device:n.device,mac:n.mac,parent:n.parent,port:n.port,...(n.icon?{icon:n.icon}:{})});
  const autoid=d=>'n-auto-'+d.mac.replaceAll(':','');
  function viewNodes(){
   const nodes=M.copy(draft).map(n=>({...n,manual:true})),ap=localAp();
@@ -111,7 +114,13 @@ function create(opts){
   draft=next;dirty=true;picked=null;selected=child;propagate();opts.onSelect?.(observed(visual.find(n=>n.id===child)||{}));note(tr('上游已更新，保存后生效。','Upstream updated; save to retain it.'));return true;
  }
  function edit(n){
-  if(!editable()||n?.local||n?.localClient)return;
+  if(!editable()||n?.local)return;
+  const target=profileTarget(n),p=target&&opts.profile?.(target),canProfile=!!p&&!p.conflict;
+  if(n?.localClient&&!canProfile)return;
+  const profileName=E('input',{type:'text',maxlength:40,value:p?.alias||'','aria-label':tr('设备别名','Alias'),placeholder:tr('例如 客厅投影仪','e.g. Living room projector')});
+  function iconPicker(initial,autoIcon){let selected=initial;const keys=['auto',...Object.keys(icons.presets)];const buttons=keys.map(k=>{const b=E('button',{type:'button',class:'btn pg-graph-icon-choice','aria-pressed':String(k===selected)},[icons.node(k==='auto'?autoIcon:k),E('small',{},k==='auto'?tr('自动识别','Automatic'):tr(icons.chinese[k],icons.presets[k]))]);b.addEventListener('click',()=>{selected=k;buttons.forEach((x,i)=>x.setAttribute('aria-pressed',String(keys[i]===k)));});return b;});return {node:E('div',{class:'pg-graph-icon-grid'},buttons),value:()=>selected};}
+  const profileIcons=iconPicker(p?.iconExplicit?p.icon:'auto',p?.icon||'devices');
+  const customIcons=iconPicker(n?.icon||'auto',ico(n?.kind||'switch'));
   const problem=E('p',{'aria-live':'polite',class:'pg-muted'});
   const names=field(tr('名称','Name'),n?.name||'',40),models=field(tr('型号（可选）','Model (optional)'),n?.model||'',40);
   const terminalChoices=devs().filter(d=>!localAssociated(d)&&!visual.some(x=>x.manual&&x.mac===d.mac&&x.id!==n?.id));
@@ -122,20 +131,29 @@ function create(opts){
   // supported alternatives but does not silently convert an old record.
   if(n?.kind==='other')types.prepend(E('option',{value:'other',disabled:true},tr('原有设备类型','Original device type')));
   types.value=n?.kind||'switch';
-  ui.showModal(n?tr('编辑拓扑设备','Edit topology device'):tr('添加拓扑设备','Add topology device'),[
-   controls.field(tr('复用已检测设备','Reuse detected device'),device),controls.field(tr('类型','Type'),types),names[0],models[0],problem,
+  const customField=E('div',{},[E('small',{class:'pg-muted'},tr('设备图标','Device icon')),customIcons.node]);
+  function syncCustom(){customField.hidden=!!target||!!device.value;}
+  device.addEventListener('change',syncCustom);syncCustom();
+  const topoFields=[controls.field(tr('复用已检测设备','Reuse detected device'),device),controls.field(tr('类型','Type'),types),names[0],models[0],customField,problem,
    E('p',{class:'pg-muted'},tr('只修改拓扑图。交换机、AP 可以是未检测到的自定义设备；检测到的终端可转换成基础设施。','Only edits the diagram. A switch/AP may be custom; a detected terminal may be converted to infrastructure.')),
    E('div',{class:'pg-graph-actions'},[button(tr('取消','Cancel'),ui.hideModal),button(tr('确定','Done'),()=>{
     const reused=devs().find(d=>d.key===device.value),prior=n||visual.find(x=>x.mac===reused?.mac);
     if(!prior&&!reused&&!names[1].value.trim()&&!models[1].value.trim()){problem.replaceChildren(t(tr('请输入设备名称或型号。','Enter a name or model.')));return;}
     const id=prior?.id||'n-'+Array.from(crypto.getRandomValues(new Uint32Array(2))).map(x=>x.toString(16)).join('');
     let g=M.copy(draft);if(prior&&!promote(g,prior.id))return;
-    const values=M.make(id,types.value,{name:names[1].value.trim()||reused&&labels(reused)||prior?.name||'',model:models[1].value.trim(),ssid:types.value==='ap'?prior?.ssid||'':'',device:prior?.device||reused?.device||'',mac:prior?.mac||reused?.mac||'',parent:prior?.parent||'',port:prior?.port||''});
+    const values=M.make(id,types.value,{name:names[1].value.trim()||reused&&labels(reused)||prior?.name||'',model:models[1].value.trim(),ssid:types.value==='ap'?prior?.ssid||'':'',device:prior?.device||reused?.device||'',mac:prior?.mac||reused?.mac||'',parent:prior?.parent||'',port:prior?.port||'',...(!target&&!reused&&customIcons.value()!=='auto'?{icon:customIcons.value()}:{})});
     g=g.filter(x=>x.id!==id);g.push(values);
     if(!M.validate(g,ports)){problem.replaceChildren(t(tr('设备重复、类型或连线不符合要求。','Check duplicate device, type and links.')));return;}
     draft=g;dirty=true;selected=id;ui.hideModal();propagate();
    },'primary')])
-  ]);
+  ];
+  const profileProblem=E('p',{'aria-live':'polite',class:'pg-muted'});
+  const profileFields=canProfile?[controls.field(tr('设备别名','Alias'),profileName),E('small',{class:'pg-muted'},tr('设备图标','Device icon')),profileIcons.node,E('p',{class:'pg-muted'},tr('别名和图标会同步到设备列表、拓扑图与首页。','Alias and icon are shared by the device list, topology and overview.')),profileProblem,E('div',{class:'pg-graph-actions'},[button(tr('取消','Cancel'),ui.hideModal),button(tr('预览并应用','Review & apply'),()=>{if(dirty){profileProblem.replaceChildren(t(tr('请先保存或撤销未保存的拓扑修改。','Save or discard unsaved topology changes first.')));return;}opts.applyProfile?.(target,profileName.value.trim(),profileIcons.value());},'primary')])]:[];
+  const content=E('div',{class:'pg-graph-edit-body'}),tabs=E('div',{class:'pg-graph-edit-tabs'});
+  function tab(which){const details=which==='profile';for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.tab===which));content.replaceChildren(...(details?profileFields:topoFields));}
+  if(canProfile&&!n?.localClient){for(const [key,label] of [['profile',tr('设备资料','Device profile')],['topology',tr('拓扑属性','Topology attributes')]]){const b=button(label,()=>tab(key));b.dataset.tab=key;tabs.append(b);}}
+  tab(canProfile?'profile':'topology');
+  ui.showModal(n?tr('编辑设备','Edit device'):tr('添加拓扑设备','Add topology device'),[tabs.children.length?tabs:null,content]);
  }
  function select(id,allowPick=false){if(picked&&allowPick){if(picked===id){picked=null;render();note(hint);}else connect(id,picked);return;}selected=id;render();const n=visual.find(x=>x.id===id);if(n)opts.onSelect?.(observed(n));}
  function reset(){draft=M.copy(saved);draftPos={...savedPos};dirty=false;picked=null;propagate();note(tr('已取消未保存的变更。','Unsaved changes discarded.'));}
@@ -389,7 +407,7 @@ function create(opts){
    const meta=n.local?state==='up'?tr('本机无线','Local Wi-Fi'):state==='down'?tr('无线未启用','Wi-Fi disabled'):tr('无线状态未知','Wi-Fi status unknown'):stale?tr('实际端口已变更','Port changed'):n.model||up&&nodeName(up)||o?.wifi&&'Wi-Fi'||(n.manual&&!n.mac?kindName(n.kind)+' · '+tr('手工标注','Manual'):kindName(n.kind));
    const active=!stale&&observedActive(n),tone=stale?'stale':active?'active':'quiet';
    const el=E('button',{type:'button',class:'pg-graph-card pg-graph-device'+(isInfra(n)?' pg-graph-infra':'')+(picked===n.id?' pg-graph-connecting':''),'data-node':n.id,'aria-label':label+' · '+meta,'aria-pressed':String(selected===n.id),draggable:String(editable()&&canPlace(n.id)),title:stateLabel},[
-    flex(E('span',{class:'pg-graph-title'},[icons.node(n.kind==='terminal'?(opts.icon?.(o?{...o,name:n.name,model:n.model}:n.mac&&n.device?{mac:n.mac,device:n.device,name:n.name,model:n.model}:null)||icons.infer(n.name,n.model)):ico(n.kind)),E('strong',{},t(label)),isInfra(n)?null:dot(state,stateLabel)]),val(r?.down,true)),
+    flex(E('span',{class:'pg-graph-title'},[icons.node(nodeIcon(n)),E('strong',{},t(label)),isInfra(n)?null:dot(state,stateLabel)]),val(r?.down,true)),
     flex(E('small',{class:'pg-graph-meta'},t(meta)),val(r?.up,false)),
     isInfra(n)?E('small',{class:'pg-graph-count',title:tr('拓扑中的直接下游设备','Direct downstream nodes in the diagram')},[E('b',{},String(children(n.id).length)),tr(' 台下游设备',' downstream devices')]):null,
     isInfra(n)?dot(state,stateLabel):null
@@ -407,14 +425,14 @@ function create(opts){
   drawWires();viewport.scrollLeft=oldScroll;viewport.scrollTop=oldTop;centerBank();if(active)canvas.querySelector('[data-node="'+active+'"]')?.focus({preventScroll:true});
   const n=by.get(selected),port=allPorts.includes(selected);
   inspector.replaceChildren(E('div',{class:'pg-graph-selection'},[E('strong',{},selected?port?selected.toUpperCase():nodeName(n):tr('选择图中的设备','Select a device in the diagram')),E('small',{},picked?tr('已拾取 '+nodeName(by.get(picked))+'，选择空白处或新的上游','Picked '+nodeName(by.get(picked))+'; choose blank space or upstream'):tr('实线：检测路径；虚线：手工拓扑；流动：观测流量。','Solid: observed access path. Dashed: manual topology. Motion: measured activity.'))]),E('div',{class:'pg-graph-actions'},[
-   n&&!n.local&&!n.localClient?button(tr('编辑设备','Edit device'),()=>edit(n),'secondary',!editable()):null,
+   n&&!n.local&&(!n.localClient||!!nodeProfile(n)&&!nodeProfile(n).conflict)?button(tr('编辑设备','Edit device'),()=>edit(n),'secondary',!editable()):null,
    n?.manual&&!n.localClient?button(tr('删除标注','Remove annotation'),()=>{draft=M.remove(draft,n.id);draftPos={...draftPos};delete draftPos[n.id];dirty=true;selected=null;picked=null;propagate();},'secondary',!editable()):null
   ]));
 
  }
  function update(inv,namer,samples){live=inv;portSamples=samples||null;labels=namer||labels;if(!dragFrom&&!touch){visual=viewNodes();render();}}
  function focus(d){const n=visual.find(x=>M.endpoint(x)===d.key);if(!n)return;selected=n.id;render();canvas.querySelector('[data-node="'+n.id+'"]')?.focus();holder.scrollIntoView({block:'nearest'});}
- function location(d,ds){return localAssociated(d)?{kind:'wifi',radio:d.wifi}:M.observedLocation(saved,d,ds,ports);}
+ function location(d,ds){return localAssociated(d)?{kind:'wifi',radio:d.wifi}:M.observedLocation(saved.map(n=>({...n,name:nodeName(n)})),d,ds,ports);}
  visual=viewNodes();render();load();
  if(typeof ResizeObserver!=='undefined'){let width=0;new ResizeObserver(()=>{const w=viewport.clientWidth;if(w&&w!==width){width=w;render();}}).observe(viewport);}
  return {node:holder,update,location,focus};

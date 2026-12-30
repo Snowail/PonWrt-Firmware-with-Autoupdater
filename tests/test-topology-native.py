@@ -70,5 +70,9 @@ def main():
   raw=json.dumps({'revision':4,'nodes':old});(td/'ponwrt-topology.json').write_text(raw)
   restored=call('read',{});assert restored['ok'] and restored['revision']==4 and restored['nodes']==old and restored['positions']==[]
   assert (td/'ponwrt-topology.json').read_text()==raw
+  icons=[{**old[0],'icon':'speaker'},{**old[1],'icon':'projector'},*old[2:]]
+  assert save(icons,4)['ok'] and call('read',{})['nodes']==icons
+  assert save([{**icons[0],'icon':'<svg>'},*icons[1:]],5)['error']=='invalid'
+  assert call('read',{})['nodes']==icons
   print('PASS native ARM64 topology atomic 0600 persistence, stale-revision, invalid/cycle/MAC/downstream/invalid port/depth, empty graph, corrupt storage preservation.')
 if __name__=='__main__':main()

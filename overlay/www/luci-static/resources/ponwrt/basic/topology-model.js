@@ -1,6 +1,7 @@
 'use strict';
 'require baseclass';
 const kinds=['terminal','switch','ap','router','other'],max=96;
+const iconNames=['auto','devices','phone','watch','laptop','tablet','tv','projector','speaker','game','handheld','switch','ap','mediaplayer','router','nas','printer','camera','iot','box'];
 const copy=g=>g.map(n=>({...n}));
 const endpoint=n=>n.device&&n.mac?n.device+'/'+n.mac:'';
 const make=(id,kind='other',x={})=>({id,kind,name:'',model:'',ssid:'',device:'',mac:'',parent:'',port:'',...x});
@@ -11,7 +12,7 @@ function validate(g,ports){
  if(!Array.isArray(g)||g.length>max)return false;
  const map=new Map(),macs=new Set();
  for(const n of g){
-  if(!n||!/^n-[A-Za-z0-9_-]{1,78}$/.test(n.id)||map.has(n.id)||!kinds.includes(n.kind)||!text(n.name,40)||!text(n.model,40)||!text(n.ssid,32)||!text(n.port,24)||!text(n.parent,80)||!text(n.device,64)||!text(n.mac,17)||Object.keys(n).sort().join()!=='device,id,kind,mac,model,name,parent,port,ssid')return false;
+  if(!n||!/^n-[A-Za-z0-9_-]{1,78}$/.test(n.id)||map.has(n.id)||!kinds.includes(n.kind)||!text(n.name,40)||!text(n.model,40)||!text(n.ssid,32)||!text(n.port,24)||!text(n.parent,80)||!text(n.device,64)||!text(n.mac,17)||Object.keys(n).filter(k=>k!=='icon').sort().join()!=='device,id,kind,mac,model,name,parent,port,ssid'||Object.prototype.hasOwnProperty.call(n,'icon')&&!iconNames.includes(n.icon))return false;
   if(n.mac||n.device){if(!/^[A-Za-z0-9_.:-]+$/.test(n.device)||!validMac(n.mac)||macs.has(n.mac))return false;macs.add(n.mac);}
   else if(n.kind==='terminal')return false;
   if(n.ssid&&n.kind!=='ap')return false;map.set(n.id,n);

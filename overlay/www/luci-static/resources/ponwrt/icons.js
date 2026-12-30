@@ -5,6 +5,7 @@ const paths={
  optical:'M6 16l-3 3m5-1 3-3m-6-1 5 5m0-10 5 5-4 4-5-5zM13 6l5 5m-2-6 1-2m3 4 2-1m-2 5 2 1',
  ethernet:'M5 4h14v12H5zM8 4v4m3-4v4m3-4v4m3-4v4M8 16v4h8v-4M9 12h6',
 
+ projector:'M4 8h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2zM17 10a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM5 11h5m-5 3h3M5 17v2m14-2v2',speaker:'M6 5a6 2.5 0 0 1 12 0v14a6 2.5 0 0 1-12 0zM6 5a6 2.5 0 0 0 12 0M6 10h12M9 13h.1m3 0h.1m3 0h.1M9 16h.1m3 0h.1m3 0h.1M12 4h.1',
  cloud:'M6 18h12a4 4 0 0 0 .6-8A6.3 6.3 0 0 0 6.7 8.5 4.8 4.8 0 0 0 6 18z',
  handheld:'M3 6h18v12H3zM7 10v4m-2-2h4M15 10h.1M19 14h.1M10 9h4v6h-4z',switch:'M3 8h18v9H3zM4 8l2-3h12l2 3M5 11h2v3H5zm4 0h2v3H9zm4 0h2v3h-2zm4 0h2v3h-2zM5 18v1m14-1v1',ap:'M4 12h16v6H4zM7 15h.1m10 0h.1M6 8a9 9 0 0 1 12 0M9 10a4 4 0 0 1 6 0',mediaplayer:'M3 7h18v12H3zM7 10l5 3-5 3zM15 12h3m-3 3h3M7 4h10',
  plus:'M12 5v14M5 12h14',trash:'M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 10v7m4-7v7',
@@ -27,6 +28,8 @@ function infer(...labels){
   if(/\b(?:steam deck|nintendo switch|ps vita|psvita|psv|rog ally|legion go)\b|掌机/.test(s))return 'handheld';
   if(/\b(?:playstation|ps[345]|xbox)\b|游戏机/.test(s))return 'game';
   if(/\b(?:apple tv|chromecast|nvidia shield|fire tv|set top box|stb)\b|机顶盒|高清播放器/.test(s))return 'mediaplayer';
+  if(/\b(?:projector|xgimi|jmgo)\b|投影仪|投影机|极米|坚果投影/.test(s))return 'projector';
+  if(/\b(?:smart speaker|homepod|echo dot|nest audio|tmall genie)\b|天猫精灵|小爱音箱|智能音箱/.test(s))return 'speaker';
   if(/\b(?:smart tv|android tv|google tv|oled tv)\b|电视机/.test(s))return 'tv';
   if(/\b(?:wireless ap|wifi ap|access point)\b/.test(s))return 'ap';
   if(/\b(?:network switch|ethernet switch)\b|交换机/.test(s))return 'switch';
@@ -37,4 +40,4 @@ function infer(...labels){
  }
  return 'devices';
 }
-return baseclass.extend({node:node,infer, chinese:{watch:'手表',handheld:'掌机',switch:'交换机',ap:'AP',mediaplayer:'高清播放器'}, presets:{devices:'Desktop',phone:'Phone',watch:'Watch',laptop:'Laptop',tablet:'Tablet',tv:'TV',game:'Game console',handheld:'Handheld console',switch:'Switch',ap:'Wi-Fi AP',mediaplayer:'HD media player',router:'Router',nas:'NAS',printer:'Printer',camera:'Camera',iot:'IoT',box:'Other'}});
+return baseclass.extend({node:node,infer, chinese:{devices:'台式电脑',phone:'手机',watch:'手表',laptop:'笔记本电脑',tablet:'平板电脑',tv:'电视',projector:'投影仪',speaker:'智能音箱',game:'游戏机',handheld:'掌机',switch:'交换机',ap:'AP',mediaplayer:'高清播放器',router:'路由器',nas:'NAS',printer:'打印机',camera:'摄像头',iot:'物联网设备',box:'其他设备'}, presets:{devices:'Desktop',phone:'Phone',watch:'Watch',laptop:'Laptop',tablet:'Tablet',tv:'TV',projector:'Projector',speaker:'Smart speaker',game:'Game console',handheld:'Handheld console',switch:'Switch',ap:'Wi-Fi AP',mediaplayer:'HD media player',router:'Router',nas:'NAS',printer:'Printer',camera:'Camera',iot:'IoT',box:'Other'}});

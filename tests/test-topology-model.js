@@ -3,7 +3,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const M=new Function('baseclass',fs.readFileSync(path.join(__dirname,'../overlay/www/luci-static/resources/ponwrt/basic/topology-model.js'),'utf8'))({extend:x=>x});
 const ports=['lan1','lan2','lan3','lan4'],nas={device:'br-lan',mac:'02:11:22:33:44:01',key:'br-lan/02:11:22:33:44:01',routerPort:'lan1'},phone={device:'br-lan',mac:'02:11:22:33:44:02',key:'br-lan/02:11:22:33:44:02',routerPort:'lan1'};
 const sw=M.make('n-sw','switch',{name:'SKS3200-4E2X',parent:'lan1'}),ap=M.make('n-ap','ap',{name:'TP-LINK AP',parent:'n-sw',ssid:'home'}),n=M.fromDevice(nas,'n-nas','TrueNAS','terminal','n-sw'),p=M.fromDevice(phone,'n-phone','iPhone','terminal','n-ap'),g=[sw,ap,n,p];
-assert(M.validate(g,ports));assert.deepEqual(M.observedLocation(g,phone,[nas,phone],ports).graphPath,['SKS3200-4E2X','TP-LINK AP']);
+assert(M.validate(g,ports));
+assert(M.validate(g.map(x=>x.id===sw.id?{...x,icon:'speaker'}:x),ports));assert(!M.validate(g.map(x=>x.id===sw.id?{...x,icon:'invalid'}:x),ports));assert.deepEqual(M.observedLocation(g,phone,[nas,phone],ports).graphPath,['SKS3200-4E2X','TP-LINK AP']);
 assert(M.observedLocation(g,{...phone,routerPort:'lan2'},[nas,phone],ports).stale);
 assert(M.observedLocation(g,{...phone,device:'br-guest',key:'br-guest/'+phone.mac},[nas,phone],ports).stale);
 assert(M.observedLocation(g,{...phone,wifi:'phy0-ap0'},[nas,phone],ports).stale);

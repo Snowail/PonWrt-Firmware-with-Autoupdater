@@ -12,6 +12,10 @@ const s={ok:true,complete:true,flowComplete:true,devices:[d,g],flows:[]},dyn={ru
 assert(m.profilePlan(data,d,'家庭 NAS','nas')[0].values.icon==='nas');
 assert(m.profilePlan(data,d,'','devices')[0].values.icon==='devices');
 assert(m.profilePlan(data,d,'','auto')[0].values.icon==='auto');
+for(const kind of ['projector','speaker'])assert(m.profilePlan(data,d,'Living room',kind)[0].values.icon===kind);
+assert.equal(icons.infer('天猫精灵X1'),'speaker');assert.equal(icons.infer('极米投影仪'),'projector');assert.equal(icons.infer('HomePod Mini'),'speaker');
+assert.deepEqual(Object.keys(icons.presets).sort(),Object.keys(icons.chinese).sort());
+for(const key of ['devices','phone','laptop','tablet','tv','game','router','printer','camera','box','projector','speaker'])assert(/[\u4e00-\u9fff]/.test(icons.chinese[key]),key);
 for(const [name,kind] of [['Eugene-iPhone','phone'],['iPhone14,3','phone'],['iPad14,3','tablet'],['Apple Watch','watch'],['Galaxy S24','phone'],['SM-T970','tablet'],['Android TV','tv'],['TrueNAS','nas'],['MacBook Pro','laptop'],['lunarsensor','iot'],['Nintendo Switch','handheld'],['Apple TV','mediaplayer'],['MOSS','devices'],['Switch','devices'],['android-a1b2c3','devices'],['<iPhone>','devices']])assert.equal(icons.infer(name),kind,name);
 assert.equal(icons.infer('unknown','iPhone'),'phone');
 const vm=require('node:vm'),home=fs.readFileSync(path.join(__dirname,'../tools/graphite/npu-home.js'),'utf8'),legacy={};

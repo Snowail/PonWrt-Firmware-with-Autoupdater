@@ -126,7 +126,11 @@ def main():
   assert '2001:db8::1 · fe80::a' in pg.locator('.pg-term-detail-grid').inner_text()
   assert pg.get_by_role('button',name='限速 · 待支持').is_disabled()
   assert 'Test current mapping' in pg.locator('.pg-term-detail-grid').inner_text()
-  pg.get_by_role('button',name='编辑名称 / 图标').click();assert all(pg.get_by_role('button',name=x,exact=True).count()==1 for x in ('掌机','交换机','AP','高清播放器'));pg.get_by_label('设备别名').fill('Studio NAS');pg.get_by_role('button',name='预览并应用').click();assert '预览更改' in pg.locator('#dlg').inner_text()
+  assert not pg.get_by_role('button',name='编辑名称 / 图标').count()
+  pg.locator('[data-node="n-auto-021122334401"]').click();pg.get_by_role('button',name='编辑设备',exact=True).click()
+  assert all(pg.get_by_role('button',name=x,exact=True).count()==1 for x in ('掌机','交换机','AP','高清播放器','台式电脑','手机','笔记本电脑','平板电脑','电视','游戏机','路由器','打印机','摄像头','其他设备','投影仪','智能音箱'))
+  pg.get_by_role('button',name='智能音箱',exact=True).click();assert pg.get_by_role('button',name='智能音箱',exact=True).get_attribute('aria-pressed')=='true'
+  pg.get_by_label('设备别名').fill('Studio NAS');pg.get_by_role('button',name='预览并应用').click();assert '预览更改' in pg.locator('#dlg').inner_text()
   assert 'Studio NAS' in pg.locator('#dlg').inner_text();pg.get_by_role('button',name='取消').click()
   pg.get_by_role('button',name='设置固定地址').click();assert pg.get_by_label('IPv4').input_value()=='10.0.0.20';pg.get_by_role('button',name='取消').click()
   pg.get_by_role('button',name='添加端口转发').click();pg.get_by_label('外部端口').fill('8443');pg.get_by_label('设备端口').fill('443');pg.get_by_role('button',name='预览并应用').click();assert '8443' in pg.locator('#dlg').inner_text();pg.get_by_role('button',name='取消').click()
@@ -143,11 +147,12 @@ def main():
   pg.locator('[data-node="n-auto-021122334403"]').wait_for()
   pg.locator('[data-node="n-peer-lan1"]').click()
   pg.get_by_role('button',name='编辑设备',exact=True).click()
+  if pg.get_by_role('button',name='拓扑属性',exact=True).count():pg.get_by_role('button',name='拓扑属性',exact=True).click()
   pg.get_by_label('名称',exact=True).fill('Switch');pg.get_by_label('型号（可选）').fill('SKS3200-4E2X')
   pg.get_by_role('button',name='确定',exact=True).click()
   pg.locator('[data-node="n-auto-021122334403"]').click()
   pg.get_by_role('button',name='编辑设备',exact=True).click()
-  pg.get_by_label('类型',exact=True).select_option('ap')
+  pg.get_by_role('button',name='拓扑属性',exact=True).click();pg.get_by_label('类型',exact=True).select_option('ap')
   assert not pg.get_by_label('SSID（可选）').count() and not pg.get_by_label('下游接入端口（可选）').count()
   assert not pg.locator('#dlg option[value="other"]').count()
   pg.get_by_label('型号（可选）').fill('TL-XDR5480')
@@ -182,7 +187,7 @@ def main():
   assert pg.locator('.pg-term-detail-grid').locator(':scope > section').first.locator('svg[data-pg-icon="phone"]').count()==1
   assert pg.locator('.pg-graph-device .pg-graph-dot').count()==pg.locator('.pg-graph-device').count()
   # Add an unmanaged switch and remove its draft, without creating an endpoint.
-  pg.get_by_role('button',name='添加设备').click();pg.get_by_label('名称',exact=True).fill('Spare switch');pg.get_by_role('button',name='确定',exact=True).click();assert pg.get_by_role('button',name='Spare switch · 交换机').count()==1;assert pg.get_by_role('button',name='Spare switch · 交换机').locator('.pg-graph-dot-unknown').count()==1;pg.get_by_role('button',name='撤销未保存修改').click();assert not pg.get_by_role('button',name='Spare switch · 交换机').count()
+  pg.get_by_role('button',name='添加设备').click();pg.get_by_label('名称',exact=True).fill('Spare switch');pg.get_by_role('button',name='投影仪',exact=True).click();pg.get_by_role('button',name='确定',exact=True).click();assert pg.get_by_role('button',name='Spare switch · 交换机').count()==1;assert pg.get_by_role('button',name='Spare switch · 交换机').locator('svg[data-pg-icon="projector"]').count()==1;assert pg.get_by_role('button',name='Spare switch · 交换机').locator('.pg-graph-dot-unknown').count()==1;pg.get_by_role('button',name='撤销未保存修改').click();assert not pg.get_by_role('button',name='Spare switch · 交换机').count()
   if a.screenshot_dir:
    pg.evaluate('window._fixture.demoOnly=true;window._tick()')
    a.screenshot_dir.mkdir(parents=True,exist_ok=True);pg.locator('.pg-graph-editor').locator('xpath=ancestor::section[1]').screenshot(path=str(a.screenshot_dir/'topology-desktop.png'))
@@ -290,7 +295,7 @@ def main():
   legacy=[old_ap if n['id']==old_ap['id'] else n for n in mixed]+[old]
   pg.evaluate('g=>{window._graph={revision:5,nodes:g};window._nextFixture={demoOnly:true}}',legacy);pg.evaluate(BOOT,sources)
   pg.locator('[data-node="n-old"]').click();pg.get_by_role('button',name='编辑设备',exact=True).click();assert not pg.get_by_label('下游接入端口（可选）').count();pg.get_by_label('名称',exact=True).fill('Legacy retained');pg.get_by_role('button',name='确定',exact=True).click()
-  pg.locator('[data-node="n-auto-021122334403"]').click();pg.get_by_role('button',name='编辑设备',exact=True).click();assert not pg.get_by_label('SSID（可选）').count();pg.get_by_role('button',name='确定',exact=True).click()
+  pg.locator('[data-node="n-auto-021122334403"]').click();pg.get_by_role('button',name='编辑设备',exact=True).click();pg.get_by_role('button',name='拓扑属性',exact=True).click();assert not pg.get_by_label('SSID（可选）').count();pg.get_by_role('button',name='确定',exact=True).click()
   pg.get_by_role('button',name='添加设备').click();pg.get_by_label('名称',exact=True).fill('Router');pg.get_by_label('类型',exact=True).select_option('router');pg.get_by_role('button',name='确定',exact=True).click()
   router=pg.get_by_role('button',name='Router · 路由器 · 手工标注');assert router.count()==1
   router.drag_to(pg.locator('[data-node="lan2"]'));pg.locator('[data-node="n-auto-021122334404"]').drag_to(router)
@@ -326,7 +331,7 @@ def main():
   assert phone.locator('.pg-graph-title .pg-graph-dot-up').count()==1
   if a.screenshot_dir:pg.locator('.pg-graph-editor').screenshot(path=str(a.screenshot_dir/'topology-local-ap.png'))
   ap.click();assert pg.get_by_role('button',name='编辑设备',exact=True).count()==0 and pg.get_by_role('button',name='连接下游设备',exact=True).count()==0
-  phone.click();assert pg.get_by_role('button',name='编辑设备',exact=True).count()==0
+  phone.click();pg.get_by_role('button',name='编辑设备',exact=True).click();assert pg.get_by_label('设备别名').count()==1 and not pg.get_by_role('button',name='拓扑属性',exact=True).count();pg.get_by_role('button',name='取消').click()
   assert pg.evaluate("()=>{const t=document.querySelector('.pg-graph-editor'),l=document.querySelector('.pg-term-table'),d=document.querySelector('.pg-term-detail-grid');return [l,d].every((e,i)=>e&&([t,l][i].compareDocumentPosition(e)&Node.DOCUMENT_POSITION_FOLLOWING))&&!document.querySelector('#pg-guest-network')}")
   # Built-in AP can move as a visual card, but never becomes a manual node.
   ap=pg.locator('[data-node="local-ap"]');cv=pg.locator('.pg-graph-canvas');graph_before=pg.evaluate('_graph.nodes')

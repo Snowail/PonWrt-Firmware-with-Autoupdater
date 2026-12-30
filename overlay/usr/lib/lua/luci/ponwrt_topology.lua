@@ -5,7 +5,8 @@ local MAX=96
 local function str(s,n) return type(s)=='string' and #s<=n and not s:find('[%z\1-\31\127<>]') end
 local function id(s) return type(s)=='string' and #s<=80 and s:match('^n%-[a-zA-Z0-9_-]+$') end
 local function mac(s) return type(s)=='string' and s:match('^%x%x:%x%x:%x%x:%x%x:%x%x:%x%x$') and s==s:lower() end
-local fields={id=true,kind=true,name=true,model=true,ssid=true,device=true,mac=true,parent=true,port=true}
+local fields={id=true,kind=true,name=true,model=true,ssid=true,device=true,mac=true,parent=true,port=true,icon=true}
+local icons={auto=true,devices=true,phone=true,watch=true,laptop=true,tablet=true,tv=true,projector=true,speaker=true,game=true,handheld=true,switch=true,ap=true,mediaplayer=true,router=true,nas=true,printer=true,camera=true,iot=true,box=true}
 local kinds={switch=true,ap=true,router=true,terminal=true,other=true}
 function M.validate(g,ports)
  if type(g)~='table' then return nil end
@@ -16,6 +17,7 @@ function M.validate(g,ports)
   local v=g[i]
   if type(v)~='table' or not id(v.id) or map[v.id] or not kinds[v.kind] or not str(v.name,160) or not str(v.model,160) or not str(v.ssid,128) or not str(v.port,96) or not str(v.parent,80) or not str(v.device,64) or not str(v.mac,17) then return nil end
   for k in pairs(v)do if not fields[k] then return nil end end
+  if v.icon~=nil and (type(v.icon)~='string' or not icons[v.icon]) then return nil end
   if v.device~='' or v.mac~='' then
    if not v.device:match('^[A-Za-z0-9_.:-]+$') or not mac(v.mac) or seen[v.mac] then return nil end;seen[v.mac]=true
   elseif v.kind=='terminal' then return nil end

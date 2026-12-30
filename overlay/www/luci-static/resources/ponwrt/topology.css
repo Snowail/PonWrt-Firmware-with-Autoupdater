@@ -43,3 +43,13 @@
 .pg-graph-isolated{max-height:12em;overflow:auto;padding-left:1.2em}
 
 .pg-graph-vertical .pg-graph-lan{padding:9px 12px!important;gap:4px}.pg-graph-vertical .pg-graph-infra{padding:9px 11px!important;gap:4px}
+
+/* Unified device profile and topology attributes dialog. */
+.pg-graph-edit-tabs{display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap}
+.pg-graph-edit-tabs button[aria-pressed=true]{border-color:var(--pg-accent)!important;color:var(--pg-fg)}
+.pg-graph-edit-body{display:grid;gap:12px;min-width:0}
+.pg-graph-icon-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:6px}
+.pg-graph-icon-grid .pg-graph-icon-choice{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-width:0;min-height:54px;white-space:normal;text-align:center}
+.pg-graph-icon-choice[aria-pressed=true]{outline:2px solid var(--pg-accent,#79ad8d);outline-offset:-2px}
+.pg-graph-icon-choice small{font-size:11px;line-height:1.2}
+@media(max-width:480px){.pg-graph-icon-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
