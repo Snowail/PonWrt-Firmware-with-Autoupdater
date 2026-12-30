@@ -165,7 +165,7 @@ class ArtifactTests(unittest.TestCase):
         (self.binary / f"{PREFIX}-initramfs-recovery.itb").unlink()
         required = ("luci-app-ponwrt-update", "curl", "jsonfilter", "ca-bundle", "luci-mod-system",
                     "ponwrt-ui", "ponwrt-ui-network", "ponwrt-ui-services", "ponwrt-ui-system",
-                    "luci-app-airoha-npu", "luci-mod-admin-full")
+                    "luci-app-airoha-npu", "luci-mod-admin-full", "ponwrt-firmware-lock")
         with patch.dict(os.environ, {"PONWRT_FIRST_PARTY_UI": "0", "PONWRT_DUAL_UI": "1"}):
             for omitted in required:
                 manifest.write_text("\n".join(f"{p} - 1.0" for p in required if p != omitted))
