@@ -59,6 +59,8 @@
 
 全新安装及符合迁移条件的旧默认配置使用 SmartDNS，自动学习运营商 DNS，预置 DNSPod、114 DNS 和淘宝域名专用解析。DAE、IPTV、文件共享及其他额外服务默认关闭，由用户按需启用。保留已有高级 DNS/代理配置，不自动覆盖。
 
+**固件组件锁定**：内置 Graphite 与经固件定制的关键软件包随固件一起更新，专业模式的软件包页面标注「随固件更新」。普通 APK 更新不会替换或卸载这些组件，用户自行安装的额外软件包仍可独立管理。保留设置升级时可选择恢复额外软件包。
+
 不再预装 OpenClash/Mihomo、AdGuard Home、Tailscale、Lucky 或 Argon/Aurora 主题，也不预装 nlbwmon / QoSify。需要其他组件时，在专业模式「系统 → 软件包」按需安装。实际版本及依赖见每个机型的 `.manifest`。
 
 ### 主要功能
@@ -68,8 +70,8 @@
 - **DAE + SmartDNS**：国内 DNS 优化、双栈、上游 DNS 及自定义域名规则；内置直通示例和常用规则说明。DAE 独立启停/开机启动、Doona 管理面板及 GeoIP/GeoSite 配对更新，更新时校验配置并支持失败回滚。DAE 规则须确保 SmartDNS 流量直连。
 - **公网访问**：DDNS、NATMap、xfrpc（FRP 客户端）、ZeroTier 四项独立配置。ZeroTier 支持实际授权网络、无协议逻辑接口及 dnsmasq 监听；NATMap 取决于上游 NAT 环境，xfrpc 需兼容公网 FRPS。
 - **家庭网络应用**：IPTV 支持单播/组播清单、频道订阅、客户端指南及独立 TV PWA（收藏、分组、搜索、快捷键、画中画）。播放器默认关闭，可在 IPTV「客户端」中开启，支持授权频道的透明 CDN 跳转；当前播放器为独立家庭 LAN 站点，兼容性取决于片源和浏览器。游戏机屏蔽提供 DNS 规则和快速开关，直连 IP 与独立加密 DNS 等不在 DNS 规则覆盖范围。
-- **IPTV 地区订阅**：内置来源索引收录北京、天津、重庆、江苏、四川的移动、联通和电信线路。按地区和运营商筛选，手动添加后才下载清单；已有订阅独立保留。北京电信、四川成都电信欢迎当地已开通 IPTV 的用户实测。
-  - 欢迎协助核对更多地区的参考项目：[Yonsm/IPTV](https://github.com/Yonsm/IPTV)（上海、浙江、江西等）、[laobaitv](https://github.com/zqs1qiwan/laobaitv)（山东、贵州、新疆等）、[山东 IPTV](https://github.com/sumingyd/Telecom-Shandong-IPTV-List)、[广州电信 IPTV](https://github.com/Tzwcard/ChinaTelecom-GuangdongIPTV-RTP-List)、[浙江杭州电信 IPTV](https://github.com/yangwudong/IPTV-ChinaTelecom-Zhejiang-Hangzhou)。反馈请注明省市、运营商、组播或单播、已开通业务及测试日期；不要公开账号、认证参数或节目内容。新订阅将在清单来源、许可、格式和当地线路验证后纳入。
+- **IPTV 地区订阅**：内置 64 条公开订阅索引，覆盖 29 个省区市；按地区、运营商和接入方式筛选，手动添加后才下载清单，已有订阅独立保留。来源与当地线路验证记录见 [订阅目录](docs/iptv-catalogue.json)。
+  - 欢迎反馈当地已开通 IPTV 的实测情况（省市、运营商、接入方式及测试日期）。请勿公开账号、认证参数或节目内容。
 - **USB 与存储**：实际设备列表、移动网络、存储与挂载、格式化/分区维护、打印和 SMB3/FTP 只读共享；首次 iPhone USB 共享需手机确认信任。另有 WoL、本地 NTP 和可选 LAN 时间请求重定向。
 - **独立 Lucky APK 软件源**：保留原签名软件源、公钥及每日检查维护，可在专业软件包页或 `apk update` 后按需安装 `lucky luci-app-lucky luci-i18n-lucky-zh-cn`。[软件源](https://raw.githubusercontent.com/Snowail/PonWrt-Firmware-with-Autoupdater/lucky-apk-v1/aarch64_cortex-a53/packages.adb) · [版本](lucky-feed.json)。
 - **无协议接口地址显示**：对 netifd 未返回地址的无协议接口，从实际底层设备显示 IPv4/IPv6（如 ZeroTier），过滤 IPv6 链路本地地址。
