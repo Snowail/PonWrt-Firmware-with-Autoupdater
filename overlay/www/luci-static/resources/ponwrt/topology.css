@@ -68,4 +68,3 @@
 .pg-graph-edit-fields>div{min-width:0}
 .pg-graph-edit-fields select,.pg-graph-edit-fields input{width:100%;min-width:0}
 .pg-graph-binding-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.pg-graph-preview-state:empty{display:none}

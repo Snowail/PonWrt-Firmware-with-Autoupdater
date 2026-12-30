@@ -152,16 +152,16 @@ function create(opts){
     v4=bindingField(tr('IPv4 静态绑定','IPv4 reservation'),q?.binding?.ip??reservation.ip,reservation.suggestion4,'',reservation.can4||reservation.canEdit&&!!reservation.ip);
     v6=bindingField(tr('IPv6 固定后缀','IPv6 fixed suffix'),q?.binding?.hostid??label6(reservation.hostid),label6(reservation.suggestion6),'::1234',reservation.can6);
     const actualPublic=reservation.public6||[],actualLocal=reservation.local6||[],start6=v6.el.value;
-    const pub=E('span',{},actualPublic.join(' · ')||'—'),loc=E('span',{},actualLocal.join(' · ')||'—'),tag=E('small',{class:'pg-muted pg-graph-preview-state'},'');
+    const pub=E('span',{},actualPublic.join(' · ')||'—'),loc=E('span',{},actualLocal.join(' · ')||'—');
     const live=E('div',{class:'pg-graph-ipv6-current'},[
      E('div',{},[E('small',{},tr('公网 IPv6（GUA）','Global IPv6 (GUA)')),pub]),
      E('div',{},[E('small',{},tr('内网 IPv6（ULA）','Local IPv6 (ULA)')),loc])]);
     function preview(){const val=v6.el.value.trim(),valid=!!label6(val)&&label6(val)!==label6(start6);
-     const show=arr=>[...new Set(arr.map(a=>valid?opts.previewIPv6?.(a,val)||a:a))].join(' · ')||'—';
-     pub.textContent=show(actualPublic);loc.textContent=show(actualLocal);tag.textContent=valid?tr('地址预览','Address preview'):'';}
+     const show=arr=>[...new Set(arr.map(a=>{const next=valid?opts.previewIPv6?.(a,val):null;return next?next+' ('+tr('地址预览','Address preview')+')':a;}))].join(' · ')||'—';
+     pub.textContent=show(actualPublic);loc.textContent=show(actualLocal);}
     v6.el.addEventListener('input',preview);
     const state=E('small',{class:'pg-muted'},reservation.dhcp6?tr('DHCPv6 已启用','DHCPv6 enabled'):tr('DHCPv6 未启用','DHCPv6 disabled'));
-    bindingHolder.append(E('div',{class:'pg-graph-binding'},[E('div',{class:'pg-graph-binding-heading'},[E('strong',{},tr('静态地址绑定','Static address reservation')),state]),E('div',{class:'pg-graph-binding-grid'},[v4.field,v6.field]),live,tag,reservation.conflict?E('small',{class:'pg-muted'},tr('高级绑定记录 · 只读','Advanced reservation · read-only')):null]));
+    bindingHolder.append(E('div',{class:'pg-graph-binding'},[E('div',{class:'pg-graph-binding-heading'},[E('strong',{},tr('静态地址绑定','Static address reservation')),state]),E('div',{class:'pg-graph-binding-grid'},[v4.field,v6.field]),live,reservation.conflict?E('small',{class:'pg-muted'},tr('高级绑定记录 · 只读','Advanced reservation · read-only')):null]));
    }
   }
   refreshFields(original,n?.kind||'switch');

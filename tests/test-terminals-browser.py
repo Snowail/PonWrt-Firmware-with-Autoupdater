@@ -137,7 +137,8 @@ def main():
   assert '2001:db8::1' in pg.locator('.pg-graph-ipv6-current').inner_text() and 'fd12:3456:789a::1234' in pg.locator('.pg-graph-ipv6-current').inner_text()
   ip6=pg.get_by_label('IPv6 固定后缀');ip6.fill('::beef')
   assert '2001:db8::beef' in pg.locator('.pg-graph-ipv6-current').inner_text() and 'fd12:3456:789a::beef' in pg.locator('.pg-graph-ipv6-current').inner_text()
-  assert pg.get_by_text('地址预览',exact=True).count()==1
+  assert pg.get_by_text('2001:db8::beef (地址预览)',exact=True).count()==1
+  assert pg.get_by_text('fd12:3456:789a::beef (地址预览)',exact=True).count()==1
   if a.screenshot_dir:
    a.screenshot_dir.mkdir(parents=True,exist_ok=True);pg.locator('#dlg').screenshot(path=str(a.screenshot_dir/'edit-device-ipv6-preview.png'))
   ip6.fill('');assert '2001:db8::1' in pg.locator('.pg-graph-ipv6-current').inner_text();ip6.fill('::1234')
