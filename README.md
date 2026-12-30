@@ -2,7 +2,7 @@
 
 基于 [pbs05/ponwrt](https://github.com/pbs05/ponwrt)（ImmortalWrt + Airoha PON 驱动）的光猫固件，集成 Graphite 双模式管理界面、常用家庭网络功能及固件在线更新。
 
-> **Graphite v0.9.2 Pre-Release（预发布）**：Linux 6.18.67，面向 AN7581 / AN7583 共 19 个设备 Profile。请从对应 Pre-Release 手动下载；预发布不替换稳定版本的在线更新索引。镜像、SHA-256 和机型清单以 Releases 页面为准。
+> **Graphite v0.9.4 Pre-Release（预发布）**：Linux 6.18.67，面向 AN7581 / AN7583 共 19 个设备 Profile。请从对应 Pre-Release 手动下载；预发布不替换稳定版本的在线更新索引。镜像、SHA-256 和机型清单以 Releases 页面为准。
 
 ## 界面预览
 
@@ -37,7 +37,7 @@
 | 上游框架 | [OpenWrt](https://github.com/openwrt/openwrt) / [ImmortalWrt](https://github.com/immortalwrt/immortalwrt) |
 | 管理界面 | PonWrt Graphite，沿用 [LuCI](https://github.com/openwrt/luci) 的原生认证、ACL、RPC、UCI 和完整专业配置 |
 | 网页 U-Boot | [Loong1996/ImmortalWrt-Airoha](https://github.com/Loong1996/ImmortalWrt-Airoha)；[pbs05/uboot-an758x](https://github.com/pbs05/uboot-an758x) |
-| 构建来源 | [v0.9.2 固定源码、工具及内核证明](tools/release-v092/README.md) |
+| 构建来源 | [v0.9.4 构建来源、版本说明与沿用的内核证明](tools/release-v094/README.md) |
 
 ## 二、构建配置
 
@@ -155,7 +155,7 @@ factory 可能同时包含无线校准等重要数据；原厂 DSD/reservearea/b
 
 ## 六、变更记录与反馈
 
-v0.9.2 是 Graphite 全机型预发布：终端/拓扑和端口显示、DAE/Doona 与 GeoData、安装脚本归档，以及多机型校准管理进一步完善。完整版本说明随 Pre-Release 提供。
+v0.9.4 是 Graphite 全机型预发布：改进终端与响应式拓扑、IPv6 地址管理、IPTV、专业模式扩展、固件组件锁定、在线升级提醒与确认，并优化 PSE 状态指示。完整版本说明随 Pre-Release 提供。
 
 [Issues](https://github.com/Snowail/PonWrt-Firmware-with-Autoupdater/issues) 欢迎反馈准确机型、分区布局、固件版本、复现步骤及经过脱敏的日志。相关讨论：[恩山原帖](https://www.right.com.cn/forum/thread-8503481-1-1.html)。
 

@@ -79,7 +79,7 @@ def collect(mode, source, output, soc, device):
                     if mode == "imagebuilder" and os.environ.get("PONWRT_FIRST_PARTY_UI") == "1"
                     else {"luci-app-ponwrt-update", "curl", "jsonfilter", "ca-bundle", "luci-mod-system"})
         if mode == "imagebuilder" and os.environ.get("PONWRT_DUAL_UI") == "1":
-            required |= {"ponwrt-ui","ponwrt-ui-network","ponwrt-ui-services","ponwrt-ui-system","luci-app-airoha-npu","luci-mod-admin-full"}
+            required |= {"ponwrt-ui","ponwrt-ui-network","ponwrt-ui-services","ponwrt-ui-system","luci-app-airoha-npu","luci-mod-admin-full","ponwrt-firmware-lock"}
         if required - packages:
             raise ValueError(f"Missing image packages: {sorted(required - packages)}")
         advertised = {image["name"]: image["sha256"] for image in profile["images"]}
@@ -98,7 +98,7 @@ def collect(mode, source, output, soc, device):
         metadata = dict(version=tag, device=device, target=soc, commit=info["commit"], built=info["built"],
                         file=images[0].name, sha256=digest(images[0]), notes="automated build",
                         download_url=f"https://github.com/{repo}/releases/download/{tag}/{images[0].name}")
-        for field in ("kernel", "upstream_time", "display_version"):
+        for field in ("kernel", "upstream_time", "display_version", "graphite_version"):
             if field in info:
                 metadata[field] = info[field]
         files = images + [manifest, version, binary / "profiles.json"]
