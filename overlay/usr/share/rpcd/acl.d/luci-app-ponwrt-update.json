@@ -77,6 +77,12 @@
         ],
         "/usr/sbin/ponwrt-uboot --backup": [
           "exec"
+        ],
+        "/usr/bin/ponwrt-update-check --flash --expected *": [
+          "exec"
+        ],
+        "/usr/bin/ponwrt-update-check --flash --restore-packages --expected *": [
+          "exec"
         ]
       }
     }

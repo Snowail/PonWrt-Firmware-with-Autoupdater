@@ -10,7 +10,8 @@ async function test(metadata, expected, readonly = false) {
 	let interval, saved, poll, proxyInput, savedProxy, notification;
 	let failSave = false, modalClosed = false, proxyStatus, restoreInput;
 	let restoreState = { phase: 'idle', pending: [], failed: [], restored: [], retryable: false };
-	let flashCalls = [], retryCalls = 0, retryFail = false;
+	let flashCalls = [], retryCalls = 0, retryFail = false, modalTitle, reconnectCalls = 0, flashDispatchFail = false, statusOffline = false;
+	const digest = 'a'.repeat(64), expectedImage = 'v2:'+digest;
 	const disabledUboot = { verify:false, backup:false, download:false, flash:false };
 	let ubootData = {schema:1, board:'nokia,xg-040g-md-ubi', soc:'AN7581', layout:'NAND/UBI', current_version:'unknown',
 		supported:true, asset_status:'unavailable', capabilities:disabledUboot,
@@ -77,7 +78,8 @@ async function test(metadata, expected, readonly = false) {
 				if (ubootError) throw new Error('secret-credentials');
 				return { code: 0, stdout: typeof ubootData === 'string' ? ubootData : JSON.stringify(ubootData) };
 			}
-			if (args[0] === '--status') return { code: 0, stdout: JSON.stringify({phase, bytes: 1048576, total: 2097152, attempt: 2, max_attempts: 4, error: phase === 'failed' ? '连接超时（curl 28）' : ''}) };
+			if (args[0] === '--status' && statusOffline) throw new Error('RPC disconnected');
+			if (args[0] === '--status') return { code: 0, stdout: JSON.stringify({phase, version:"v2", sha256:digest, bytes: 1048576, total: 2097152, attempt: 2, max_attempts: 4, error: phase === 'failed' ? '连接超时（curl 28）' : ''}) };
 			if (args[0] === '--restore-status') return { code: 0, stdout: JSON.stringify(restoreState) };
 			if (args[0] === '--restore-retry') {
 				retryCalls++;
@@ -88,7 +90,8 @@ async function test(metadata, expected, readonly = false) {
 			}
 			if (args[0] === '--flash') {
 				flashCalls.push(args);
-				return { code: 0 };
+				if (flashDispatchFail) return { code: 1, stderr: '模拟调度失败' };
+				phase = 'flashing'; return { code: 0 };
 			}
 			if (args[0] === '--download') { phase = 'downloading'; return { code: 0 }; }
 			calls++;
@@ -98,9 +101,10 @@ async function test(metadata, expected, readonly = false) {
 			return { code: 0, stdout: JSON.stringify({ latest: 'v2', update: 1 }) };
 		}
 	};
-	const L = { hasViewPermission: () => !readonly, resolveDefault: p => p, bind: fn => fn };
+	const L = { hasViewPermission: () => !readonly, resolveDefault: p => p, bind: fn => fn, require: async()=>({read:async()=>null,show:()=>{}}) };
 	const ui = {
-		showModal() { modalClosed = false; },
+		showModal(title) { modalTitle=title; modalClosed = false; },
+		awaitReconnect() { reconnectCalls++; },
 		hideModal() { modalClosed = true; },
 		addNotification(title, body) { notification = body.textContent; }
 	};
@@ -235,14 +239,24 @@ async function test(metadata, expected, readonly = false) {
 	assert.deepEqual(flashCalls, []);
 	await buttons.get('刷写已下载固件').click();
 	assert.equal(restoreInput.checked, false);
+	flashDispatchFail=true; await buttons.get('确认刷写').click();
+	assert.match(notification,/未能启动刷写/);assert.equal(reconnectCalls,0);assert.notEqual(modalTitle,'Flashing…');
+	flashDispatchFail=false;flashCalls=[];
+	await buttons.get('刷写已下载固件').click();
+	assert.equal(restoreInput.checked, false);
 	await buttons.get('确认刷写').click();
-	assert.deepEqual(flashCalls, [['--flash']]);
-	await poll.fn();
+	assert.deepEqual(flashCalls, [['--flash','--expected',expectedImage]]);
+	assert.equal(modalTitle,'Flashing…');assert.equal(reconnectCalls,0);
+	phase='failed'; await poll.fn(); assert.match(notification,/刷写任务未完成/);assert.equal(reconnectCalls,0);
+	phase='ready'; await poll.fn();
 	await buttons.get('刷写已下载固件').click();
 	assert.equal(restoreInput.checked, false);
 	restoreInput.checked = true;
 	await buttons.get('确认刷写').click();
-	assert.deepEqual(flashCalls, [['--flash'], ['--flash', '--restore-packages']]);
+	assert.deepEqual(flashCalls, [['--flash','--expected',expectedImage], ['--flash','--restore-packages','--expected',expectedImage]]);
+	assert.equal(modalTitle,'Flashing…');assert.equal(reconnectCalls,0);
+	statusOffline=true; await poll.fn();assert.equal(reconnectCalls,0);await poll.fn();assert.equal(reconnectCalls,1);
+	statusOffline=false; phase='failed'; await poll.fn();
 	assert.equal(retryCalls, 0);
 	assert.match(value('软件包恢复'), /未请求恢复/);
 	restoreState = { phase: 'failed', pending: ['pkg'], failed: ['abc', 'http://user:secret@host'], restored: ['def'], retryable: true, message:'secret-credential', manual:['kmod-example','https://user:secret@host'] };

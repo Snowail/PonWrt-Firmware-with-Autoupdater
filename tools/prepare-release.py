@@ -9,7 +9,14 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
 
-def prepare(source, output, upstream_time, build_id=None):
+def prepare(source, output, upstream_time, build_id=None, notes_file=None):
+    # The publisher supplies one reviewed UTF-8 announcement for the release.
+    # It is stored once at catalog root, not repeated for each model.
+    notes = None
+    if notes_file is not None:
+        notes = Path(notes_file).read_text(encoding="utf-8").strip()
+        if not notes or len(notes.encode("utf-8")) > 8192 or any(ord(c)<32 and c not in "\n\t" for c in notes) or "\x7f" in notes:
+            raise ValueError("Release notes must be nonempty text (up to 8192 UTF-8 bytes)")
     source, output = Path(source), Path(output)
     records = []
     for path in sorted(source.glob("*/version.json")):
@@ -43,6 +50,9 @@ def prepare(source, output, upstream_time, build_id=None):
         if info["device"] in devices:
             raise ValueError("Duplicate device")
         info["download_url"] = f"https://github.com/Snowail/PonWrt-Firmware-with-Autoupdater/releases/download/{tag}/{info['file']}"
+        # Preserve non-placeholder device-specific notes for legacy catalogs.
+        if notes and info.get("notes") == "automated build":
+            info.pop("notes")
         devices[info["device"]] = info
         assets = list(folder.glob("*.bin")) + list(folder.glob("*.itb"))
         for asset in assets:
@@ -55,6 +65,8 @@ def prepare(source, output, upstream_time, build_id=None):
     catalog = dict(schema=2, version=tag, commit=next(iter(commits)), kernel=kernel,
                    upstream_time=upstream_time, display_version=display,
                    built=built, devices=devices)
+    if notes is not None:
+        catalog["notes"] = notes
     (output / "version.json").write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     checksums = []
     for path in sorted(output.iterdir()):
@@ -71,5 +83,6 @@ if __name__ == "__main__":
     parser.add_argument("output")
     parser.add_argument("upstream_time")
     parser.add_argument("--build-id")
+    parser.add_argument("--notes-file", help="Shared approved release announcement (UTF-8 text)")
     args = parser.parse_args()
-    prepare(args.source, args.output, args.upstream_time, args.build_id)
+    prepare(args.source, args.output, args.upstream_time, args.build_id, args.notes_file)
