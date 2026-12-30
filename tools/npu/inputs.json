@@ -9,7 +9,7 @@
   "source_sha256": "e5b61bbd5669113f064a370440ac591ee7bce75c08be0190972ef7b98fd77892",
   "license": "Apache-2.0",
   "policy": "guarded-runtime-cpufreq; explicit one-use board/temperature-gated PLL; no boot write; root-only data cache; bounded correctness/temperature test and volatile local U-Boot trial acknowledgement; no persistent clock writer",
-  "translation_sha256": "83f3d7a88565b27a33f2dbfe4f3b0f329a57e083491767ffac8dfadebfc8589a",
+  "translation_sha256": "b3832e600cb9dfcdbb03ff5689723adf903f94b0add6fe1e55f6ff86a5a4483f",
   "compatibility_source": {
     "commit": "561263eb624912cd427f3f4a09f3994a76f2ec6a",
     "archive_sha256": "4e127e4f8fff1ef072868c675d4b3db21cbd01ac3ed681845bacb84dbe441ef0"

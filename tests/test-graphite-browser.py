@@ -71,7 +71,7 @@ return view.extend({
 });"""
 def main():
     p=argparse.ArgumentParser();p.add_argument('--rootfs',type=Path,required=True);p.add_argument('--chromium',required=True);p.add_argument('--npu',type=Path,required=True)
-    p.add_argument('--staged',type=Path,action='append',default=[]);p.add_argument('--native-only',action='store_true');p.add_argument('--chart-only',action='store_true');p.add_argument('--hardware-only',action='store_true');p.add_argument('--populate-chart',action='store_true',help='Capture a separately labelled synthetic 60s design close-up through the actual renderer');p.add_argument('--screenshots',type=Path);p.add_argument('--qemu',type=Path);a=p.parse_args()
+    p.add_argument('--staged',type=Path,action='append',default=[]);p.add_argument('--native-only',action='store_true');p.add_argument('--chart-only',action='store_true');p.add_argument('--hardware-only',action='store_true');p.add_argument('--pse-only',action='store_true');p.add_argument('--populate-chart',action='store_true',help='Capture a separately labelled synthetic 60s design close-up through the actual renderer');p.add_argument('--screenshots',type=Path);p.add_argument('--qemu',type=Path);a=p.parse_args()
     assert LOGO in (O/'usr/share/ucode/luci/template/themes/ponwrt/header.ut').read_text()
     # Verify the recovered, approved V2 path byte-for-byte, not merely a
     # replacement icon resembling the screenshot.
@@ -79,7 +79,7 @@ def main():
     original=merge_tree(a.rootfs,a.staged)
     assets=[O/'www',*(s/'www' for s in reversed(a.staged)),native]
     fixture={'mode':'ordinary','route':HOME,'plugin':'missing','deny':False,'shared':False,'theme':'dark','serial':0,'v6case':'default'}
-    tree=copy.deepcopy(original);calls=[];errors=[];tick=0
+    tree=copy.deepcopy(original);calls=[];errors=[];tick=0;pse_tick=0
     clients={'02:00:00:00:00:01':{'name':'Fixture NAS','ip':'192.0.2.2','online':True,'port':'lan1','speed':2500},
       '02:00:00:00:00:02':{'name':'Fixture Phone','ip':'192.0.2.3','online':True,'port':'lan2','speed':1000},
       '02:00:00:00:00:03':{'name':'Fixture PS Vita','ip':'192.0.2.4','online':True,'port':'lan3','speed':1000}}
@@ -87,7 +87,7 @@ def main():
       {'interface':'wan6','device':'pppoe-wan','l3_device':'pppoe-wan','up':True,'ipv6-prefix':[{'address':'2001:db8::','mask':60}],'route':[{'target':'::','mask':0}]},{'interface':'lan','device':'br-lan','l3_device':'br-lan','up':True}]
     devices={'pon0':{'present':True},'pon0.81':{'devtype':'vlan','parent':'pon0'},'pppoe-wan':{'present':True},'br-lan':{'bridge':True,'ports':['lan1','lan2']},'lan1':{},'lan2':{}}
     def respond(m):
-        nonlocal tick
+        nonlocal tick,pse_tick
         if m['method']=='list':return {'jsonrpc':'2.0','id':m.get('id'),'result':{}}
         _,obj,method,args=m['params'];args=args or {};calls.append((time.monotonic(),obj,method,args));d={};code=0
         if obj=='session' and method=='access':d={'access':True}
@@ -118,9 +118,16 @@ def main():
             elif method=='getPpeEntries':d={'clients_meta':clients,'bound_count':2,'total_count':3,'entries':[{'index':1,'state':'BND','type':'IPv4 HNAPT','orig':'198.51.100.10:443->192.0.2.2:50001','new_flow':'198.51.100.10:443->192.0.2.2:50001','bytes':50000000+tick*500000},{'index':2,'state':'BND','type':'IPv4 HNAPT','orig':'198.51.100.20:443->192.0.2.3:50002','bytes':20000000+tick*250000}]}
             elif method=='getFrameEngine':d={'ts_ms':100000+tick*1000,'wan':{'iface':'pppoe-wan','phys_iface':'pon0.81','rx_bytes':100000000+tick*500000,'tx_bytes':10000000+tick*250000},'cpu_stat':{'total':1000+tick*100,'idle':700+tick*80,'softirq':30+tick*2},'lan_ports':{'lan1':{'rx_bytes':10000000+tick*200000,'tx_bytes':60000000+tick*500000},'lan2':{'rx_bytes':5000000+tick*60000,'tx_bytes':20000000+tick*250000}},'br_lan':{'rx_bytes':1000000+tick*40000,'tx_bytes':2000000+tick*200000}}
             if method=='getFrameEngine' and fixture['route']=='admin/status/npu':
+                pse_tick+=1;d['ts_ms']=100000+pse_tick*1000
+                if a.pse_only:d['ts_ms']=fixture.get('pse_ts_override',d['ts_ms'])
                 d.update({'has_wifi':False,'gdm_meta':[{'id':1,'enabled':True,'pse_port':1,'label':'Fixture switch (lan2, lan3, lan4)'},{'id':2,'enabled':True,'pse_port':2,'label':'PON (pon0)'},{'id':4,'enabled':True,'pse_port':9,'label':'lan1 2.5G'}],
                     'pse_ports':[{'port':i,'iq':2 if i not in (4,8) else 0,'oq':0,'drops':0,'stalled':False} for i in (0,1,2,4,5,6,8,9)]})
                 for i in (1,2,4):d['gdm'+str(i)]={'rx_bytes':1000000+tick*2000*i,'tx_bytes':1100000+tick*1000*i,'rx':10000+tick*25,'tx':11000+tick*30,'rx_drop':0,'tx_drop':0}
+                if a.pse_only:
+                    d['pse_ports'][0].update(drops=fixture.get('pse_drop',236),iq=fixture.get('pse_iq',2),oq=fixture.get('pse_oq',0))
+                    d['gdm2']['rx_drop']=fixture.get('gdm_drop',17)
+                    if fixture.get('pse_wifi'):
+                        d['has_wifi']=True;d['pse_ports'].append({'port':7,'iq':120,'oq':0,'drops':0,'stalled':fixture.get('pse_stall',False)})
         elif obj=='ponwrt.connections' and method=='snapshot':
             d={'ok':True,'ts':1798400000,'start':0,'matched':27,'totals':{'total':27,'ipv4':20,'ipv6':7,'hw':2,'sw':0,'protocols':[{'id':6,'name':'TCP','count':20},{'id':17,'name':'UDP','count':7}],'states':{'ESTABLISHED':20}},'rows':[{'family':'ipv4','proto':6,'protocol':'TCP','state':'ESTABLISHED','original':{'src':'192.0.2.2','sport':40000,'dst':'198.51.100.3','dport':443},'reply':{'src':'198.51.100.3','sport':443,'dst':'203.0.113.7','dport':44000},'snat':True,'offload':'HW_OFFLOAD'}]}
         elif obj=='file' and method=='read':d={'data':'42'}
@@ -242,6 +249,46 @@ def main():
             page.evaluate("window.fixtureWanOff?.()")
         def hardware_overflow():
             return page.evaluate('''()=>({width:innerWidth,scroll:document.documentElement.scrollWidth, nodes:[...document.querySelectorAll('#view *')].filter(e=>e.getBoundingClientRect().width>0&&(e.getBoundingClientRect().right>innerWidth+2||e.scrollWidth>e.clientWidth+2)&&getComputedStyle(e).display!=='none').map(e=>({tag:e.tagName,cls:String(e.className),id:e.id,w:e.getBoundingClientRect().width,r:e.getBoundingClientRect().right,scroll:e.scrollWidth,client:e.clientWidth,text:e.textContent.slice(0,80)})).slice(0,70)})''')
+        if a.pse_only:
+            load('ordinary','missing','admin/status/npu')
+            page.wait_for_function("document.querySelectorAll('#anpu-pse-matrix .anpu-pse-cell').length===8")
+            # 236 lifetime drops at mount must not set any error state.
+            def healthy(color,delta=None,hot=0):
+                js="([color,delta,hot])=>{const h=document.querySelector('#anpu-pse-health'),k=document.querySelector('#anpu-kpi-drops');return h?.style.color===color&&document.querySelectorAll('.anpu-pse-hot').length===hot&&(delta===null||k?.textContent.includes(delta))}"
+                page.wait_for_function(js,arg=[color,delta,hot],timeout=12000)
+            muted='var(--anpu-muted)';ok='var(--anpu-ok)';err='var(--anpu-err)'
+            healthy(muted,'236',0)
+            assert page.locator('#anpu-kpi-drops').evaluate("(e)=>e.style.color")!=err
+            assert 'anpu-badge-err' not in page.locator('#anpu-cdm4-chip').get_attribute('class')
+            # Poll control is the same user-facing setting; no source hooks.
+            page.locator('.anpu-sec-btn[data-sec="3"]').click()
+            healthy(ok,'236',0)
+            fixture['pse_drop']=241;fixture['gdm_drop']=19
+            healthy(err,'241',1)
+            assert page.locator('#anpu-kpi-drops').evaluate("(e)=>e.style.color")==err
+            assert '5' in page.locator('#anpu-pse-matrix .anpu-pse-hot .anpu-pse-drops').inner_text()
+            assert 'anpu-badge-err' in page.locator('#anpu-cdm4-chip').get_attribute('class')
+            healthy(ok,'241',0)
+            assert page.locator('#anpu-kpi-drops').evaluate("(e)=>e.style.color")!=err
+            assert 'anpu-badge-err' not in page.locator('#anpu-cdm4-chip').get_attribute('class')
+            fixture['pse_drop']=7;fixture['gdm_drop']=1;healthy(muted,'7',0);healthy(ok,'7',0)
+            # Both ingress and egress occupancy independently alert.
+            fixture['pse_iq']=64;healthy(err,'7',1)
+            page.get_by_text('IQ 64',exact=True).wait_for()
+            fixture['pse_iq']=2;fixture['pse_oq']=64
+            page.get_by_text('OQ 64',exact=True).wait_for();healthy(err,'7',1)
+            fixture['pse_oq']=0;healthy(ok,'7',0)
+            fixture['pse_wifi']=True;fixture['pse_stall']=True;healthy(err,'7',0)
+            fixture['pse_stall']=False;healthy(ok,'7',0)
+            fixture['pse_wifi']=False
+            for w in (1440,768,390):
+                page.set_viewport_size({'width':w,'height':900});page.wait_for_timeout(200)
+                g=hardware_overflow();assert g['scroll']<=w+2,g
+                screenshot(f'pse-stable-{w}.png',True)
+            assert not errors,errors
+            assert not any(obj=='luci.airoha_npu' and method.startswith(('set','test','arm','confirm','stop')) for _,obj,method,_ in calls)
+            print('PASS actual native PSE frontend: initial 236 muted, stable healthy, +5 red and stable recovery, GDM stable/increase/reset, PSE reset baseline, IQ/OQ congested, P7 stall, responsive 1440/768/390',flush=True)
+            browser.close();return
         if a.hardware_only:
             load('ordinary','missing','admin/status/npu')
             page.wait_for_function("document.querySelectorAll('#anpu-pse-matrix .anpu-pse-cell').length===8 && document.querySelectorAll('#anpu-wifi-bands .anpu-band-card').length===3")

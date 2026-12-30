@@ -78,4 +78,71 @@ for old,new in [('#16a34a','var(--pg-ppe,#16a34a)'),('#22c55e','var(--pg-ppe,#22
   s=s.replace('--anpu-'+prop+':'+old,'--anpu-'+prop+':'+new)
 s=s.replace('.anpu-badge-ok{background:#16a34a;color:#fff}', '.anpu-badge-ok{background:var(--pg-surface2,#16a34a);color:var(--pg-ppe,#fff)}')
 s=s.replace('.anpu-badge-wifi{background:#9333ea;color:#fff}', '.anpu-badge-wifi{background:var(--pg-surface2,#9333ea);color:var(--pg-direct,#fff)}')
+
+# PSE/GDM hardware counters are lifetime counters. Alert only on a comparable
+# adjacent sample, retaining a neutral historical count. Reboot/reset/wrap and
+# duplicate/missing timestamps establish a new baseline instead of spiking.
+once("function pushHist(arr, v) {", """function counterStep(cur, prev, comparable) {
+\treturn comparable && Number.isSafeInteger(cur) && cur >= 0 && Number.isSafeInteger(prev) && prev >= 0 && cur >= prev ? cur-prev : null;
+}
+function queueCongested(p) { return Number(p.iq) >= 64 || Number(p.oq) >= 64; }
+function dropLine(total, step) { return _('Cumulative drops: %s').format(fmtK(total)) + ' · ' + _('New: %s').format(step == null ? '—' : fmtK(step)); }
+function pushHist(arr, v) {""")
+once("var smacMap = st.smac_map || {};", """var counterComparable = curTsMs > 0 && prevTsMs > 0 && curTsMs > prevTsMs;
+\tvar smacMap = st.smac_map || {};""")
+once("gdmRates[id] = { txMbps: txM, rxMbps: rxM, pps: pps, tx: txPkt, rx: rxPkt, drop: (cur.tx_drop || 0) + (cur.rx_drop || 0) };", """var txDropStep = counterStep(cur.tx_drop, pre && pre.tx_drop, counterComparable);
+\t\tvar rxDropStep = counterStep(cur.rx_drop, pre && pre.rx_drop, counterComparable);
+\t\tgdmRates[id] = { txMbps: txM, rxMbps: rxM, pps: pps, tx: txPkt, rx: rxPkt, drop: (cur.tx_drop || 0) + (cur.rx_drop || 0), dropStep: txDropStep == null || rxDropStep == null ? null : txDropStep + rxDropStep };""")
+once("""var psePorts = Array.isArray(fe && fe.pse_ports) ? fe.pse_ports : [];
+\tvar totalDrops = 0;
+\tpsePorts.forEach(function(p) { if (p.port !== 7) totalDrops += (p.drops || 0); });
+\tvar p7 = psePorts[7] || { iq: 0, oq: 0, drops: 0, stalled: false };""", """var lastPsePorts = Array.isArray(prevFe && prevFe.pse_ports) ? prevFe.pse_ports : [];
+\tvar psePorts = (Array.isArray(fe && fe.pse_ports) ? fe.pse_ports : []).map(function(p) {
+\t\tvar previous = lastPsePorts.find(function(q) { return q.port === p.port; });
+\t\treturn Object.assign({}, p, { dropStep: p.port === 7 ? null : counterStep(p.drops, previous && previous.drops, counterComparable) });
+\t});
+\tvar p7 = psePorts.find(function(p) { return p.port === 7; }) || { iq: 0, oq: 0, drops: 0, stalled: false };""")
+once("p7: p7, psePorts: psePorts, totalDrops: totalDrops,","p7: p7, psePorts: psePorts,")
+# Aggregate the same visible hardware ports in the KPI and queue matrix.
+once("""if (elDrp) {
+\t\telDrp.textContent = _('Drops: %s').format(fmtK(M.totalDrops));
+\t\telDrp.style.color = M.totalDrops > 0 ? 'var(--anpu-err)' : '';
+\t}""","""var gdm3En = Array.isArray(fe.gdm_meta) && fe.gdm_meta.some(function(m) { return m.id === 3 && m.enabled; });
+\tvar pseVisible = M.psePorts.filter(function(p) {
+\t\tif (p.port === 7) return false;
+\t\tif (p.port === 3) return !!(hasWifi && (fe.wed_active || st.wed_active)) || gdm3En;
+\t\treturn true;
+\t});
+\tvar pseTotal = pseVisible.reduce(function(n,p) { return n + (p.drops || 0); }, 0);
+\tvar pseNew = pseVisible.reduce(function(n,p) { return n + (p.dropStep || 0); }, 0);
+\tvar pseReady = pseVisible.length > 0 && pseVisible.every(function(p) { return p.dropStep != null; });
+\tif (elDrp) {
+\t\telDrp.textContent = pseVisible.length ? dropLine(pseTotal, pseNew > 0 || pseReady ? pseNew : null) : '—';
+\t\telDrp.style.color = pseNew > 0 ? 'var(--anpu-err)' : '';
+\t}""")
+once("""var gdmDropSum = 0;
+\t\tactiveGdmMeta.forEach(function(m) { gdmDropSum += ((M.gdmRates[m.id] || {}).drop || 0); });""","""var gdmDropSum = 0, gdmNew = 0;
+\t\tactiveGdmMeta.forEach(function(m) { var r=M.gdmRates[m.id] || {}; gdmDropSum += r.drop || 0; gdmNew += r.dropStep || 0; });""")
+once("""gdmDropSum > 0 ? _('Drops: %s').format(fmtK(gdmDropSum)) : _('%d active').format(activeGdmMeta.length);""","""gdmNew > 0 ? _('New: %s').format(fmtK(gdmNew)) : _('%d active').format(activeGdmMeta.length);
+\t\t\telC4Chip.title = dropLine(gdmDropSum, activeGdmMeta.length && activeGdmMeta.every(function(m){return M.gdmRates[m.id] && M.gdmRates[m.id].dropStep != null;}) || gdmNew > 0 ? gdmNew : null);""")
+once("gdmDropSum > 0 ? 'anpu-badge-err' : 'anpu-badge-ok'","gdmNew > 0 ? 'anpu-badge-err' : 'anpu-badge-ok'")
+once("var hasDrop = (gr.drop || 0) > 0;","var hasDrop = (gr.dropStep || 0) > 0;")
+once("hasDrop ? _('Drop %s').format(fmtK(gr.drop)) : rateTxt","hasDrop ? _('New: %s').format(fmtK(gr.dropStep)) : rateTxt")
+once("""bandsEl.appendChild(E('div', { 'class': 'anpu-band-card', 'style': 'padding:7px 10px' }""","""bandsEl.appendChild(E('div', { 'class': 'anpu-band-card', 'style': 'padding:7px 10px', 'title': dropLine(gr.drop || 0, gr.dropStep) }""")
+once("""var gdm3En = Array.isArray(fe.gdm_meta) && fe.gdm_meta.some(function(m) { return m.id === 3 && m.enabled; });
+\t\tM.psePorts.filter(function(p) {
+\t\t\tif (p.port === 7) return false;
+\t\t\tif (p.port === 3) return !!(hasWifi && (fe.wed_active || st.wed_active)) || gdm3En;
+\t\t\treturn true;
+\t\t}).forEach(function(p) {""","""pseVisible.forEach(function(p) {""")
+once("var hot = (p.drops || 0) > 0 || p.iq >= 64;","var hot = (p.dropStep || 0) > 0 || queueCongested(p);")
+once("""p.drops > 0 ? E('div', { 'class': 'anpu-mono', 'style': 'color:var(--anpu-err);font-weight:600;margin-top:1px' }, _('Drop %s').format(fmtK(p.drops))) : null""","""p.drops > 0 ? E('div', { 'class': 'anpu-mono anpu-pse-drops', 'style': 'color:' + ((p.dropStep || 0) > 0 ? 'var(--anpu-err)' : 'var(--anpu-muted)') + ';margin-top:1px;overflow-wrap:anywhere' }, _('Cumulative: %s').format(fmtK(p.drops)) + ' · ' + _('New: %s').format(p.dropStep == null ? '—' : fmtK(p.dropStep))) : null""")
+once("""var bad = M.totalDrops > 0 || (hasWifi && M.p7.stalled);
+\t\tmh.textContent = !M.psePorts.length ? _('Unknown') : bad ? _('Congestion / Drops') : _('All Healthy');
+\t\tmh.style.color = !M.psePorts.length ? 'var(--anpu-muted)' : bad ? 'var(--anpu-err)' : 'var(--anpu-ok)';""","""var bad = pseNew > 0 || pseVisible.some(queueCongested) || (hasWifi && M.p7.stalled);
+\t\tmh.textContent = bad ? _('Congestion / Drops') : !pseReady ? _('Waiting for sample') : _('All Healthy');
+\t\tmh.style.color = bad ? 'var(--anpu-err)' : !pseReady ? 'var(--anpu-muted)' : 'var(--anpu-ok)';""")
+once("E('span', { 'id': 'anpu-kpi-drops' }, _('Drops: %s').format('0'))","E('span', { 'id': 'anpu-kpi-drops' }, '—')")
+once("E('span', { 'id': 'anpu-pse-health', 'style': 'font-size:11.5px;font-weight:600' }, _('All Healthy'))","E('span', { 'id': 'anpu-pse-health', 'style': 'font-size:11.5px;font-weight:600;color:var(--anpu-muted)' }, _('Waiting for sample'))")
+
 p.write_text(s)

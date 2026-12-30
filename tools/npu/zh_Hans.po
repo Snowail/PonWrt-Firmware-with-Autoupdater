@@ -813,3 +813,18 @@ msgstr "需要匹配的本地测试。"
 
 msgid "Check U-Boot profile"
 msgstr "检查 U-Boot 频率配置"
+
+#, javascript-format
+msgid "Cumulative drops: %s"
+msgstr "累计丢包：%s"
+
+#, javascript-format
+msgid "Cumulative: %s"
+msgstr "累计 %s"
+
+#, javascript-format
+msgid "New: %s"
+msgstr "新增 %s"
+
+msgid "Waiting for sample"
+msgstr "等待采样"
