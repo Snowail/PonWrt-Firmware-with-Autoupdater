@@ -227,7 +227,7 @@ os.execv('/usr/bin/curl',['curl']+a)
     assert len(ids)==len(ROWS) and (w/'private/ott-approved.json').stat().st_mode&0o777==0o600
     print('PASS actual ARM64 annotated M3U native import→explicit admin TV approval and private fingerprints; zero source fetch at import')
     return env,ids
-def run(w,root,qemu,chrome,env,ids,manifest_compat_only=False):
+def run(w,root,qemu,chrome,env,ids,manifest_compat_only=False,index_benchmark=False):
     B.generate_media(w)
     # A fully valid original H.264 test pattern with TS mux-rate padding,
     # similar to the real observed 10s / >8MiB carrier segment. No real TV
@@ -256,6 +256,43 @@ def run(w,root,qemu,chrome,env,ids,manifest_compat_only=False):
       else:raise AssertionError('Native HTTPS not ready')
       assert b'ott-hls' in channels and b'ott-ts' in channels and b'EXPLICIT_SYNTHETIC_TEST' not in channels and b'ott.example.net' not in channels and b'unapproved.example.net' not in channels and '未审批 HTTP 行'.encode() not in channels
       assert not Origin.hits
+      cachefile=w/'runtime/ott-eligible.json'
+      assert cachefile.is_file() and cachefile.stat().st_mode&0o777==0o600 and cachefile.stat().st_nlink==1
+      index=json.loads(cachefile.read_text())
+      assert index['schema']=='ott-eligible-v1-r11' and len(index['eligible'])==len(ROWS) and set(index['owners'])=={'personal'}
+      # An independent CGI must use the existing root-private index without
+      # republishing it. Warm/cold timing includes actual native HTTPS, guard,
+      # source lookup, local origin and manifest registry (not a Lua-only mock).
+      ident=(cachefile.stat().st_ino,cachefile.stat().st_mtime_ns)
+      assert b'200 OK' in curl('/channels')
+      assert (cachefile.stat().st_ino,cachefile.stat().st_mtime_ns)==ident
+      if index_benchmark:
+        import statistics
+        route='/ott-manifest?id='+ids['原始 HTTP HLS']
+        cold=[];warm=[]
+        for _ in range(4):
+            cachefile.unlink()
+            start=time.perf_counter();assert b'200 OK' in curl(route);cold.append((time.perf_counter()-start)*1000)
+            ident=(cachefile.stat().st_ino,cachefile.stat().st_mtime_ns)
+            start=time.perf_counter();assert b'200 OK' in curl(route);warm.append((time.perf_counter()-start)*1000)
+            assert (cachefile.stat().st_ino,cachefile.stat().st_mtime_ns)==ident
+        print('ARM64 HTTPS 210 approved rows root manifest cold ms', [round(v,1) for v in cold], 'warm ms', [round(v,1) for v in warm], 'median',round(statistics.median(cold),1),round(statistics.median(warm),1))
+      # A non-private cache must be ignored and atomically replaced. Invalid
+      # schema cannot grant access; a concurrent refresh while warm is tested
+      # below via the old token and in-flight redirect regression.
+      cachefile.chmod(0o644)
+      assert b'200 OK' in curl('/channels') and cachefile.stat().st_mode&0o777==0o600
+      damaged=json.loads(cachefile.read_text());damaged['schema']='untrusted'
+      B.write(cachefile,json.dumps(damaged),0o600)
+      assert b'200 OK' in curl('/channels') and json.loads(cachefile.read_text())['schema']=='ott-eligible-v1-r11'
+      # Concurrent cold readers can both rebuild, but publish only one fully
+      # written private file; neither reader can admit a nonapproved channel.
+      cachefile.unlink()
+      with ThreadPoolExecutor(max_workers=2) as pool:
+        both=list(pool.map(curl,['/channels','/channels']))
+      assert all(b'200 OK' in r and b'unapproved.example.net' not in r for r in both)
+      assert cachefile.stat().st_mode&0o777==0o600 and json.loads(cachefile.read_text())['schema']=='ott-eligible-v1-r11'
+      print('PASS cross-CGI verified private index reuse, corrupt/mode fallback and concurrent atomic cold rebuild')
       for name in ('拒绝重定向','拒绝私网分片','拒绝非法路径','拒绝私网 DNS','拒绝管理路径'):
         before=len(Origin.hits)
         result=curl('/ott-manifest?id='+ids[name]);assert b'403 Forbidden' in result,(name,result)
@@ -284,6 +321,24 @@ def run(w,root,qemu,chrome,env,ids,manifest_compat_only=False):
       approved=w/'private/ott-approved.json';old=approved.read_text();obj=json.loads(old);obj['rev']='c'*64;B.write(approved,json.dumps(obj),0o600)
       assert b'403 Forbidden' in curl(variant[1].decode());assert len(Origin.hits)==before
       B.write(approved,old,0o600)
+      assert b'200 OK' in curl('/ott-manifest?id='+ids['原始 HTTP HLS'])
+      source_path=w/'playlist/channels.json';source_before=source_path.read_text();edited=json.loads(source_before)
+      exact='http://'+ORIGIN+':8403/channel/index.m3u8?opaque=EXPLICIT_SYNTHETIC_TEST'
+      # Preserve the owner token and replace only the original source URL.
+      edited['raw']=edited['raw'].replace(exact,exact+'&revoked=1')
+      B.write(w/'playlist/channels.changed',json.dumps(edited,ensure_ascii=False),0o600)
+      os.replace(w/'playlist/channels.changed',source_path)
+      before=len(Origin.hits)
+      try:
+        assert b'403 Forbidden' in curl('/ott-manifest?id='+ids['原始 HTTP HLS'])
+        assert b'403 Forbidden' in curl(variant[1].decode())
+        assert len(Origin.hits)==before
+        changed=json.loads(cachefile.read_text());assert ids['原始 HTTP HLS'] not in changed['eligible']
+      finally:
+        B.write(w/'playlist/channels.reset',source_before,0o600)
+        os.replace(w/'playlist/channels.reset',source_path)
+      assert b'200 OK' in curl('/ott-manifest?id='+ids['原始 HTTP HLS'])
+      print('PASS cached root and previously minted token revoked by exact owner byte change with unchanged generation')
       print('PASS actual ARM64 native HTTP→HTTPS: whitelist, unapproved redirects denied, private/invalid URI/DNS/WAN route rejection, DNS rebind, token expiration/approval revision, actual TS segment')
       def clock(n=None):
         B.write(w/'token-clock.next','' if n is None else str(n));os.replace(w/'token-clock.next',w/'token-clock')
@@ -565,6 +620,11 @@ def run(w,root,qemu,chrome,env,ids,manifest_compat_only=False):
 def main():
     p=argparse.ArgumentParser();p.add_argument('--rootfs',type=pathlib.Path,required=True);p.add_argument('--qemu',type=pathlib.Path,required=True);p.add_argument('--chromium',type=pathlib.Path,required=True);p.add_argument('--work',type=pathlib.Path,required=True);p.add_argument('--r5',action='store_true',help='Exercise actual mixed r5 native channel library, with an unapproved HTTP row')
     p.add_argument('--manifest-compat-only',action='store_true',help='Focused real CDN/HLS/TS browser decode, without long token-clock live refresh tests')
+    p.add_argument('--index-benchmark',action='store_true',help='Use 210 approved synthetic rows and measure warmed versus cold index HTTPS requests')
     a=p.parse_args();w=a.work.resolve();w.mkdir(parents=True)
-    env,ids=setup(w,a.rootfs.resolve(),a.qemu.resolve(),a.r5);run(w,a.rootfs.resolve(),a.qemu.resolve(),a.chromium.resolve(),env,ids,a.manifest_compat_only)
+    if a.index_benchmark:
+        global RAW
+        ROWS.extend((f'合成预留频道{i:03d}',f'http://{ORIGIN}:8403/channel/dummy-{i:03d}.m3u8?local=synthetic') for i in range(210-len(ROWS)))
+        RAW='#EXTM3U x-tvg-url="https://epg.example.net/ignored.xml"\n'+''.join(f'#EXTINF:-1 tvg-name="fixture, ignored" group-title="OTT 合成演示",{n}\n{u}\n' for n,u in ROWS)
+    env,ids=setup(w,a.rootfs.resolve(),a.qemu.resolve(),a.r5);run(w,a.rootfs.resolve(),a.qemu.resolve(),a.chromium.resolve(),env,ids,a.manifest_compat_only,a.index_benchmark)
 if __name__=='__main__':main()

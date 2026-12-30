@@ -247,25 +247,101 @@ local function fingerprint(data)
  return h
 end
 local function valid_fingerprint(v)return type(v)=="string" and #v==64 and v:match("^[0-9a-f]+$") end
--- One cache per CGI process, never shared with another request. Re-read ALL
--- participating files with the original private-file integrity checks on every
--- lookup, including missing files, and compare their exact contents rather
--- than size/mtime. A concurrent approval or source refresh therefore forces
--- revalidation before the next hop, header write or stream recheck.
+-- Revalidate EXACT original bytes and original file integrity on every lookup.
+-- Keep a bounded root-private, volatile index of the eligible row IDs. The
+-- index contains no substitute URL authority: on a hit we rebuild rows from
+-- the actual current approved JSON and normalize the selected URL on use.
+-- No expiry interval, unverified mtime shortcut, or cross-request guard cache.
+-- A concurrent owner edit (even with the same owner token), chmod, rename,
+-- or approval revision invalidates the snapshot. Parser changes must bump
+-- this schema; the private RUN directory is also lost at reboot.
+local OTT_INDEX_SCHEMA="ott-eligible-v1-r11"
+local OTT_INDEX_MAX=2097152
 local ott_cache
+local function snapshot_matches(snapshot,raw)
+ if snapshot.raw~=raw or type(snapshot.owners)~="table" then return false end
+ for owner,text in pairs(snapshot.owners) do
+  if owner~="personal" and owner~="jsyd" and owner~="custom" or text~=false and type(text)~="string" then return false end
+  local ok,current=pcall(library_text,owner)
+  if not ok or (current or false)~=text then return false end
+ end
+ return true
+end
+local function approved_data(raw)
+ local t=must(json.parse(raw));must(type(t.rev)=="string" and #t.rev==64 and t.rev:match("^[0-9a-f]+$") and type(t.rows)=="table" and #t.rows<=500)
+ return t
+end
+local function rows_from_index(idx,raw)
+ if type(idx)~="table" or idx.schema~=OTT_INDEX_SCHEMA or type(idx.eligible)~="table" or not snapshot_matches(idx,raw) then return nil end
+ local t=approved_data(raw)
+ if idx.rev~=t.rev then return nil end
+ local map,visible,seen={}, {}, {}
+ local needed,found={},0
+ for _,r in ipairs(t.rows) do
+  local owner=r.owner or "manual"
+  if owner~="manual" then
+   if idx.owners[owner]==nil then return nil end
+   needed[owner]=true
+  end
+  if idx.eligible[r.id]==true then
+   -- All fields are from the live approved JSON, never from cached derived
+   -- URLs. Exact approved bytes attest that these rows were validated.
+   if map[r.id] then return nil end
+   map[r.id]={id=r.id,url={raw=r.url,kind=r.kind},name=r.name,group=r.group,owner=owner,ownerToken=r.ownerToken,fingerprint=valid_fingerprint(r.fingerprint) and r.fingerprint or nil}
+   found=found+1
+   if not seen[r.url] then
+    seen[r.url]=true;visible[#visible+1]={id=r.id,name=r.name,group=r.group,kind="ott-"..r.kind,fingerprint=valid_fingerprint(r.fingerprint) and r.fingerprint or nil}
+   end
+  end
+ end
+ -- Reject malformed/extra owner and ID entries, even in a private cache.
+ for owner in pairs(idx.owners) do if not needed[owner] then return nil end end
+ local count=0
+ for id,v in pairs(idx.eligible) do
+  if v~=true or not map[id] then return nil end
+  count=count+1
+ end
+ if count~=found then return nil end
+ return {raw=raw,owners=idx.owners,visible=visible,map=map,rev=t.rev}
+end
+local function load_index(raw)
+ local ok,entry=pcall(function()
+  dir(RUN,false)
+  local text=read(RUN.."/ott-eligible.json",OTT_INDEX_MAX,600,true)
+  if text then return rows_from_index(json.parse(text),raw) end
+ end)
+ return ok and entry or nil
+end
+local function save_index(entry)
+ -- Only CGI, normal (non-legacy) validation results may populate the cache.
+ -- Best effort: atomic publication, bounded size, concurrent readers either
+ -- see a complete validated snapshot or recompute. No authorization depends
+ -- on cache existence or writes succeeding.
+ pcall(function()
+  dir(RUN,false)
+  -- Bound allocation before JSON escaping as well as final file size.
+  local bytes=#entry.raw
+  for _,text in pairs(entry.owners) do if type(text)=="string" then bytes=bytes+#text end end
+  if bytes>524288 then return end
+  local eligible={}
+  for id in pairs(entry.map) do eligible[id]=true end
+  local text=json.stringify({schema=OTT_INDEX_SCHEMA,raw=entry.raw,owners=entry.owners,rev=entry.rev,eligible=eligible})
+  if type(text)=="string" and #text<=OTT_INDEX_MAX then atomic(RUN.."/ott-eligible.json",text) end
+ end)
+end
 local function ott_load(allow_legacy)
  local raw=read(ott_path(),1600000,600,true)
  if not raw then ott_cache=nil;return {},{},nil end
- if ott_cache and ott_cache.raw==raw and ott_cache.legacy==allow_legacy then
-  local same=true
-  for owner,text in pairs(ott_cache.owners) do
-   local ok,current=pcall(library_text,owner)
-   if not ok or (current or false)~=text then same=false;break end
-  end
-  if same then return ott_cache.visible,ott_cache.map,ott_cache.rev end
+ if ott_cache and ott_cache.legacy==allow_legacy and snapshot_matches(ott_cache,raw) then
+  return ott_cache.visible,ott_cache.map,ott_cache.rev
  end
  ott_cache=nil
- local t=must(json.parse(raw));must(type(t.rev)=="string" and #t.rev==64 and t.rev:match("^[0-9a-f]+$") and type(t.rows)=="table" and #t.rows<=500)
+ local use_index=arg[1]=="cgi" and not allow_legacy
+ if use_index then
+  ott_cache=load_index(raw)
+  if ott_cache then return ott_cache.visible,ott_cache.map,ott_cache.rev end
+ end
+ local t=approved_data(raw)
  local visible,map,allowed,seen={},{},{},{}
  local snapshots,cacheable={},true
  for _,r in ipairs(t.rows) do
@@ -290,7 +366,10 @@ local function ott_load(allow_legacy)
    if not seen[r.url] then seen[r.url]=true;visible[#visible+1]={id=r.id,name=r.name,group=r.group,kind="ott-"..u.kind,fingerprint=valid_fingerprint(r.fingerprint) and r.fingerprint or nil} end
   end
  end
- if cacheable then ott_cache={raw=raw,legacy=allow_legacy,owners=snapshots,visible=visible,map=map,rev=t.rev} end
+ if cacheable then
+  ott_cache={raw=raw,legacy=allow_legacy,owners=snapshots,visible=visible,map=map,rev=t.rev}
+  if use_index then save_index(ott_cache) end
+ end
  return visible,map,t.rev
 end
 local function ott_preview(raw,owner,ownerToken)
@@ -411,7 +490,13 @@ local function upstream(u,kind,deadline)
  return f,length
 end
 local function ott_lookup(id)
- local _,map,rev=ott_load();return must(map[id],"Unapproved OTT channel"),rev
+ local _,map,rev=ott_load();local source=must(map[id],"Unapproved OTT channel")
+ if not source.url.scheme then
+  local u=OTT.url(source.url.raw)
+  must(u and u.raw==source.url.raw and u.kind==source.url.kind,"Unsafe approved OTT store")
+  source.url=u
+ end
+ return source,rev
 end
 local function ott_still(id,revision,url)
  local c=request_guard();must(c)

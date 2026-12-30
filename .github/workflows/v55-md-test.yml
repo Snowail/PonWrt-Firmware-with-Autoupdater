@@ -142,7 +142,7 @@ jobs:
             for pkg in ponwrt-ui ponwrt-ui-network ponwrt-ui-system ponwrt-ui-services; do grep -Fxq "$pkg - 3.2.0-r1" "$HOME/out/"*.manifest; done
             grep -Fxq 'luci-app-airoha-npu - 1.4.0-r5' "$HOME/out/"*.manifest
             grep -Fxq 'luci-app-ponwrt-iptv - 0.1.0-r6' "$HOME/out/"*.manifest
-            grep -Fxq 'ponwrt-tv - 0.1.0-r10' "$HOME/out/"*.manifest
+            grep -Fxq 'ponwrt-tv - 0.1.0-r11' "$HOME/out/"*.manifest
             for pkg in luci-mod-system luci-mod-admin-full luci-mod-network luci-app-firewall luci-app-package-manager luci-app-ponwrt-update luci-app-dae luci-app-ddns luci-app-natmap luci-app-xfrpc luci-app-zerotier; do grep -Eq "^$pkg - " "$HOME/out/"*.manifest; done
             ! grep -Eq '^(luci-theme-argon|luci-theme-aurora|ponwrt-ui-hardware) ' "$HOME/out/"*.manifest
             node --check "$rootfs/www/luci-static/resources/menu-ponwrt.js"
