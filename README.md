@@ -1,5 +1,7 @@
 # PonWrt Firmware (Airoha AN7581 / AN7583) with Autoupdater
 
+**Graphite development / 开发路线图**：[Graphite Pre-Release](https://github.com/Snowail/PonWrt-Firmware-with-Autoupdater/releases/tag/graphite-v0.9.4) · [ROADMAP](https://github.com/Snowail/PonWrt-Firmware-with-Autoupdater/blob/graphite-pre-release/ROADMAP.md) · [Graphite README](https://github.com/Snowail/PonWrt-Firmware-with-Autoupdater/tree/graphite-pre-release)
+
 本仓库用 GitHub Actions 自动构建 **pbs05/ponwrt** 固件（ImmortalWrt + Airoha AN7581/AN7583 的 PON 支持），并添加了Aurora 主题、简体中文、常用插件、将全新安装的默认 LAN 地址设置为 10.0.0.1/24。
 
  [系统 > 备份与更新] 中新增了**自动检查本仓库固件更新**的功能，默认每周检查一次，检测到新固件调用LuCI横幅提醒用户转到 [系统 > 备份与更新]，检测到更新后自动后台下载，失败自动重试并显示原因，自动校验SHA256，刷写需用户确认。
