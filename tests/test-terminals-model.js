@@ -31,10 +31,11 @@ assert(m.leasePlan(data,d,'10.0.0.20',s)[0].type==='host');assert(!m.leasePlan(d
 assert(!m.leasePlan(data,d,'10.0.0.20',{...s,devices:[d,{...g,ips:['10.0.0.20']}]}));
 data.state.dhcp.push(sec('host','assigned',{mac:[d.mac],ip:'10.0.0.20',hostid:'00ab',leasetime:'infinite'}));
 assert.equal(m.lease(data,d).ip,'10.0.0.20');assert.equal(m.lease(data,d).hostid,'ab');assert(!m.lease(data,d).conflict);
-const advanced=data.state.dhcp.at(-1);advanced.tag='advanced';assert.equal(m.lease(data,d).ip,'10.0.0.20');assert.equal(m.lease(data,d).hostid,'ab');assert(m.lease(data,d).conflict);delete advanced.tag;
-data.state.dhcp.push(sec('host','multi',{mac:[d.mac],ip:'10.1.0.20',hostid:'abcd',interface:['guest']}));assert.deepEqual(m.lease(data,d).ips,['10.0.0.20']);assert(m.lease(data,d).conflict);data.state.dhcp.pop();
+const advanced=data.state.dhcp.at(-1);advanced.tag='advanced';assert.equal(m.lease(data,d).ip,'10.0.0.20');assert.equal(m.lease(data,d).hostid,'ab');assert(!m.lease(data,d).conflict);assert.deepEqual(m.reservationPlan(data,d,{ip:'10.0.0.31'},s,{dhcp_leases:[],dhcp6_leases:[]})[0].values,{ip:'10.0.0.31'});delete advanced.tag;
+data.state.dhcp.push(sec('host','multi',{mac:[d.mac],ip:'10.1.0.20',hostid:'abcd',interface:['guest']}));assert.deepEqual(m.lease(data,d).ips,['10.0.0.20']);assert(!m.lease(data,d).conflict);data.state.dhcp.pop();
 assert.equal(cfg.hostIdLabel('0001000200030004'),'::1:2:3:4');assert.equal(cfg.hostId('::1:2:3:4'),'1000200030004');assert.equal(cfg.hostId('::'),null);
 assert.equal(m.ipv6Suffix('fd12:3456:789a::ab'),'ab');assert.equal(m.ipv6Suffix('2001:db8::ab'),'ab');assert.equal(m.ipv6Suffix('fe80::ab'),null);
+assert.equal(m.previewIPv6('2001:db8:1234:0::aaa','::beef'),'2001:db8:1234::beef');assert.equal(m.previewIPv6('fd12:3456:789a:4::1234','::1:2:3:4'),'fd12:3456:789a:4:1:2:3:4');assert.equal(m.previewIPv6('2001:db8::abcd',''),'2001:db8::abcd');assert.equal(m.previewIPv6('fe80::1','::beef'),'fe80::1');
 const noLeases={dhcp_leases:[],dhcp6_leases:[]};
 assert.deepEqual(m.reservationPlan(data,d,{ip:'10.0.0.31',hostid:'::ab'},s,noLeases)[0].values,{ip:'10.0.0.31'}); // valid unused custom address
 assert(!m.reservationPlan(data,d,{ip:'10.0.0.31'},s)); // no live lease evidence

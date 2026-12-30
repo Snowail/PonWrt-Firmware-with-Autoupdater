@@ -17,6 +17,7 @@ function field(label,defaultValue,max){const el=E('input',{type:'text',maxlength
 function create(opts){
  const holder=E('div',{class:'pg-graph-editor'}),viewport=E('div',{class:'pg-graph-viewport',tabindex:0,'aria-label':tr('网络拓扑图，可滚动查看','Scrollable network topology')}),extent=E('div',{class:'pg-graph-extent'}),canvas=E('div',{class:'pg-graph-canvas'}),toolbar=E('div',{class:'pg-graph-actions'}),status=E('p',{class:'pg-graph-status','aria-live':'polite'}),inspector=E('div',{class:'pg-graph-inspect'});
  const style=E('link',{rel:'stylesheet',href:L.resource('ponwrt/topology.css')});holder.append(style,toolbar,viewport,inspector,status);viewport.append(extent);extent.append(canvas);
+ const pendingProfiles=new Map();
  let saved=[],draft=[],savedPos={},draftPos={},revision=0,loaded=false,failed=false,dirty=false,live=null,portSamples=null,labels=()=>'',selected=null,picked=null,dragFrom=null,ports=[],visual=[],saving=false,touch=null,pan=null,suppressClick=null,zoom=1,intrinsicW=0,intrinsicH=0,centerBank=()=>{},previewMove=null,dragOffset=null;
  const hint=tr('拖动卡片到空白处调整位置；拖到上游设备更改接入。空格键或长按拾取，方向键移动。','Drag a card onto blank canvas to move it, or onto an upstream device to reparent. Space or long press picks up; use arrows to move.');
  const zoomLabel=E('span',{class:'pg-graph-zoom-label','aria-live':'polite'},'100%');
@@ -35,7 +36,7 @@ function create(opts){
  const localAp=()=>{const a=live?.topology?.localAp;return a&&Number.isInteger(a.radios)&&a.radios>0&&['up','down','unknown'].includes(a.state)?a:null;};
  const localAssociated=d=>!!d&&d.state==='associated'&&!!d.wifi&&localAp()?.state==='up'&&Array.isArray(localAp()?.interfaces)&&localAp().interfaces.includes(d.wifi);
  const profileTarget=n=>n&&(observed(n)||n.mac&&n.device&&{key:M.endpoint(n),mac:n.mac,device:n.device,name:n.name,model:n.model});
- const nodeProfile=n=>{const d=profileTarget(n);return d&&opts.profile?.(d);};
+ const nodeProfile=n=>{const d=profileTarget(n),p=d&&opts.profile?.(d),q=d&&pendingProfiles.get(d.key);return p&&q?{...p,alias:q.name,icon:q.kind==='auto'?icons.infer(q.name,d.name,d.model):q.kind,iconExplicit:q.kind!=='auto'}:p;};
  const nodeName=n=>{if(!n)return '—';const p=nodeProfile(n),d=observed(n);return p?.alias||(n?.kind==='terminal'&&d?labels(d):'')||n?.name||n?.model||kindName(n?.kind)||'—';};
  const nodeIcon=n=>{const p=nodeProfile(n);return p?.iconExplicit?p.icon:n.icon&&n.icon!=='auto'?n.icon:n.kind==='terminal'?(p?.icon||icons.infer(n.name,n.model)):ico(n.kind);};
  const note=s=>status.replaceChildren(t(s));
@@ -115,60 +116,90 @@ function create(opts){
  }
  function edit(n){
   if(!editable()||n?.local)return;
-  const target=profileTarget(n),p=target&&opts.profile?.(target),canProfile=!!p&&!p.conflict;
-  if(n?.localClient&&!canProfile)return;
-  const profileName=E('input',{type:'text',maxlength:40,value:p?.alias||'','aria-label':tr('设备别名','Alias'),placeholder:tr('例如 客厅投影仪','e.g. Living room projector')});
-  function iconPicker(initial,autoIcon){let selected=initial;const keys=['auto',...Object.keys(icons.presets)];const buttons=keys.map(k=>{const b=E('button',{type:'button',class:'btn pg-graph-icon-choice','aria-pressed':String(k===selected)},[icons.node(k==='auto'?autoIcon:k),E('small',{},k==='auto'?tr('自动识别','Automatic'):tr(icons.chinese[k],icons.presets[k]))]);b.addEventListener('click',()=>{selected=k;buttons.forEach((x,i)=>x.setAttribute('aria-pressed',String(keys[i]===k)));});return b;});return {node:E('div',{class:'pg-graph-icon-grid'},buttons),value:()=>selected};}
-  const profileIcons=iconPicker(p?.iconExplicit?p.icon:'auto',p?.icon||'devices');
-  const reservation=target&&opts.reservation?.(target);
-  function bindingField(label,initial,suggestion,example,enabled){
-   const el=E('input',{type:'text',value:initial||'',placeholder:suggestion||example,maxlength:label.includes('IPv4')?15:22,'aria-label':label});el.disabled=!enabled;
-   let touched=!!initial;el.addEventListener('input',()=>{touched=true;});
-   el.addEventListener('click',()=>{if(!touched&&!el.value&&suggestion){el.value=suggestion;touched=true;el.select();}});
-   const hint=initial?tr('清空以取消当前绑定。','Clear to remove the existing reservation.'):suggestion?tr('点击输入框采用当前分配地址，保持留空则不绑定。','Click to use the current assignment; leave blank for no reservation.'):tr('留空则不绑定。','Leave blank for no reservation.');
-   return {el,field:controls.field(label,el,{hint}),value:()=>enabled?el.value.trim():undefined};
-  }
-  const v4=bindingField(tr('IPv4 静态绑定','IPv4 reservation'),reservation?.ip,reservation?.suggestion4,'',reservation?.can4||reservation?.canEdit&&!!reservation?.ip);
-  const label6=opts.hostIdLabel||(()=>''),v6=bindingField(tr('IPv6 固定后缀','IPv6 fixed suffix'),label6(reservation?.hostid),label6(reservation?.suggestion6),'::1234',reservation?.can6);
-  const bindingFields=reservation?[E('div',{class:'pg-graph-binding'},[E('strong',{},tr('静态地址绑定','Static address reservation')),E('div',{class:'pg-graph-binding-grid'},[v4.field,v6.field]),E('div',{class:'pg-graph-ipv6-current'},[E('div',{},[E('small',{},tr('公网 IPv6（GUA）','Global IPv6 (GUA)')),E('span',{},reservation.public6?.join(' · ')||'—')]),E('div',{},[E('small',{},tr('内网 IPv6（ULA）','Local IPv6 (ULA)')),E('span',{},reservation.local6?.join(' · ')||'—')])]),E('small',{class:'pg-muted'},reservation.conflict?tr('此设备有高级或多条匹配记录，请到地址分配管理中查看。','Advanced or multiple matching records; check address allocation.'):reservation.dhcp6?tr('公网 GUA 与内网 ULA 共用固定后缀；SLAAC 地址仍可并存。','GUA and ULA use the same fixed suffix; SLAAC addresses may coexist.'):tr('公网 GUA 与内网 ULA 共用固定后缀。当前 DHCPv6 未启用，可提前保存。','GUA and ULA share the suffix. DHCPv6 is currently disabled; save it for later.'))])]:[];
-
-  const customIcons=iconPicker(n?.icon||'auto',ico(n?.kind||'switch'));
-  const problem=E('p',{'aria-live':'polite',class:'pg-muted'});
-  const names=field(tr('名称','Name'),n?.name||'',40),models=field(tr('型号（可选）','Model (optional)'),n?.model||'',40);
+  const original=profileTarget(n),problem=E('p',{'aria-live':'polite',class:'pg-muted'});
+  let target=null,p=null,reservation=null,initialName='',initialIcon='auto',profileIcons=null,v4=null,v6=null,busy=false;
+  const names=field(tr('名称','Name'),'',40),models=field(tr('型号（可选）','Model (optional)'),n?.model||'',40);
   const terminalChoices=devs().filter(d=>!localAssociated(d)&&!visual.some(x=>x.manual&&x.mac===d.mac&&x.id!==n?.id));
   const device=E('select',{'aria-label':tr('复用已检测设备','Reuse detected device')},[E('option',{value:''},tr('自定义设备（未检测）','Custom device (not detected)')),...terminalChoices.map(d=>E('option',{value:d.key},labels(d)+' · '+d.mac))]);
   if(n?.device){if(!terminalChoices.some(d=>d.key===M.endpoint(n)))device.append(E('option',{value:M.endpoint(n)},nodeName(n)+' · '+n.mac));device.value=M.endpoint(n);device.disabled=true;}
-  const types=E('select',{'aria-label':tr('类型','Type')},M.kinds.filter(k=>k!=='other'&&(k!=='terminal'||n?.device)).map(k=>E('option',{value:k},kindName(k))));
-  // Existing legacy 'other' nodes remain readable; the editor provides
-  // supported alternatives but does not silently convert an old record.
-  if(n?.kind==='other')types.prepend(E('option',{value:'other',disabled:true},tr('原有设备类型','Original device type')));
-  types.value=n?.kind||'switch';
-  const customField=E('div',{},[E('small',{class:'pg-muted'},tr('设备图标','Device icon')),customIcons.node]);
-  function syncCustom(){customField.hidden=!!target||!!device.value;}
-  device.addEventListener('change',syncCustom);syncCustom();
-  const topoFields=[controls.field(tr('复用已检测设备','Reuse detected device'),device),controls.field(tr('类型','Type'),types),names[0],models[0],customField,problem,
-   E('p',{class:'pg-muted'},tr('只修改拓扑图。交换机、AP 可以是未检测到的自定义设备；检测到的终端可转换成基础设施。','Only edits the diagram. A switch/AP may be custom; a detected terminal may be converted to infrastructure.')),
-   E('div',{class:'pg-graph-actions'},[button(tr('取消','Cancel'),ui.hideModal),button(tr('确定','Done'),()=>{
+  const types=E('select',{'aria-label':tr('类型','Type')});
+  function fillTypes(d,kind){
+   types.replaceChildren(...M.kinds.filter(k=>k!=='other'&&(k!=='terminal'||!!d)).map(k=>E('option',{value:k},kindName(k))));
+   if(kind==='other')types.prepend(E('option',{value:'other',disabled:true},tr('原有设备类型','Original device type')));
+   types.value=kind||'switch';if(!types.value)types.value='switch';
+  }
+  function iconPicker(initial,autoIcon,disabled=false){let picked=initial;const keys=['auto',...Object.keys(icons.presets)];const buttons=keys.map(k=>{const b=E('button',{type:'button',class:'btn pg-graph-icon-choice','aria-pressed':String(k===picked)},[icons.node(k==='auto'?autoIcon:k),E('small',{},k==='auto'?tr('自动识别','Automatic'):tr(icons.chinese[k],icons.presets[k]))]);b.disabled=disabled;b.addEventListener('click',()=>{picked=k;buttons.forEach((x,i)=>x.setAttribute('aria-pressed',String(keys[i]===k)));});return b;});return {node:E('div',{class:'pg-graph-icon-grid'},buttons),value:()=>picked};}
+  function bindingField(label,initial,suggestion,example,enabled){
+   const el=E('input',{type:'text',value:initial||'',placeholder:suggestion||example,maxlength:label.includes('IPv4')?15:22,'aria-label':label});el.disabled=!enabled;
+   let touched=!!initial;el.addEventListener('input',()=>{touched=true;});
+   el.addEventListener('click',()=>{if(!touched&&!el.value&&suggestion){el.value=suggestion;touched=true;el.select();el.dispatchEvent(new Event('input'));}});
+   const hint=initial?tr('清空以取消当前绑定。','Clear to remove the existing reservation.'):suggestion?tr('点击输入框采用当前分配地址，保持留空则不绑定。','Click to use the current assignment; leave blank for no reservation.'):tr('留空则不绑定。','Leave blank for no reservation.');
+   return {el,field:controls.field(label,el,{hint}),value:()=>enabled?el.value.trim():undefined};
+  }
+  const iconHolder=E('div',{}),bindingHolder=E('div',{}),label6=opts.hostIdLabel||(()=>''),headerFields=E('div',{class:'pg-graph-binding-grid pg-graph-edit-fields'},[controls.field(tr('复用已检测设备','Reuse detected device'),device),names[0],controls.field(tr('类型','Type'),types),models[0]]);
+  function refreshFields(d,kind){
+   target=d;p=target&&opts.profile?.(target);reservation=target&&opts.reservation?.(target);
+   const q=target&&pendingProfiles.get(target.key);
+   const canProfile=!!p&&!p.conflict;
+   initialName=target?(q?q.name:p?.alias||n?.name||labels(target)):(n?.name||'');
+   names[1].value=initialName;names[1].disabled=!!p?.conflict;
+   fillTypes(target,kind);types.disabled=!!n?.localClient;models[1].disabled=!!n?.localClient;
+   initialIcon=target?(q?.kind||(p?.iconExplicit?p.icon:'auto')):n?.icon||'auto';
+   profileIcons=iconPicker(initialIcon,target?p?.icon||ico(types.value):ico(types.value),!!p?.conflict);
+   iconHolder.replaceChildren(E('small',{class:'pg-muted'},tr('设备图标','Device icon')),profileIcons.node);
+   v4=v6=null;bindingHolder.replaceChildren();
+   if(reservation){
+    v4=bindingField(tr('IPv4 静态绑定','IPv4 reservation'),q?.binding?.ip??reservation.ip,reservation.suggestion4,'',reservation.can4||reservation.canEdit&&!!reservation.ip);
+    v6=bindingField(tr('IPv6 固定后缀','IPv6 fixed suffix'),q?.binding?.hostid??label6(reservation.hostid),label6(reservation.suggestion6),'::1234',reservation.can6);
+    const actualPublic=reservation.public6||[],actualLocal=reservation.local6||[],start6=v6.el.value;
+    const pub=E('span',{},actualPublic.join(' · ')||'—'),loc=E('span',{},actualLocal.join(' · ')||'—'),tag=E('small',{class:'pg-muted pg-graph-preview-state'},'');
+    const live=E('div',{class:'pg-graph-ipv6-current'},[
+     E('div',{},[E('small',{},tr('公网 IPv6（GUA）','Global IPv6 (GUA)')),pub]),
+     E('div',{},[E('small',{},tr('内网 IPv6（ULA）','Local IPv6 (ULA)')),loc])]);
+    function preview(){const val=v6.el.value.trim(),valid=!!label6(val)&&label6(val)!==label6(start6);
+     const show=arr=>[...new Set(arr.map(a=>valid?opts.previewIPv6?.(a,val)||a:a))].join(' · ')||'—';
+     pub.textContent=show(actualPublic);loc.textContent=show(actualLocal);tag.textContent=valid?tr('地址预览','Address preview'):'';}
+    v6.el.addEventListener('input',preview);
+    const state=E('small',{class:'pg-muted'},reservation.dhcp6?tr('DHCPv6 已启用','DHCPv6 enabled'):tr('DHCPv6 未启用','DHCPv6 disabled'));
+    bindingHolder.append(E('div',{class:'pg-graph-binding'},[E('div',{class:'pg-graph-binding-heading'},[E('strong',{},tr('静态地址绑定','Static address reservation')),state]),E('div',{class:'pg-graph-binding-grid'},[v4.field,v6.field]),live,tag,reservation.conflict?E('small',{class:'pg-muted'},tr('高级绑定记录 · 只读','Advanced reservation · read-only')):null]));
+   }
+  }
+  refreshFields(original,n?.kind||'switch');
+  device.addEventListener('change',()=>refreshFields(devs().find(d=>d.key===device.value)||null,types.value));
+  async function done(){
+   if(busy)return;busy=true;problem.textContent='';
+   try{
     const reused=devs().find(d=>d.key===device.value),prior=n||visual.find(x=>x.mac===reused?.mac);
-    if(!prior&&!reused&&!names[1].value.trim()&&!models[1].value.trim()){problem.replaceChildren(t(tr('请输入设备名称或型号。','Enter a name or model.')));return;}
-    const id=prior?.id||'n-'+Array.from(crypto.getRandomValues(new Uint32Array(2))).map(x=>x.toString(16)).join('');
-    let g=M.copy(draft);if(prior&&!promote(g,prior.id))return;
-    const values=M.make(id,types.value,{name:names[1].value.trim()||reused&&labels(reused)||prior?.name||'',model:models[1].value.trim(),ssid:types.value==='ap'?prior?.ssid||'':'',device:prior?.device||reused?.device||'',mac:prior?.mac||reused?.mac||'',parent:prior?.parent||'',port:prior?.port||'',...(!target&&!reused&&customIcons.value()!=='auto'?{icon:customIcons.value()}:{})});
-    g=g.filter(x=>x.id!==id);g.push(values);
-    if(!M.validate(g,ports)){problem.replaceChildren(t(tr('设备重复、类型或连线不符合要求。','Check duplicate device, type and links.')));return;}
-    draft=g;dirty=true;selected=id;ui.hideModal();propagate();
-   },'primary')])
-  ];
-  const profileProblem=E('p',{'aria-live':'polite',class:'pg-muted'});
-  const profileFields=canProfile?[controls.field(tr('设备别名','Alias'),profileName),E('small',{class:'pg-muted'},tr('设备图标','Device icon')),profileIcons.node,...bindingFields,E('p',{class:'pg-muted'},tr('别名和图标会同步到设备列表、拓扑图与首页。','Alias and icon are shared by the device list, topology and overview.')),profileProblem,E('div',{class:'pg-graph-actions'},[button(tr('取消','Cancel'),ui.hideModal),button(tr('确定','Done'),()=>{if(dirty){profileProblem.replaceChildren(t(tr('请先保存或撤销未保存的拓扑修改。','Save or discard unsaved topology changes first.')));return;}opts.applyProfile?.(target,profileName.value.trim(),profileIcons.value(),{ip:v4.value(),hostid:v6.value()},profileProblem);},'primary')])]:[];
-  const content=E('div',{class:'pg-graph-edit-body'}),tabs=E('div',{class:'pg-graph-edit-tabs'});
-  function tab(which){const details=which==='profile';for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.tab===which));content.replaceChildren(...(details?profileFields:topoFields));}
-  if(canProfile&&!n?.localClient){for(const [key,label] of [['profile',tr('设备资料','Device profile')],['topology',tr('拓扑属性','Topology attributes')]]){const b=button(label,()=>tab(key));b.dataset.tab=key;tabs.append(b);}}
-  tab(canProfile?'profile':'topology');
-  ui.showModal(n?tr('编辑设备','Edit device'):tr('添加拓扑设备','Add topology device'),[tabs.children.length?tabs:null,content]);
+    const name=names[1].value.trim(),model=models[1].value.trim(),kind=types.value,icon=profileIcons.value();
+    if(!prior&&!reused&&!name&&!model){problem.textContent=tr('请输入设备名称或型号。','Enter a name or model.');return;}
+    const topologyChanged=!prior||(!n&&!!reused)||(!n?.localClient&&(kind!==prior.kind||model!==(prior.model||'')||!target&&(name!==(prior.name||'')||icon!==(prior.icon||'auto'))||!!target&&!prior.device));
+    let g=null,id=prior?.id;
+    if(topologyChanged){
+     id=id||'n-'+Array.from(crypto.getRandomValues(new Uint32Array(2))).map(x=>x.toString(16)).join('');
+     g=M.copy(draft);if(prior&&!promote(g,prior.id))return;
+     const values=M.make(id,kind,{name:target?(prior?.name||labels(target)||name):name,model,ssid:kind==='ap'?prior?.ssid||'':'',device:prior?.device||reused?.device||'',mac:prior?.mac||reused?.mac||'',parent:prior?.parent||'',port:prior?.port||'',...(!target&&icon!=='auto'?{icon}:{})});
+     g=g.filter(x=>x.id!==id);g.push(values);
+     if(!M.validate(g,ports)){problem.textContent=tr('设备重复、类型或连线不符合要求。','Check duplicate device, type and links.');return;}
+    }
+    let entry=null;
+    if(target&&p){
+     const old=pendingProfiles.get(target.key),alias=p.conflict?p.alias:(name===initialName?(old?.name??p.alias):name);
+     const binding={ip:v4?.value(),hostid:v6?.value()};
+     const changed=alias!==p.alias||icon!==(p.iconExplicit?p.icon:'auto')||binding.ip!==undefined&&binding.ip!==(reservation?.ip||'')||binding.hostid!==undefined&&label6(binding.hostid)!==label6(reservation?.hostid)||binding.hostid!==undefined&&!!binding.hostid&&!label6(binding.hostid);
+     if(changed){entry={d:target,name:alias,kind:icon,binding};if(!await opts.validateProfiles?.([entry],problem))return;}
+     else pendingProfiles.delete(target.key);
+    }
+    if(g){draft=g;dirty=true;selected=id;}
+    if(dirty){if(entry)pendingProfiles.set(target.key,entry);ui.hideModal();propagate();note(entry?tr('保存拓扑后预览设备资料变更。','Save topology to review device changes.'):tr('拓扑已修改，保存后生效。','Topology changed; save to retain it.'));return;}
+    if(entry){await opts.applyProfiles?.([entry],problem);return;}
+    ui.hideModal();
+   }finally{busy=false;}
+  }
+  const content=E('div',{class:'pg-graph-edit-body'},[headerFields,iconHolder,bindingHolder,problem,E('div',{class:'pg-graph-actions'},[button(tr('取消','Cancel'),ui.hideModal),button(tr('确定','Done'),done,'primary')])]);
+  ui.showModal(n?tr('编辑设备','Edit device'):tr('添加拓扑设备','Add topology device'),[content]);
  }
  function select(id,allowPick=false){if(picked&&allowPick){if(picked===id){picked=null;render();note(hint);}else connect(id,picked);return;}selected=id;render();const n=visual.find(x=>x.id===id);if(n)opts.onSelect?.(observed(n));}
- function reset(){draft=M.copy(saved);draftPos={...savedPos};dirty=false;picked=null;propagate();note(tr('已取消未保存的变更。','Unsaved changes discarded.'));}
+ function reset(){draft=M.copy(saved);draftPos={...savedPos};pendingProfiles.clear();dirty=false;picked=null;propagate();note(tr('已取消未保存的变更。','Unsaved changes discarded.'));}
  async function load(){
   try{const r=await read();const n=Array.isArray(r?.nodes)?r.nodes:r?.nodes&&Object.keys(r.nodes).length===0?[]:null;
    if(!r?.ok||!n||!Number.isInteger(r.revision))throw Error('read');
@@ -176,11 +207,12 @@ function create(opts){
    if(!ps.length||!M.validate(n,ps))throw Error('validate');// Native luci.jsonc encodes an empty Lua table as [].
    // Normalize that wire representation only; malformed nonempty arrays
    // still fail strict position validation.
-   const rawPos=r.positions,pos=rawPos===undefined||Array.isArray(rawPos)&&rawPos.length===0?{}:rawPos;if(!M.positions(pos))throw Error('positions');ports=ps;saved=M.copy(n);draft=M.copy(n);savedPos={...pos};draftPos={...pos};revision=r.revision;loaded=true;failed=false;dirty=false;propagate();note(hint);
+   const rawPos=r.positions,pos=rawPos===undefined||Array.isArray(rawPos)&&rawPos.length===0?{}:rawPos;if(!M.positions(pos))throw Error('positions');ports=ps;saved=M.copy(n);draft=M.copy(n);savedPos={...pos};draftPos={...pos};revision=r.revision;loaded=true;failed=false;dirty=false;pendingProfiles.clear();propagate();note(hint);
   }catch(e){failed=true;loaded=true;propagate();note(tr('拓扑配置读取失败，已保留原配置。','Unable to load topology; the existing configuration is preserved.'));}
  }
  async function persist(ack=false){
-  if(!editable()||!dirty||!M.validate(draft,ports)||!M.positions(draftPos))return;
+  if(!editable()||!dirty&&!pendingProfiles.size||!M.validate(draft,ports)||!M.positions(draftPos))return;
+  if(!dirty){saving=true;render();try{await applyQueued();}finally{saving=false;render();}return;}
   if(ack!==true){
    const parents=new Set(visual.map(n=>n.parent).filter(Boolean)),isolated=visual.filter(n=>!n.local&&!n.parent&&!parents.has(n.id));
    if(isolated.length){
@@ -194,11 +226,12 @@ function create(opts){
   if(revision===0){const migrated=M.copy(draft);for(const n of visual.filter(x=>x.legacy))promote(migrated,n.id);if(M.validate(migrated,ports))draft=migrated;}
   saving=true;render();
   try{const r=await save(revision,JSON.stringify(draft),JSON.stringify(draftPos));if(!r?.ok||r.revision!==revision+1){note(r?.error==='stale'?tr('其他会话已修改拓扑，请重新加载后编辑。','Another session changed the diagram; reload before editing.'):tr('保存失败，请检查后重试。','Save failed; check and retry.'));return;}
-   saved=M.copy(draft);savedPos={...draftPos};revision=r.revision;dirty=false;note(tr('拓扑已保存。','Topology saved.'));opts.onChange?.();
+   saved=M.copy(draft);savedPos={...draftPos};revision=r.revision;dirty=false;note(tr('拓扑已保存。','Topology saved.'));opts.onChange?.();if(pendingProfiles.size)await applyQueued();
   }catch(e){note(tr('保存失败，请重试。','Save failed; retry.'));}finally{saving=false;render();}
  }
+ async function applyQueued(){if(!pendingProfiles.size)return;const entries=[...pendingProfiles.values()];if(await opts.applyProfiles?.(entries,status)){pendingProfiles.clear();propagate();}}
  function render(){
-  toolbar.replaceChildren(...[button(tr('添加设备','Add device'),()=>edit(null),'add',!editable()),button(tr('整理拓扑','Organize topology'),()=>{if(Object.keys(draftPos).length){draftPos={};dirty=true;}picked=null;render();note(tr('拓扑已整理，连接关系未改变。','Topology organized; links unchanged.'));},'secondary',!editable()),button(tr('保存拓扑','Save topology'),()=>persist(),'primary',!editable()||!dirty),button(tr('撤销未保存修改','Discard changes'),reset,'secondary',!dirty||saving),failed?button(tr('重新读取','Reload'),load):null,E('span',{class:'pg-muted'},dirty?tr('未保存','Unsaved'):revision?tr('已保存','Saved'):tr('检测视图','Detected view')),zoomTools].filter(Boolean));
+  toolbar.replaceChildren(...[button(tr('添加设备','Add device'),()=>edit(null),'add',!editable()),button(tr('整理拓扑','Organize topology'),()=>{if(Object.keys(draftPos).length){draftPos={};dirty=true;}picked=null;render();note(tr('拓扑已整理，连接关系未改变。','Topology organized; links unchanged.'));},'secondary',!editable()),button(tr('保存拓扑','Save topology'),()=>persist(),'primary',!editable()||!dirty&&!pendingProfiles.size),button(tr('撤销未保存修改','Discard changes'),reset,'secondary',!dirty&&!pendingProfiles.size||saving),failed?button(tr('重新读取','Reload'),load):null,E('span',{class:'pg-muted'},dirty||pendingProfiles.size?tr('未保存','Unsaved'):revision?tr('已保存','Saved'):tr('检测视图','Detected view')),zoomTools].filter(Boolean));
   const active=document.activeElement?.dataset?.node,oldScroll=viewport.scrollLeft,oldTop=viewport.scrollTop,nodes=visual,by=new Map(nodes.map(n=>[n.id,n])),allPorts=ports.length?ports:['lan1','lan2','lan3','lan4'];
   const physicalW=viewport.clientWidth||650,mobile=physicalW<760,viewportW=physicalW/zoom,colors={lan1:'#79a891',lan2:'#7a9bb0',lan3:'#c39a6c',lan4:'#ab91b9',[LOCAL_AP]:'#8faaa8'};
   const scale=mobile?1:Math.max(1,Math.min(1.22,physicalW/1020)),lanH=Math.round(80*scale),nodeH=Math.round(64*scale),infraH=Math.round(82*scale),cardGap=Math.round(9*scale),terminalGap=Math.round(16*scale);

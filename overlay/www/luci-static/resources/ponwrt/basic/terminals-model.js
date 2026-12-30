@@ -72,8 +72,8 @@ function lease(data,d){
  const hosts=cfg.sections(data,'dhcp','host'),rows=hosts.filter(r=>cfg.list(r.mac).some(m=>m.toLowerCase()===d.mac));
  const relevant=rows.filter(r=>!cfg.list(r.interface).length||cfg.list(r.interface).includes(d.network));
  const ips=[...new Set(relevant.map(r=>r.ip).filter(ip=>cfg.ip4(ip)!=null))],hostids=[...new Set(relevant.map(r=>cfg.hostId(r.hostid||'')).filter(Boolean))];
- const r=rows.length===1?rows[0]:null;
- return {row:r,conflict:rows.length>1||!!r&&!cfg.hostEditable(r),ip:ips.length===1?ips[0]:null,hostid:hostids.length===1?hostids[0]:null,ips,hostids};
+ const r=relevant.length===1?relevant[0]:null;
+ return {row:r,conflict:relevant.length>1||rows.length>0&&!r||!!r&&!cfg.hostEditable(r),ip:ips.length===1?ips[0]:null,hostid:hostids.length===1?hostids[0]:null,ips,hostids};
 }
 function validLocal(ip,net){const n=cfg.ip4(ip);return net&&n!==null&&n>net.base&&n<net.last&&n!==net.a;}
 function currentOwner(inventory,d,ip){if(!inventory?.ok||!inventory.complete)return false;const matched=inventory.devices.filter(x=>x.ips.includes(ip));return matched.length===1&&matched[0].key===d.key&&!matched[0].ambiguous;}
@@ -84,6 +84,16 @@ function ipv6Suffix(address){
  if([...a,...b].some(x=>!/^([0-9a-f]{1,4})$/.test(x))||parts.length===1&&a.length!==8||parts.length===2&&a.length+b.length>=8)return null;
  const all=[...a,...Array(8-a.length-b.length).fill('0'),...b];const first=parseInt(all[0],16);if((first&0xe000)!==0x2000&&(first&0xfe00)!==0xfc00)return null;
  return cfg.hostId(all.slice(4).map(x=>x.padStart(4,'0')).join(''));
+}
+// A display-only preview: retain the observed /64 prefix and replace the IID.
+function previewIPv6(address,suffix){
+ if(!ipv6Suffix(address))return address;
+ const id=cfg.hostId(suffix);if(!id)return address;
+ const raw=address.split('/')[0].toLowerCase(),parts=raw.split('::'),a=parts[0]?parts[0].split(':'):[],b=parts.length===2&&parts[1]?parts[1].split(':'):[];
+ const words=[...a,...Array(8-a.length-b.length).fill('0'),...b].slice(0,4).concat(id.padStart(16,'0').match(/.{4}/g)).map(w=>parseInt(w,16).toString(16));
+ let best=-1,len=0;
+ for(let i=0;i<words.length;){if(words[i]!=='0'){i++;continue;}let j=i;while(words[j]==='0')j++;if(j-i>len){best=i;len=j-i;}i=j;}
+ return len>=2?words.slice(0,best).join(':')+'::'+words.slice(best+len).join(':'):words.join(':');
 }
 function current6Lease(d,leases){
  const rows=Array.isArray(leases?.dhcp6_leases)?leases.dhcp6_leases:[],addresses=d.ips||[];
@@ -126,7 +136,7 @@ function reservationPlan(data,d,values,inventory,leases){
    // Do not overwrite DUID or interface constraints. MAC matching is native;
    // a client with a non-MAC DUID may require a verified DUID in Professional mode.
    if(l.dhcp6&&!Array.isArray(leases?.dhcp6_leases))return null;
-   if(!cfg.list(l.row?.duid).length&&Array.isArray(leases?.dhcp6_leases)){
+   if(!l.row&&Array.isArray(leases?.dhcp6_leases)){
     const matching=leases.dhcp6_leases.filter(r=>String(r.macaddr||'').toLowerCase()===d.mac||[r.ip6addr,r.ip6addrs,r.ipaddr,r.address].flat().some(a=>typeof a==='string'&&(d.ips||[]).includes(a.split('/')[0])&&currentOwner(inventory,d,a.split('/')[0])));
     const duids=[...new Set(matching.map(r=>String(r.duid||'').replaceAll(':','').toLowerCase()).filter(v=>/^(?:[0-9a-f]{2}){2,128}$/.test(v)))];
     if(duids.length===1){if(hs.some(r=>r!==l.row&&cfg.list(r.duid).some(x=>x.replaceAll(':','').split('%')[0].toLowerCase()===duids[0])))return null;updates.duid=duids[0];}
@@ -204,4 +214,4 @@ function sample(previous,inventory,ppe,now){
  }
  return {at:now,good,map:current,totals,rates,limited:!good||hw.limited||!inventory.flowComplete||inventory.sampleComplete===false,comparable};
 }
-return baseclass.extend({aliasConfig,key,cleanAlias,iconValid,profile,profilePlan,uplinkProfile,attachmentProfile,pathInfo,topologyPlan,lease,leasePlan,reservation,reservationPlan,ipv6Suffix,localNet,validLocal,currentOwner,staticMappings,dynamicMappings,forwardPlan,hardwareFlows,sample});
+return baseclass.extend({aliasConfig,key,cleanAlias,iconValid,profile,profilePlan,uplinkProfile,attachmentProfile,pathInfo,topologyPlan,lease,leasePlan,reservation,reservationPlan,ipv6Suffix,previewIPv6,localNet,validLocal,currentOwner,staticMappings,dynamicMappings,forwardPlan,hardwareFlows,sample});

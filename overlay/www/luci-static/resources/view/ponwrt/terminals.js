@@ -52,7 +52,7 @@ return view.extend({
   root.append(E('style',{},'.pg-terminals .pg-term-table{display:grid;gap:4px}.pg-term-row{box-sizing:border-box;display:grid;grid-template-columns:minmax(165px,1.5fr) minmax(130px,1fr) minmax(120px,1fr) minmax(85px,.6fr) minmax(145px,1fr);align-items:center;gap:12px;padding:10px;border:1px solid transparent;border-radius:9px;width:100%;text-align:left;background:transparent;color:inherit;cursor:pointer}.pg-term-row:hover,.pg-term-row[aria-pressed=true]{border-color:var(--pg-border,#555);background:var(--pg-surface-2,rgba(120,120,120,.07))}.pg-term-head{font-size:.76rem;opacity:.65;cursor:default}.pg-term-cell,.pg-term-id{min-width:0;display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere}.pg-term-id{flex-direction:row;align-items:center;gap:10px}.pg-term-id .pg-icon{width:24px;height:24px;flex:none}.pg-term-cell small,.pg-term-fact small{opacity:.68}.pg-term-tag{display:inline-flex;align-items:center;gap:6px;font-size:.8rem;border:1px solid var(--pg-border,#555);border-radius:999px;padding:3px 8px;width:max-content;max-width:100%;overflow-wrap:anywhere}.pg-term-dot{width:6px;height:6px;border-radius:50%;background:#888;flex:none}.pg-term-good .pg-term-dot{background:#79ad8d}.pg-term-summary{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.pg-term-detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:stretch}.pg-term-detail-grid>.pg-section{margin:0;display:flex;flex-direction:column;min-width:0}.pg-term-detail-grid>.pg-section>.pg-section-content{display:flex;flex-direction:column;flex:1;min-width:0}.pg-term-card-body{display:grid;gap:10px;align-content:start;min-width:0}.pg-term-card-body>p{margin:0}.pg-term-card-footer{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:auto;padding-top:14px;min-width:0}.pg-term-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.pg-term-fact{display:flex;flex-direction:column;gap:4px;min-width:0;overflow-wrap:anywhere}.pg-term-list{padding:0;margin:0;list-style:none;display:grid;gap:7px}.pg-term-map{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--pg-border,#555)}.pg-term-topology{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.pg-term-topo-row{display:flex;gap:8px;align-items:center;min-width:0;flex-wrap:wrap;max-width:100%;border:1px solid var(--pg-line);border-radius:8px;padding:8px 10px}.pg-term-topo-row>.pg-icon{width:18px;height:18px;flex:none;color:var(--pg-muted)}.pg-term-topo-row>.pg-term-cell{max-width:100%}.pg-term-search{max-width:260px}.pg-term-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.pg-term-note{font-size:.83rem;opacity:.75;line-height:1.5}@media(max-width:820px){.pg-term-row{grid-template-columns:minmax(120px,1.4fr) minmax(85px,1fr) minmax(65px,.7fr);gap:8px}.pg-term-row .pg-term-path,.pg-term-row .pg-term-traffic{display:none}.pg-term-detail-grid{grid-template-columns:1fr}}'));
   const query=E('input',{type:'search',class:'pg-term-search',placeholder:tr('名称 / MAC / IP','Name / MAC / IP'),'aria-label':tr('搜索终端','Search devices')});
   const stat=E('div',{class:'pg-term-summary','aria-live':'polite'}),table=E('div',{class:'pg-term-table'}),detail=E('div',{class:'pg-term-detail-grid'});
-  const graph=topologyEditor.create({canWrite:()=>cfg.allowed(data,[model.aliasConfig]),legacyUplink:p=>model.uplinkProfile(data,p),legacyAttachment:(d,p)=>model.attachmentProfile(data,d,p),profile:d=>profile(d),reservation:d=>{const r=model.reservation(data,d,live,leases);const w=cfg.allowed(data,['network','dhcp']);return {...r,canEdit:r.canEdit&&w,can4:r.can4&&w,can6:r.can6&&w};},hostIdLabel:cfg.hostIdLabel,applyProfile:applyDevice,activity:d=>{const r=sampled?.rates.get(d.key);return !!(r&&(r.up>0||r.down>0));},rate:d=>d&&sampled?.rates.get(d.key),onSelect:d=>{if(d){selected=d.key;rows(false);}},onChange:()=>rows(false)});
+  const graph=topologyEditor.create({canWrite:()=>cfg.allowed(data,[model.aliasConfig]),legacyUplink:p=>model.uplinkProfile(data,p),legacyAttachment:(d,p)=>model.attachmentProfile(data,d,p),profile:d=>profile(d),reservation:d=>{const r=model.reservation(data,d,live,leases);const w=cfg.allowed(data,['network','dhcp']);return {...r,canEdit:r.canEdit&&w,can4:r.can4&&w,can6:r.can6&&w};},hostIdLabel:cfg.hostIdLabel,previewIPv6:model.previewIPv6,validateProfiles:async (entries,problem)=>!!(await prepareProfiles(entries,problem)),applyProfiles,activity:d=>{const r=sampled?.rates.get(d.key);return !!(r&&(r.up>0||r.down>0));},rate:d=>d&&sampled?.rates.get(d.key),onSelect:d=>{if(d){selected=d.key;rows(false);}},onChange:()=>rows(false)});
   root.append(net.section('network',tr('网络拓扑','Network topology'),null,[graph.node]),net.section('devices',tr('设备列表','Device list'),tr('来自邻居表、交换机学习与本机无线关联；历史地址不当作实时在线。','Neighbors, switch learning and local radio association establish current presence.'),[stat,table],[query]),detail);
   let live=null,ppe=null,hints={},dyn=null,leases=null,portSample=null,sampled=null,selected=null,inflight=false,lastMeta=0,nextDue=0,initialMac=new URLSearchParams(location.search).get('mac');
   function profile(d){
@@ -87,17 +87,27 @@ return view.extend({
      staged([model.aliasConfig],plan,async now=>cfg.canonical(model.topologyPlan(now,d,values,await snapshot().catch(()=>null)))===cfg.canonical(plan));
     },'primary')])]);
   }
-  async function applyDevice(d,name,kind,binding,problem){
-   const p=profile(d),l=model.lease(data,d),profileChanged=name!==p.alias||kind!==(p.iconExplicit?p.icon:'auto');
-   const plan=profileChanged?model.profilePlan(data,d,name,kind):[];
-   if(!plan){problem.textContent=tr('请填写有效别名和图标。','Enter a valid alias and icon.');return;}
-   const requested={...binding},change4=requested.ip!==undefined&&requested.ip!==(l.ip||''),change6=requested.hostid!==undefined&&cfg.hostId(requested.hostid)!==(l.hostid||'');
-   if(!change4&&!change6){if(!plan.length){ui.hideModal();return;}staged([model.aliasConfig],plan);return;}
-   const cs=[model.aliasConfig,'network','dhcp'];let r;
-   try{const [s,ls]=await Promise.all([snapshot().catch(()=>null),leasesRPC().catch(()=>null)]);r=model.reservationPlan(data,d,requested,s,ls);}catch(e){r=null;}
-   if(!r){problem.textContent=tr('请检查 IPv4 是否在 LAN 子网内、IPv6 后缀是否有效，以及地址是否已分配或绑定给其他设备。','Check the LAN IPv4 subnet, the IPv6 suffix and existing address assignments.');return;}
-   const ops=[...plan,...r];if(!ops.length){ui.hideModal();return;}
-   staged(cs,ops,async now=>{const [s,ls]=await Promise.all([snapshot().catch(()=>null),leasesRPC().catch(()=>null)]);return cfg.canonical(model.reservationPlan(now,d,requested,s,ls))===cfg.canonical(r);},tr('固定地址在终端重新连接或续租后生效。','Fixed addresses take effect when the device reconnects or renews its lease.'));
+  async function prepareProfiles(entries,problem){
+   const plans=[],bindingChanges=[];
+   for(const e of entries){
+    const {d,name,kind,binding}=e,p=profile(d),l=model.lease(data,d),profileChanged=name!==p.alias||kind!==(p.iconExplicit?p.icon:'auto');
+    const plan=profileChanged?model.profilePlan(data,d,name,kind):[];
+    if(!plan){problem.textContent=tr('请填写有效名称和图标。','Enter a valid name and icon.');return null;}
+    plans.push(...plan);
+    if(binding.ip!==undefined&&binding.ip!==(l.ip||'')||binding.hostid!==undefined&&cfg.hostId(binding.hostid)!==(l.hostid||''))bindingChanges.push(e);
+   }
+   if(!bindingChanges.length)return {ops:plans,cs:[model.aliasConfig],preflight:null};
+   let results;try{const [s,ls]=await Promise.all([snapshot().catch(()=>null),leasesRPC().catch(()=>null)]);results=bindingChanges.map(e=>model.reservationPlan(data,e.d,e.binding,s,ls));}catch(e){results=null;}
+   const deny=()=>{problem.textContent=tr('请检查 IPv4 是否在 LAN 子网内、IPv6 后缀是否有效，以及地址是否已分配或绑定给其他设备。','Check the LAN IPv4 subnet, the IPv6 suffix and existing address assignments.');return null;};
+   if(!results||results.some(r=>!r))return deny();
+   const flat=results.flat();for(const k of ['ip','hostid','duid']){const values=flat.map(op=>op.values?.[k]).filter(Boolean);if(values.length!==new Set(values).size)return deny();}
+   const preflight=async now=>{const [s,ls]=await Promise.all([snapshot().catch(()=>null),leasesRPC().catch(()=>null)]);return cfg.canonical(bindingChanges.map(e=>model.reservationPlan(now,e.d,e.binding,s,ls)))===cfg.canonical(results);};
+   return {ops:[...plans,...flat],cs:[model.aliasConfig,'network','dhcp'],preflight};
+  }
+  async function applyProfiles(entries,problem){
+   const plan=await prepareProfiles(entries,problem);if(!plan)return false;
+   if(!plan.ops.length){ui.hideModal();return true;}
+   staged(plan.cs,plan.ops,plan.preflight,plan.preflight?tr('固定地址在终端重新连接或续租后生效。','Fixed addresses take effect when the device reconnects or renews its lease.'):undefined);return true;
   }
   function forward(d){
    const ip=model.lease(data,d).ip,proto=cfg.select([['tcp','TCP'],['udp','UDP']],'tcp'),outside=cfg.input('number','',{min:1,max:65535}),inside=cfg.input('number','',{min:1,max:65535});
