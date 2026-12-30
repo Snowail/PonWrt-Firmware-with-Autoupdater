@@ -116,6 +116,19 @@ def main():
   browser=pw.chromium.launch(executable_path=a.chromium,args=['--no-sandbox','--disable-dev-shm-usage'])
   ctx=browser.new_context(viewport={'width':1440,'height':1000});ctx.route('**/*',handler)
   for path in (B,P):
+   data.clear();data.update(copy.deepcopy(BASE));data['rows']=[];pg=open_page(ctx,path)
+   sourcecard=pg.locator('.pg-iptv-source-card');expect(sourcecard.get_by_text('当前没有订阅或本地频道列表',exact=True)).to_be_visible()
+   assert not sourcecard.locator('.pg-iptv-source-row').count();assert pg.get_by_label('来源',exact=True).locator('option').count()==1
+   if a.screens:
+    a.screens.mkdir(parents=True,exist_ok=True);sourcecard.screenshot(path=str(a.screens/('empty-'+('basic' if path==B else 'pro')+'.png')))
+   expect(sourcecard.get_by_role('button',name='设置代理',exact=True)).to_be_enabled();expect(sourcecard.get_by_role('button',name='添加订阅',exact=True)).to_be_enabled();expect(sourcecard.get_by_role('button',name='上传M3U',exact=True)).to_be_enabled()
+   sourcecard.get_by_role('button',name='上传M3U',exact=True).click();pg.get_by_text('导入本地 M3U',exact=True).wait_for();confirm(pg,'取消')
+   assert not writes();pg.close()
+   # One real persisted region source, no local/custom lists, for the visual review.
+   data['preset'].update(enabled=True,auto=False,ready=True,addr='10.0.0.1',subscription_mode='direct',rows=[{'name':'示例社区频道','group':'社区','kind':'http'}]);data['catalogue'][0]['enabled']=True;pg=open_page(ctx,path)
+   sourcecard=pg.locator('.pg-iptv-source-card');expect(sourcecard.locator('.pg-iptv-source-row')).to_have_count(1);expect(sourcecard.get_by_text('江苏移动 · 单播',exact=True)).to_be_visible()
+   if a.screens:sourcecard.screenshot(path=str(a.screens/('single-region-'+('basic' if path==B else 'pro')+'.png')))
+   pg.close()
    data.clear();data.update(copy.deepcopy(BASE));state['approved']={};state['review_owner']=None;pg=open_page(ctx,path)
    def source_row(label):return pg.locator('.pg-iptv-source-row').filter(has_text=label)
    assert URI not in pg.locator('#view').inner_text() and PRIVATE not in pg.locator('#view').inner_text()
@@ -126,7 +139,7 @@ def main():
    assert URI in Path(dl.value.path()).read_text();assert writes()[-1][1]=='export'
    assert source_row('江苏移动 · 单播').count()==0
    assert not pg.get_by_label('来源',exact=True).locator('option[value=preset]').count()
-   pg.get_by_role('button',name='地区 IPTV 订阅',exact=True).click()
+   pg.get_by_role('button',name='添加订阅',exact=True).click()
    picker=pg.locator('#modal_overlay');picker.get_by_label('地区',exact=True).select_option('江苏')
    picker.get_by_label('运营商',exact=True).select_option('移动');picker.get_by_label('接入方式',exact=True).select_option('carrier_ott_hls')
    assert picker.locator('.pg-iptv-source-row').count()==1 and picker.get_by_text('江苏移动 · 单播',exact=True).count()==1
@@ -139,16 +152,18 @@ def main():
    assert URI not in pg.locator('#view').inner_text()
    source_row('江苏移动 · 单播').get_by_role('button',name='刷新',exact=True).click();wait_text(pg,'上次更新失败')
    source_row('江苏移动 · 单播').get_by_role('switch',name='江苏移动 · 单播每日刷新').click();pg.locator('#modal_overlay .modal').wait_for();confirm(pg,'确认');pg.wait_for_function("document.querySelector('[role=switch]')?.getAttribute('aria-checked')==='true'")
-   source_row('自定义 HTTPS 订阅').get_by_role('button',name='添加',exact=True).click();pg.get_by_label('名称',exact=True).fill('QA 订阅');pg.get_by_label('HTTPS 文本地址',exact=True).fill(CUSTOM);confirm(pg,'添加并审核 TV')
+   assert source_row('自定义 HTTPS 订阅').count()==0
+   pg.get_by_role('button',name='添加订阅',exact=True).click();confirm(pg,'自定义 HTTPS');pg.get_by_label('名称',exact=True).fill('QA 订阅');pg.get_by_label('HTTPS 文本地址',exact=True).fill(CUSTOM);confirm(pg,'添加并审核 TV')
    pg.get_by_text('允许 PonWrt TV 播放此来源',exact=True).wait_for();assert state['review_owner']=='custom';confirm(pg,'批准并完成');source_row('QA 订阅').wait_for()
    assert state['approved']['custom']==1 and CUSTOM not in pg.locator('#view').inner_text()
-   source_row('本地 M3U').get_by_role('button',name='替换',exact=True).click();pg.locator('#modal_overlay input[type=file]').set_input_files({'name':'annotated-fixture.m3u','mimeType':'audio/x-mpegurl','buffer':LOCAL.encode()});pg.get_by_label('或粘贴内容',exact=True).wait_for();pg.wait_for_function("document.querySelector('#modal_overlay textarea')?.value.startsWith('#EXTM3U x-tvg-url=')")
+   source_row('QA 订阅').get_by_role('button',name='编辑',exact=True).click();pg.get_by_text('已保存一条自定义订阅',exact=False).wait_for();expect(pg.locator('#modal_overlay').get_by_role('button',name='替换订阅',exact=True)).to_be_enabled();confirm(pg,'取消')
+   pg.get_by_role('button',name='上传M3U',exact=True).click();pg.get_by_text('替换本地 M3U',exact=True).wait_for();pg.locator('#modal_overlay input[type=file]').set_input_files({'name':'annotated-fixture.m3u','mimeType':'audio/x-mpegurl','buffer':LOCAL.encode()});pg.get_by_label('或粘贴内容',exact=True).wait_for();pg.wait_for_function("document.querySelector('#modal_overlay textarea')?.value.startsWith('#EXTM3U x-tvg-url=')")
    confirm(pg,'导入并审核 TV');pg.get_by_text('允许 PonWrt TV 播放此来源',exact=True).wait_for();assert state['review_owner']=='personal';confirm(pg,'批准并完成');wait_text(pg,'合成单播')
    assert state['approved']['personal']==1
    source_row('QA 订阅').get_by_role('button',name='核对 TV 授权',exact=True).click();pg.get_by_text('允许 PonWrt TV 播放此来源',exact=True).wait_for();confirm(pg,'撤销此来源 TV 授权');confirm(pg,'确认撤销');source_row('QA 订阅').get_by_role('button',name='允许 TV 播放',exact=True).wait_for();assert data['custom']['enabled'] and 'custom' not in state['approved']
 
    # Catalogue selection is read-only until a specific add is confirmed.
-   n=len(writes());pg.get_by_role('button',name='地区 IPTV 订阅',exact=True).click()
+   n=len(writes());pg.get_by_role('button',name='添加订阅',exact=True).click()
    mod=pg.locator('#modal_overlay');mod.get_by_label('地区',exact=True).select_option('重庆')
    assert mod.get_by_text('重庆联通 · 组播转播模板',exact=True).count()==1 and mod.get_by_text('北京联通 · 原生组播',exact=True).count()==0
    mod.get_by_label('运营商',exact=True).select_option('移动')
@@ -184,8 +199,9 @@ def main():
    pg.close()
    pg=open_page(ctx,path,True);assert pg.get_by_role('button',name='下载 M3U',exact=True).is_disabled()
    assert not pg.locator('.pg-iptv-source-actions button:not([disabled])').count() and not writes()
-   pg.get_by_role('button',name='地区 IPTV 订阅',exact=True).click()
+   pg.get_by_role('button',name='添加订阅',exact=True).click()
    assert not pg.locator('#modal_overlay .pg-iptv-source-actions button:not([disabled])').count() and not writes()
+   confirm(pg,'自定义 HTTPS');expect(pg.locator('#modal_overlay').get_by_role('button',name='替换订阅',exact=True)).to_be_disabled();confirm(pg,'地区订阅')
    for width in (1440,390):
     pg.set_viewport_size({'width':width,'height':1000});pg.wait_for_timeout(150)
     assert pg.evaluate('document.documentElement.scrollWidth')<=width+2
@@ -193,5 +209,5 @@ def main():
     if a.screens:pg.screenshot(path=str(a.screens/('catalogue-'+('basic' if path==B else 'pro')+'-'+str(width)+'.png')),full_page=True)
    pg.close()
   assert not errors,errors;browser.close()
- print('PASS actual native Chromium both channel views: two-column responsive list/filter, unified source import/HTTPS/preset/private subscription, explicit per-source TV preview/approval, daily switch, private redaction and readonly ACL; regional catalogue filters, isolated add/refresh/auto/export/subscription/removal and mobile picker')
+ print('PASS actual native Chromium both channel views: two-column responsive list/filter, unified source import/HTTPS/preset/private subscription, explicit per-source TV preview/approval, daily switch, private redaction and readonly ACL; empty state, unified add/upload entry and replacement; regional catalogue filters, isolated add/refresh/auto/export/subscription/removal and mobile picker')
 if __name__=='__main__':main()
