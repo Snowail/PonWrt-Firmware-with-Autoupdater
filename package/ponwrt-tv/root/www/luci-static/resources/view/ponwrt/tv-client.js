@@ -26,7 +26,7 @@ return view.extend({
   const live=s.running===true,enabled=s.enabled===true,url=s.url===exactUrl?exactUrl:null;
   const certURL=pg.isPro()?L.url('admin','system','admin','tls'):L.url('admin','ponwrt','basic','system','security','tls');
   const channelsURL=pg.isPro()?L.url('admin','network','iptv','channels'):L.url('admin','ponwrt','basic','services','iptv','channels');
-  const open=live&&url?E('a',{class:'btn cbi-button-action',href:url+'?v=8',target:'_blank',rel:'noopener noreferrer'},[b.icon('external'),E('span',{},'打开 / 安装 PonWrt TV')]):null;
+  const open=live&&url?E('a',{class:'btn cbi-button-action',href:url+'?v=10',target:'_blank',rel:'noopener noreferrer'},[b.icon('external'),E('span',{},'打开 / 安装 PonWrt TV')]):null;
   const sw=controls.toggle(enabled,{label:'启用 PonWrt TV',disabled:enabled?!canStop:!can||!s.lanSafe,onChange:(checked,_e,node)=>{node.checked=enabled;change(checked?can:canStop,s,checked)}});
   const app=b.card('PonWrt TV','独立应用，无需登录路由器看电视。',[controls.row('家庭 LAN 电视服务',sw,{hint:'默认关闭；仅通过安全拓扑核验的家庭 IPv4 LAN，无需观看密钥。'}),b.facts([['服务状态',b.pill(live?'运行中':enabled?'未就绪':'已停用',live?'live':enabled?'warn':'off')],['可信 LAN',b.pill(s.lanSafe?'已通过':'待确认',s.lanSafe?'live':'warn')],['设备 CA',b.pill(s.caReady?'已就绪':'待签发',s.caReady?'neutral':'off')]]),
    E('p',{},'访问地址：'+exactUrl),

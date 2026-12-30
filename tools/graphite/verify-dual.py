@@ -59,7 +59,7 @@ basic={k:s for k,s in routes.items() if k.startswith('admin/ponwrt/basic/') and 
 assert len(basic)==25,len(basic)
 tvbasic='admin/ponwrt/basic/services/iptv/client'
 tvpro='admin/network/iptv/client'
-assert rows.get('ponwrt-tv')=='0.1.0-r9' and 'ponwrt-tv' in db
+assert rows.get('ponwrt-tv')=='0.1.0-r10' and 'ponwrt-tv' in db
 for path in (tvbasic,tvpro):
     assert routes[path]['action']=={'type':'view','path':'ponwrt/tv-client'}
     assert routes[path]['depends']['acl']==['luci-app-ponwrt-tv']

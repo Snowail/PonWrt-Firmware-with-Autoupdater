@@ -210,7 +210,7 @@ def tests(w,root,qemu,chrome,env,screens):
         page.on('pageerror',lambda e:errors.append(str(e)))
         page.on('console',lambda m: print('browser',m.type,m.text[:160]) if m.type=='error' else None)
         # Model the exact old SW's URL-equality behavior with a synthetic
-        # stale login shell (no credential). Management opens /?v=8, and
+        # stale login shell (no credential). Management opens /?v=10, and
         # versioned assets must bypass the previously controlling SW before
         # it has activated its replacement.
         static={n:(w/'www'/n).read_bytes() for n in ('index.html','app.js','app.css','sw.js')}
@@ -224,9 +224,9 @@ def tests(w,root,qemu,chrome,env,screens):
             assert page.evaluate("(async()=>{let r=await caches.match(new URL('/',location.origin).href);return (await r.text()).includes('legacy-stale')})()"),'old root cache fixture not active'
         finally:
             for n,data in static.items():(w/'www'/n).write_bytes(data)
-        page.goto('https://'+HOST+':8443/?v=8',wait_until='domcontentloaded',timeout=30000)
+        page.goto('https://'+HOST+':8443/?v=10',wait_until='domcontentloaded',timeout=30000)
         assert page.locator('#legacy-stale').count()==0
-        assert page.evaluate("document.querySelector('script[src*=\"app.js?v=9\"]')!==null")
+        assert page.evaluate("document.querySelector('script[src*=\"app.js?v=10\"]')!==null")
         print('PASS versioned management launch bypasses actual previously controlling stale SW and JS cache')
         assert page.evaluate('window.isSecureContext') and page.evaluate('location.protocol')=='https:'
         assert page.locator('#login-dialog').count()==0 and page.locator('#viewer-key').count()==0
@@ -242,6 +242,14 @@ def tests(w,root,qemu,chrome,env,screens):
         page.get_by_role('button',name='播放 CCTV-1 综合',exact=True).click()
         wait_js(page,"document.querySelector('#video').currentTime > 0.5 && document.querySelector('#video').videoWidth===640 && document.querySelector('#video').videoHeight===360",timeout=30000)
         print('PASS actual browser decoded original no-audio H.264 MPEG-TS through HTTPS same-origin CGI; currentTime',page.locator('#video').evaluate('(v)=>v.currentTime'))
+        # Real 16:9 wide and short desktop viewport: title and source inline,
+        # controls/footer in the visible viewport, and no outer scrollbar.
+        for width,height in [(1920,1080),(1920,900),(1440,900),(1366,768),(1024,768)]:
+            page.set_viewport_size({'width':width,'height':height})
+            geo=page.evaluate("""()=>{const a=document.querySelector('#now-name').getBoundingClientRect(),b=document.querySelector('#now-meta').getBoundingClientRect(),u=document.querySelector('.underbar').getBoundingClientRect(),s=document.querySelector('.screen').getBoundingClientRect();return {title:a.top,meta:b.top,inline:b.left>=a.right,footer:u.bottom,view:innerHeight,scroll:document.documentElement.scrollHeight,screen:s.height}}""")
+            assert geo['inline'] and geo['footer']<=height+1 and geo['scroll']<=height+1 and geo['screen']>160,(width,height,geo)
+        page.set_viewport_size({'width':1440,'height':900})
+        print('PASS desktop title inline and entire player/footer fits 1920/1440/1366/1024 without page scrollbar')
         page.screenshot(path=str(screens/'tv-desktop-playing.png'))
         assert Relay.hits[-1]=='/udp/239.12.0.1:1234'
         # Test real keyboard/D-pad, focus retention and channel switch.
@@ -256,11 +264,11 @@ def tests(w,root,qemu,chrome,env,screens):
         else:assert page.locator('#pip').is_disabled();print('PiP unavailable in headless Chromium; no false availability')
         # Actual SW caches verify exact static-only paths after streaming.
         page.evaluate('navigator.serviceWorker.ready')
-        wait_js(page,"navigator.serviceWorker.controller?.scriptURL.endsWith('/sw.js?v=8')===true",timeout=20000)
+        wait_js(page,"navigator.serviceWorker.controller?.scriptURL.endsWith('/sw.js?v=10')===true",timeout=20000)
         cache=page.evaluate("(async()=>{let out=[];for(const k of await caches.keys())for(const r of await (await caches.open(k)).keys())out.push(new URL(r.url).pathname);return out})()")
         assert len(cache)==9 and all('/cgi-bin/' not in x and '.ts' not in x and '.m3u8' not in x for x in cache),cache
         exact_cache=page.evaluate("(async()=>{let out=[];for(const k of await caches.keys())for(const r of await (await caches.open(k)).keys())out.push(new URL(r.url).pathname+new URL(r.url).search);return out})()")
-        assert '/app.js?v=9' in exact_cache and '/app.css?v=6' in exact_cache and '/app.js' not in exact_cache
+        assert '/app.js?v=10' in exact_cache and '/app.css?v=7' in exact_cache and '/app.js' not in exact_cache
         # Exact new cached root and /index.html must match installed bytes,
         # not merely be present under the new cache name. A stale browser
         # HTTP cache must never be reimported by the worker update.
@@ -299,7 +307,7 @@ def tests(w,root,qemu,chrome,env,screens):
         response=page.goto('https://'+HOST+':8443/',wait_until='domcontentloaded')
         assert response.status==200 and page.locator('#legacy-stale').count()==0
         page.locator('#connection-label').wait_for()
-        wait_js(page,"navigator.serviceWorker.controller?.scriptURL.endsWith('/sw.js?v=8')===true",timeout=20000)
+        wait_js(page,"navigator.serviceWorker.controller?.scriptURL.endsWith('/sw.js?v=10')===true",timeout=20000)
         assert page.evaluate("(async()=>!!(await caches.match(location.href)))()")
         context.set_offline(True)
         response=page.reload(wait_until='domcontentloaded');assert response.status==200

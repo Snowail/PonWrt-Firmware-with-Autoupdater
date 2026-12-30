@@ -252,6 +252,6 @@ document.addEventListener('keydown',e=>{
  if(dialog)return;const key=e.key.toLowerCase();if(['pageup','channelup','pagedown','channeldown','m','f','p','/',' '].includes(key)&&(key!==' '||tag!=='BUTTON'||a?.classList.contains('channel-tile'))){
  e.preventDefault();if(key==='pageup'||key==='channelup')adjacent(-1);else if(key==='pagedown'||key==='channeldown')adjacent(1);else if(key==='m')$('mute').click();else if(key==='f')fullscreen();else if(key==='p')pip();else if(key==='/')$('search').focus();else toggle()}
 });
-if('serviceWorker' in navigator&&window.isSecureContext){navigator.serviceWorker.register('./sw.js?v=8',{updateViaCache:'none'}).catch(()=>notify('离线安装暂时不可用，但不影响在线播放。'))}
+if('serviceWorker' in navigator&&window.isSecureContext){navigator.serviceWorker.register('./sw.js?v=10',{updateViaCache:'none'}).catch(()=>notify('离线安装暂时不可用，但不影响在线播放。'))}
 else notify('需要受信任的 HTTPS 连接才能安装此应用。');
 render();updateHeader();refresh();

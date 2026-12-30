@@ -2,8 +2,8 @@
 // Static immutable application shell only. Never persist playlists, video,
 // API responses, credentials, manifests/segments from other origins.
 'use strict';
-const CACHE='ponwrt-tv-shell-v0.1.0-r9-progressive-start';
-const names=['./','./index.html','./app.css?v=6','./app.js?v=9','./manifest.webmanifest','./icon-192.png','./icon-512.png','./vendor/mpegts.js','./vendor/hls.js'];
+const CACHE='ponwrt-tv-shell-v0.1.0-r10-viewport-fit';
+const names=['./','./index.html','./app.css?v=7','./app.js?v=10','./manifest.webmanifest','./icon-192.png','./icon-512.png','./vendor/mpegts.js','./vendor/hls.js'];
 const urls=new Set(names.map(n=>new URL(n,self.registration.scope).href));
 // Refresh every exact static asset from its origin during installation.
  // Unversioned root/index may otherwise come from the previous HTTP-cache

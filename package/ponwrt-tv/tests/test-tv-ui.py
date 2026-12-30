@@ -58,13 +58,13 @@ def main():
   def goto(mode='basic'):
    fixture['mode']=mode;page.goto('http://ponwrt.test/cgi-bin/luci/'+routes[mode]);page.get_by_role('button',name='重新读取',exact=True).wait_for(timeout=30000)
   def mutations():return [x for x in calls if x[0]=='ponwrt.tv' and x[1]!='status']
-  goto();assert not mutations() and not page.locator('a[href="https://tv.router.lan:8443/?v=8"]').count()
+  goto();assert not mutations() and not page.locator('a[href="https://tv.router.lan:8443/?v=10"]').count()
   page.screenshot(path=str(a.screens/'client-disabled-1440.png'))
   sw=page.get_by_role('switch',name='启用 PonWrt TV',exact=True)
   assert sw.get_attribute('aria-checked')=='false';sw.click();assert not mutations()
   page.get_by_role('button',name='取消',exact=True).click();assert not mutations()
   sw.click();page.get_by_role('button',name='确认启用',exact=True).click()
-  page.locator('a[href="https://tv.router.lan:8443/?v=8"]').wait_for();assert len([x for x in mutations() if x[1]=='enable'])==1
+  page.locator('a[href="https://tv.router.lan:8443/?v=10"]').wait_for();assert len([x for x in mutations() if x[1]=='enable'])==1
   assert page.get_by_role('switch',name='启用 PonWrt TV').get_attribute('aria-checked')=='true'
   assert page.get_by_role('button',name='查看观看密钥').count()==0 and page.get_by_role('button',name='重置观看密钥').count()==0
   assert page.get_by_role('link',name='管理频道与订阅').count()==1

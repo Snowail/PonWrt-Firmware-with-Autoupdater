@@ -462,7 +462,7 @@ def run(w,root,qemu,chrome,env,ids,manifest_compat_only=False):
         if manifest_compat_only:
             assert all(u.startswith('https://'+HOST+':8443/') or u.startswith('blob:') for u in requests),requests
             assert not errors,errors
-            page.wait_for_function("document.querySelector('script[src*=\"app.js?v=9\"]')!==null")
+            page.wait_for_function("document.querySelector('script[src*=\"app.js?v=10\"]')!==null")
             context.close()
             print('PASS focused carrier EXTINF compatibility and ordinary TS/HLS browser playback; no actual media contacted')
             return
