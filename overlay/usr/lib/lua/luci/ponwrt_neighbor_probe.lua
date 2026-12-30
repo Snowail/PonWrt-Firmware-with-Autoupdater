@@ -157,16 +157,37 @@ function M.run(out,start)
  end)
  local plan=M.plan(out.devices,addresses,leases,hosts,start)
  local stats={planned=#plan,ipv4=0,ipv6=0,replies=0}
- for _,a in ipairs(plan) do
-  local t=uptime();if not t or t-start>=60 then break end
+ local nixio=require('nixio')
+ local function probe(a)
   local fam=a.family==4 and '-4' or '-6'
   -- Recheck actual route immediately before sending; never gateway, WAN,
   -- VPN, broadcast, local or multicast. Ping is pinned to that interface.
   local routes=readjson('/sbin/ip '..fam..' -j route get '..q(a.ip),8192)
   local r=routes and #routes==1 and routes[1]
-  if r and r.dev==a.dev and not r.gateway and not r.via and (not r.type or r.type=='unicast') then
+  if not(r and r.dev==a.dev and not r.gateway and not r.via and (not r.type or r.type=='unicast')) then return 2 end
+  return os.execute('/usr/bin/timeout 0.2s /bin/ping '..fam..' -I '..q(a.dev)..' -c 1 -W 1 -w 1 '..q(a.ip)..' >/dev/null 2>&1')==0 and 0 or 1
+ end
+ local function count(a,code)
+  if code==0 or code==1 then
    if a.family==4 then stats.ipv4=stats.ipv4+1 else stats.ipv6=stats.ipv6+1 end
-   if os.execute('/bin/ping '..fam..' -I '..q(a.dev)..' -c 1 -W 1 -w 1 '..q(a.ip)..' >/dev/null 2>&1')==0 then stats.replies=stats.replies+1 end
+   if code==0 then stats.replies=stats.replies+1 end
+  end
+ end
+ -- Four independent one-shot children per batch. Keep the same global
+ -- packet budget and cooldown, but do not multiply timeout by host count.
+ stats.concurrency=4;stats.timeout_ms=200
+ for i=1,#plan,4 do
+  local t=uptime();if not t or t-start>=56 then break end
+  local children={}
+  for j=i,math.min(i+3,#plan) do
+   local a=plan[j];local pid=nixio.fork()
+   if pid==0 then local ok,code=pcall(probe,a);os.exit(ok and code or 2)
+   elseif pid and pid>0 then children[#children+1]={pid=pid,a=a}
+   else count(a,probe(a)) end
+  end
+  for _,c in ipairs(children) do
+   local _,why,code=nixio.waitpid(c.pid)
+   if why=='exited' then count(c.a,code) end
   end
  end
  stats.elapsed=math.max(0,(uptime() or start)-start);return stats
