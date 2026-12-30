@@ -116,7 +116,7 @@ function create(opts){
  }
  function edit(n){
   if(!editable()||n?.local)return;
-  const original=profileTarget(n),problem=E('p',{'aria-live':'polite',class:'pg-muted'});
+  const original=profileTarget(n),manualInfra=!original&&(!n||['switch','ap','router'].includes(n.kind)),problem=E('p',{'aria-live':'polite',class:'pg-muted'});
   let target=null,p=null,reservation=null,initialName='',initialIcon='auto',profileIcons=null,v4=null,v6=null,busy=false;
   const names=field(tr('名称','Name'),'',40),models=field(tr('型号（可选）','Model (optional)'),n?.model||'',40);
   const types=E('select',{'aria-label':tr('类型','Type')});
@@ -133,7 +133,7 @@ function create(opts){
    const hint=initial?tr('清空以取消当前绑定。','Clear to remove the existing reservation.'):suggestion?tr('点击输入框采用当前分配地址，保持留空则不绑定。','Click to use the current assignment; leave blank for no reservation.'):tr('留空则不绑定。','Leave blank for no reservation.');
    return {el,field:controls.field(label,el,{hint}),value:()=>enabled?el.value.trim():undefined};
   }
-  const iconHolder=E('div',{}),bindingHolder=E('div',{}),label6=opts.hostIdLabel||(()=>''),headerFields=E('div',{class:'pg-graph-edit-fields'},[names[0],E('div',{class:'pg-graph-binding-grid'},[controls.field(tr('类型','Type'),types),models[0]])]);
+  const iconHolder=E('div',{}),bindingHolder=E('div',{}),label6=opts.hostIdLabel||(()=>''),headerFields=E('div',{class:'pg-graph-edit-fields'},manualInfra?[names[0]]:[names[0],E('div',{class:'pg-graph-binding-grid'},[controls.field(tr('类型','Type'),types),models[0]])]);
   function refreshFields(d,kind){
    target=d;p=target&&opts.profile?.(target);reservation=target&&opts.reservation?.(target);
    const q=target&&pendingProfiles.get(target.key);
@@ -142,8 +142,8 @@ function create(opts){
    names[1].value=initialName;names[1].disabled=!!p?.conflict;
    fillTypes(target,kind);types.disabled=!!n?.localClient;models[1].disabled=!!n?.localClient;
    initialIcon=target?(q?.kind||(p?.iconExplicit?p.icon:'auto')):n?.icon||'auto';
-   profileIcons=iconPicker(initialIcon,target?p?.icon||ico(types.value):ico(types.value),!!p?.conflict,!target&&['switch','ap','router'].includes(types.value));
-   iconHolder.replaceChildren(E('small',{class:'pg-muted'},tr('设备图标','Device icon')),profileIcons.node);
+   profileIcons=iconPicker(manualInfra?kind:initialIcon,target?p?.icon||ico(types.value):ico(types.value),!!p?.conflict,manualInfra);
+   iconHolder.replaceChildren(E('small',{class:'pg-muted'},manualInfra?tr('类型','Type'):tr('设备图标','Device icon')),profileIcons.node);
    v4=v6=null;bindingHolder.replaceChildren();
    if(reservation){
     v4=bindingField(tr('IPv4 静态绑定','IPv4 reservation'),q?.binding?.ip??reservation.ip,reservation.suggestion4,'',reservation.can4||reservation.canEdit&&!!reservation.ip);
@@ -162,12 +162,11 @@ function create(opts){
    }
   }
   refreshFields(original,n?.kind||'switch');
-  types.addEventListener('change',()=>{if(!target)profileIcons.choose(ico(types.value));});
   async function done(){
    if(busy)return;busy=true;problem.textContent='';
    try{
     const prior=n;
-    const name=names[1].value.trim(),model=models[1].value.trim(),kind=types.value,icon=profileIcons.value();
+    const name=names[1].value.trim(),model=models[1].value.trim(),kind=manualInfra?profileIcons.value():types.value,icon=manualInfra?'auto':profileIcons.value();
     if(!prior&&!name&&!model){problem.textContent=tr('请输入设备名称或型号。','Enter a name or model.');return;}
     const topologyChanged=!prior||(!n?.localClient&&(kind!==prior.kind||model!==(prior.model||'')||!target&&(name!==(prior.name||'')||icon!==(prior.icon||'auto'))||!!target&&!prior.device));
     let g=null,id=prior?.id;
@@ -192,7 +191,7 @@ function create(opts){
     ui.hideModal();
    }finally{busy=false;}
   }
-  const content=E('div',{class:'pg-graph-edit-body'},[headerFields,iconHolder,bindingHolder,problem,E('div',{class:'pg-graph-actions'},[button(tr('取消','Cancel'),ui.hideModal),button(tr('确定','Done'),done,'primary')])]);
+  const content=E('div',{class:'pg-graph-edit-body'},[headerFields,iconHolder,manualInfra?models[0]:null,bindingHolder,problem,E('div',{class:'pg-graph-actions'},[button(tr('取消','Cancel'),ui.hideModal),button(tr('确定','Done'),done,'primary')])]);
   ui.showModal(n?tr('编辑设备','Edit device'):tr('添加拓扑设备','Add topology device'),[content]);
  }
  function select(id,allowPick=false){if(picked&&allowPick){if(picked===id){picked=null;render();note(hint);}else connect(id,picked);return;}selected=id;render();const n=visual.find(x=>x.id===id);if(n)opts.onSelect?.(observed(n));}
