@@ -1,6 +1,6 @@
 #!/usr/bin/lua5.1
 -- SPDX-License-Identifier: MIT
--- Read-only, bounded inventory. No request controls commands, paths or filters.
+-- Bounded inventory, with rate-limited LAN-only neighbour refresh. No request controls commands, paths or filters.
 local J=require('luci.jsonc')
 local function emit(x) print(J.stringify(x)) end
 if arg[1]=='list' then print('{"snapshot":{}}');return end
@@ -246,6 +246,9 @@ local function snapshot()
  for p in pairs(physical) do if not port[p] then physical[p]=nil end end
  attach_topology(out,physical,lldptext())
  if localAp then table.sort(localAp.interfaces);out.topology.localAp=localAp end
+ -- Snapshot is called only by the terminals page. Background probes enrich
+ -- the next ordinary snapshot; never block it or insert guessed addresses.
+ pcall(function()require('luci.ponwrt_neighbor_probe').kick(out)end)
  -- Single scan, bounded rows/CPU/bytes. For rates only non-offloaded, actual
  -- byte counters are eligible. A missing counter is unknown, not zero.
  local f=io.open('/proc/net/nf_conntrack','r')

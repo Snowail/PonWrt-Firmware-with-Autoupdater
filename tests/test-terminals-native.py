@@ -7,6 +7,7 @@ PRE=r"""local J=require('luci.jsonc');local source,fixture=arg[1],arg[2]
 local loc=io.open(fixture,'r');local data=J.parse(loc:read('*a'));loc:close()
 local raw=io.open
 local seen={}
+package.loaded['luci.ponwrt_neighbor_probe']={kick=function(out)assert(type(out.devices)=='table')end}
 io.popen=function(cmd,mode)
  assert(mode=='r' and cmd:match('^/usr/bin/timeout 3 '),'unexpected subprocess')
  local key=cmd:match('/sbin/ip %-j %-d link') and 'links' or cmd:match('/sbin/ip %-j neigh') and 'neighbors' or cmd:match('/usr/sbin/bridge %-j fdb') and 'fdb' or cmd:match('network.interface dump') and 'interfaces' or cmd:match('iwinfo devices') and 'wifi' or cmd:match('iwinfo info') and 'wifiInfo' or cmd:match('iwinfo assoclist') and 'assoc' or cmd:match('lldpcli') and 'lldp'
