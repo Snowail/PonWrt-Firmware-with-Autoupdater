@@ -22,3 +22,17 @@ p=Path(sys.argv[1]);s=p.read_text();marker='--repository $(PACKAGE_DIR)/packages
 assert s.count(marker)==1
 p.write_text(s.replace(marker,marker+" --repository "+sys.argv[2]))
 PY
+
+# Dual-mode assembly: select the original profile with trusted indexes, then
+# generate the lock from those exact selected owners. Re-sign the final index
+# under the same ephemeral key before returning to the final solver pass.
+if [[ "$#" -gt 2 ]]; then
+  shift 2
+  "$@"
+  mapfile -t locks < <(find "$stage/feed" -maxdepth 1 -type f -name 'ponwrt-firmware-lock-*.apk')
+  [[ ${#locks[@]} == 1 ]]
+  "$apk" adbsign --allow-untrusted --reset-signatures --sign-key "$key" "${locks[0]}"
+  "$apk" --keys-dir "$stage/keys" verify "${locks[0]}"
+  "$apk" --keys-dir "$stage/keys" mkndx --sign-key "$key" --output "$stage/feed/packages.adb" "$stage/feed/"*.apk
+  "$apk" --keys-dir "$stage/keys" verify "$stage/feed/packages.adb"
+fi

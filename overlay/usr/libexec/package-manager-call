@@ -9,14 +9,31 @@ export LC_ALL=C
 reply() {
  json_init; json_add_int code "$1"; json_add_string stdout "$2"; json_add_string stderr "$3"; json_dump
 }
+# ROM metadata is immutable and generated from the signed image solver.
+lock_names=/rom/usr/share/ponwrt/firmware-lock.names
+lock_json=/rom/usr/share/ponwrt/firmware-lock.json
+lock_active=false
+if [ -f "$lock_names" ] && [ ! -L "$lock_names" ] &&
+   [ -f "$lock_json" ] && [ ! -L "$lock_json" ] &&
+   ls -ln "$lock_names" "$lock_json" 2>/dev/null | awk '$1=="-rw-r--r--" && $3==0 {n++} END{exit n!=2}'; then
+    /usr/bin/apk info 2>/dev/null | grep -Fxq ponwrt-firmware-lock && lock_active=true
+fi
 action=$1; shift || exit 1
 case "$action" in
+ list-lock)
+  [ "$#" -eq 0 ] || exit 1
+  if $lock_active; then cat "$lock_json"; else printf '{"packages":[]}\n'; fi
+  exit 0;;
  list-installed) exec /usr/bin/apk query --fields all --format json --installed --from system '*';;
  list-available) exec /usr/bin/apk query --fields all --format json --available '*';;
  update|install|remove|upgrade) ;;
  *) reply 2 '' 'Unknown package operation'; exit 0;;
 esac
 protected_pkg() {
+ # Explicit root removal of the lock remains possible via SSH. Web UI and
+ # normal APK transactions respect the lock while installed.
+ if $lock_active && grep -Fxq -- "$1" "$lock_names"; then return 0; fi
+
  # The immutable target image inventory is authoritative: V4 restores native
  # LuCI app ownership, so only *actually retired* names are blocked here.
  local retired=/rom/usr/share/ponwrt/retired-ui-packages.txt

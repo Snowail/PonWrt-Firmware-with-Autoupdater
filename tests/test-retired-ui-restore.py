@@ -32,4 +32,18 @@ with tempfile.TemporaryDirectory() as d:
  apk.write_text('#!/bin/sh\nif [ "$1" = info ]; then echo luci-mod-system; exit 0; fi\necho unexpected >> '+str(calls)+'\nexit 9\n')
  setq('P luci-mod-system\nP luci-app-fixture-old\n');run('boot');s=run('status')
  assert s['phase']=='complete' and s['restored']==['luci-mod-system'] and s['retired']==['luci-app-fixture-old'] and not calls.exists(),s
+ # Generated lock names are exact: a newly shipped firmware provider is
+ # satisfied by target ROM and actual installed list without a repository call.
+ manifest=rom/'usr/share/ponwrt/firmware-lock.names'
+ manifest.write_text('fixture-fw-owner\nponwrt-firmware-lock\n');manifest.chmod(0o644)
+ fw=rom/'lib/apk/packages/fixture-fw-owner.list';fw.write_text('/usr/bin/fixture-owned\n');fw.chmod(0o644)
+ apk.write_text('#!/bin/sh\nif [ "$1" = info ]; then echo fixture-fw-owner; exit 0; fi\necho unexpected >> '+str(calls)+'\nexit 9\n')
+ setq('P fixture-fw-owner\nM unrelated-pinned\n');run('boot');s=run('status')
+ assert s['phase']=='complete' and s['restored']==['fixture-fw-owner'] and s['manual']==['unrelated-pinned'] and not calls.exists(),s
+ # If a locked user-selected provider is unexpectedly absent, report manual
+ # rather than attempting a stale reinstall (normal generated image has it).
+ apk.write_text('#!/bin/sh\nif [ "$1" = info ]; then echo unrelated-installed; exit 0; fi\necho unexpected >> '+str(calls)+'\nexit 9\n')
+ setq('P fixture-fw-owner\nP ponwrt-firmware-lock\nM unrelated-pinned\n');run('boot');s=run('status')
+ assert s['phase']=='complete' and sorted(s['manual'])==['fixture-fw-owner','ponwrt-firmware-lock','unrelated-pinned'] and not calls.exists(),s
+ print('PASS lock-aware optional restoration of newly built-in packages; no stale lock reinstall or repository requests')
  print('PASS target-bound optional restore: retired direct/pinned roots skipped without APK requests, manually constrained unrelated roots preserved, exact list only, reject unsafe list mode.')

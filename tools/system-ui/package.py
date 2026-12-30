@@ -39,6 +39,7 @@ native_overrides={
  'usr/share/luci/menu.d/luci-mod-system.json':'luci-mod-system',
  'usr/share/rpcd/acl.d/luci-mod-system.json':'luci-mod-system',
  'usr/libexec/package-manager-call':'luci-app-package-manager',
+ 'usr/share/rpcd/acl.d/luci-app-package-manager.json':'luci-app-package-manager',
 }
 # The provider stage must precede this package stage if the V5 NAS payload
 # is present. Import its separately verified provider pins and same-owner

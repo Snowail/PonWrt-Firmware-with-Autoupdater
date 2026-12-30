@@ -62,3 +62,5 @@ def build(name):
             assert not (acl['mode'] & 0o022), (name,entry)
     print('PASS',name,version,'root-owned payload, dependency set, original maintainer hooks;',i['installed-size'],'bytes')
 for n in bases:build(n)
+
+(stage/'pins.txt').write_text(''.join(n+'='+version+'\n' for n in (app,trans)))

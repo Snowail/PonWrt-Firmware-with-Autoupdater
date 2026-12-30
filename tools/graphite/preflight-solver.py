@@ -6,9 +6,10 @@ Do not generate firmware or mutate the user router. Never use fake Provides.
 """
 import argparse,json,os,re,shutil,subprocess,tempfile
 from pathlib import Path
+import firmware_lock
 PARSER=argparse.ArgumentParser()
 PARSER.add_argument('ib',type=Path);PARSER.add_argument('feed',type=Path);PARSER.add_argument('files',type=Path)
-PARSER.add_argument('work',type=Path);PARSER.add_argument('device');PARSER.add_argument('packages');PARSER.add_argument('dirs',type=Path,nargs='+');PARSER.add_argument('--dual',action='store_true');PARSER.add_argument('--tv-work',type=Path);PARSER.add_argument('--doona-work',type=Path)
+PARSER.add_argument('work',type=Path);PARSER.add_argument('device');PARSER.add_argument('packages');PARSER.add_argument('dirs',type=Path,nargs='+');PARSER.add_argument('--dual',action='store_true');PARSER.add_argument('--tv-work',type=Path);PARSER.add_argument('--doona-work',type=Path);PARSER.add_argument('--stage-lock',type=Path);PARSER.add_argument('--verify-lock',type=Path)
 def run(args,**kw):
     return subprocess.run([str(x) for x in args],check=True,text=True,**kw)
 def dump(apk,path):
@@ -93,7 +94,7 @@ def solve(a):
     assert not retired & set(selected),retired&set(selected)
     if a.device=='nokia_xg-040g-md-ubi':
         assert {'kmod-airoha-en7572','kmod-phy-airoha-en8811h','kmod-usb-storage','block-mount','fitblk','fit-check-sign'}<=set(selected),'Nokia MD device profile packages omitted'
-    rows={}
+    rows={}; selected_packages={}
     for name,version in selected.items():
         candidates=[d/f'{name}-{version}.apk' for d in (feed,ib/'packages') if (d/f'{name}-{version}.apk').is_file()]
         assert candidates,(name,version)
@@ -120,6 +121,13 @@ def solve(a):
             assert own_override<=paths,(name,own_override-paths)
             assert not (paths & overrides.keys())-own_override,(name,paths&overrides.keys())
         rows[name]=version
+        selected_packages[name]=data
+    if a.stage_lock:
+        assert not a.verify_lock and a.dual
+        firmware_lock.stage(ib,feed,a.files,a.stage_lock,rows,selected_packages,set(expected.values()),overrides)
+    if a.verify_lock:
+        assert not a.stage_lock and a.dual
+        firmware_lock.verify(ib,feed,a.verify_lock,rows,selected_packages)
     (work/'selected-manifest.txt').write_text(''.join(n+' - '+rows[n]+'\n' for n in sorted(rows)))
     print('PASS signed whole-profile solver and actual selected APK file ownership:',len(rows),'packages;',len(expected),'first-party files;',len(retired),'retired names absent')
 if __name__=='__main__':solve(PARSER.parse_args())

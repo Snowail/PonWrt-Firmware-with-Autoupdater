@@ -31,6 +31,10 @@ CONFIG={
  'firewall':{'lan':sec('zone','lan',0,name='lan',network=['lan'])}}
 PKGS=[{'name':'fixture-extra','version':'1.2.3-r1','description':'Test optional package requiring no firmware changes','file-size':108000,'installed-size':200000,'depends':[]},
  {'name':'fixture-another-long-package-name','version':'2.0.0-r1','description':'A long optional package description to validate responsive width','file-size':1234,'installed-size':2400,'depends':[]}]
+LOCKED_AVAILABLE={'name':'fixture-firmware-owner','version':'2.0-r1','description':'Firmware owned fixture','file-size':2000,'installed-size':2000,'depends':[]}
+LOCK_META={'name':'ponwrt-firmware-lock','version':'1.0-r123','description':'Firmware lock fixture','file-size':2000,'installed-size':2000,'depends':[],'status':['installed']}
+LOCKED_INSTALLED={**LOCKED_AVAILABLE,'version':'1.0-r1','status':['installed']}
+LOCK_MANIFEST={'schema':1,'lock':'ponwrt-firmware-lock','version':'1.0-r123','packages':[{'name':'fixture-firmware-owner','version':'1.0-r1','identity':'Q1fixture','reasons':['synthetic build owner']}]}
 FILES={
  '/proc/sys/kernel/hostname':'MD-fixture\n','/proc/mtd':'dev: size erasesize name\nmtd0: 10000000 00020000 "ubi"\nmtd1: 00040000 00020000 "rootfs_data"\n',
  '/proc/partitions':'major minor #blocks name\n  31  0  262144 mtdblock0\n',
@@ -38,7 +42,7 @@ FILES={
  '/etc/sysupgrade.conf':'/etc/example\n','/etc/ponwrt-update.interval':'weekly\n',
  '/etc/ponwrt-version':'device=nokia_xg-040g-md-ubi\nbuilt=20261228-000000\ndisplay_version=Fixture 6.18.67\n',
  '/etc/ponwrt-update.proxy':'http://192.0.2.5:1080\n',
- '/etc/ponwrt-update.state':'nokia_xg-040g-md-ubi/20261228-000000\n1798400000\nupdate available\nFixture 6.18.68\n',
+ '/etc/ponwrt-update.state':'nokia_xg-040g-md-ubi/20261228-000000\n1798400000\nFixture 6.18.68\nFixture 6.18.68\nfixture-v2\n功能改进\n- 修复 <img src=x onerror=window.bad=1>\n',
  '/etc/passwd':'root:x:0:0:root:/root:/bin/ash\n','/etc/dropbear/authorized_keys':'# initial fixture comment\n'}
 def main():
  p=argparse.ArgumentParser();p.add_argument('--rootfs',type=Path,required=True);p.add_argument('--staged',type=Path,required=True);p.add_argument('--shared',type=Path,required=True);p.add_argument('--chromium',required=True);p.add_argument('--qemu',type=Path);p.add_argument('--screenshots',type=Path);p.add_argument('--only',nargs='*');p.add_argument('--compare-v3-grid',action='store_true');p.add_argument('--search-only',action='store_true');a=p.parse_args()
@@ -81,9 +85,11 @@ def main():
    if exe=='/usr/bin/ponwrt-update-check':
     if argv==['--status']:
      phase=fixture['phase']
-     out=json.dumps({'phase':phase,'version':'Fixture 6.18.68' if phase!='idle' else '', 'bytes':32000000 if phase=='ready' else 8000000 if phase in ('downloading','failed') else 0, 'total':0 if phase=='idle' else 32000000,'error':'Fixture interrupted download' if phase=='failed' else ''})
+     out=json.dumps({'phase':phase,'version':'fixture-v2' if phase!='idle' else '', 'sha256':'a'*64 if phase!='idle' else '', 'bytes':32000000 if phase=='ready' else 8000000 if phase in ('downloading','failed') else 0, 'total':0 if phase=='idle' else 32000000,'error':'Fixture interrupted download' if phase=='failed' else ''})
     elif argv==['--restore-status']:out=json.dumps({'phase':'idle','pending':[],'restored':[],'failed':[],'manual':[],'retired':[],'retryable':False})
     elif argv==['--json']:out=json.dumps({'latest':'fixture','latest_display':'Fixture newer release','current_display':'Fixture 6.18.67','update':1})
+    elif argv and argv[0]=='--flash':
+     assert argv in (['--flash','--expected','fixture-v2:'+'a'*64],['--flash','--restore-packages','--expected','fixture-v2:'+'a'*64]);fixture['phase']='flashing'
    elif exe=='/usr/sbin/ponwrt-uboot':out=json.dumps({'ok':False,'message':'No verified U-Boot backup target in fixture'})
    d={'code':1 if exe=='/sbin/sysupgrade' and argv[:1]==['--test'] else 0,'stdout':out,'stderr':'Fixture invalid image' if exe=='/sbin/sysupgrade' else ''}
   elif obj=='system' and method=='validate_firmware_image':d={'valid':False,'forceable':True,'allow_backup':True}
@@ -111,7 +117,7 @@ def main():
   if path=='/cgi-bin/luci/admin/menu':return r.fulfill(content_type='application/json',body=json.dumps(menu))
   if path=='/cgi-bin/cgi-exec':
    cmd=urllib.parse.parse_qs(r.request.post_data or '').get('command',[''])[0];calls.append(('cgi','exec',cmd))
-   out=PKGS if 'list-available' in cmd else PKGS[:1] if 'list-installed' in cmd else []
+   out=PKGS+[LOCKED_AVAILABLE] if 'list-available' in cmd else [{**PKGS[0],'status':['installed']},LOCKED_INSTALLED,LOCK_META] if 'list-installed' in cmd else LOCK_MANIFEST if 'list-lock' in cmd else []
    return r.fulfill(content_type='text/plain',body=json.dumps(out))
   if path.startswith('/cgi-bin/luci/admin/uci/'):
    calls.append(('native','apply-endpoint',path));fixture['pending']={}
@@ -205,6 +211,19 @@ def main():
     assert '80.00' in page.locator('#ponwrt-overlay-space').inner_text() or '80' in page.locator('#ponwrt-overlay-space').inner_text()
     assert page.locator('input[name=filter_i18n]').count()==3
     assert page.get_by_role('button',name=re.compile('设置代理|Set proxy')).count()==1
+    locked=page.locator('#packages .tr:has-text("fixture-firmware-owner")')
+    assert locked.get_by_role('button',name=re.compile('随固件更新|Updated with firmware')).is_disabled()
+    assert '1.0-r1' in locked.inner_text() and '2.0-r1' not in locked.inner_text()
+    page.locator('[data-mode=installed]').click()
+    page.wait_for_selector('#packages .tr:has-text("ponwrt-firmware-lock")')
+    assert locked.get_by_role('button',name=re.compile('随固件更新|Updated with firmware')).is_disabled()
+    assert page.locator('#packages .tr:has-text("fixture-extra") [data-package="fixture-extra"]').count()==1
+    assert page.locator('#packages .tr:has-text("ponwrt-firmware-lock")').get_by_role('button',name=re.compile('随固件更新|Updated with firmware')).is_disabled()
+    page.locator('[data-mode=updates]').click()
+    assert locked.get_by_role('button',name=re.compile('随固件更新|Updated with firmware')).is_disabled()
+    assert '1.0-r1' in locked.inner_text() and '2.0-r1' not in locked.inner_text()
+    page.locator('[data-mode=available]').click()
+
    if kind in ('basic-backup','pro-backup'):
     page.wait_for_selector('#ponwrt-update')
     page.wait_for_function("document.querySelector('#ponwrt-update').innerText.includes('校验通过，可以刷写') && document.querySelector('#ponwrt-update').innerText.includes('发现新版本')")
@@ -242,17 +261,48 @@ def main():
     page.get_by_role('button',name='取消',exact=True).click()
     assert not [x for x in calls if x[0]=='file' and x[1]=='exec' and '--flash' in x[2].get('params',[])],calls
     if kind=='basic-backup':
+     # Real global notice module, using the fixture's automatic-check cache.
+     old=FILES['/etc/ponwrt-update.state']
+     page.evaluate("L.require('ponwrt.notice').then(n=>n.start())")
+     unread=page.get_by_role('button',name='标记已读',exact=True)
+     unread.wait_for();unread.click()
+     unread.wait_for(state='detached')
+     page.evaluate("L.require('ponwrt.notice').then(n=>n.start())")
+     page.wait_for_timeout(500);assert unread.count()==0
+     FILES['/etc/ponwrt-update.state']=old.replace('fixture-v2','fixture-v3').replace('功能改进','新版本说明')
+     page.evaluate("L.require('ponwrt.notice').then(n=>n.start())");unread.wait_for()
+     page.locator('.alert-message').get_by_role('button',name='查看更新公告',exact=True).click()
+     page.locator('.ponwrt-release-notes').get_by_text('新版本说明',exact=False).wait_for()
+     assert page.locator('.modal').get_by_role('link',name='前往备份与更新',exact=True).get_attribute('href').endswith('/admin/ponwrt/basic/system/backup#ponwrt-update')
+     page.locator('.modal').get_by_role('button',name='关闭',exact=True).click()
+     assert unread.count()==0
+     FILES['/etc/ponwrt-update.state']=old
+    # The protected release text is rendered literally, never as executable HTML.
+    page.locator('#ponwrt-update').get_by_role('button',name='查看更新公告',exact=True).click()
+    page.wait_for_selector('.ponwrt-release-notes')
+    assert '功能改进' in page.locator('.ponwrt-release-notes').inner_text()
+    assert '<img src=x onerror=window.bad=1>' in page.locator('.ponwrt-release-notes').inner_text()
+    assert page.locator('.ponwrt-release-notes img,.ponwrt-release-notes script').count()==0
+    assert not page.evaluate('window.bad||false')
+    page.locator('.modal').get_by_role('button',name='关闭',exact=True).click()
+    if kind=='basic-backup':
+     page.evaluate("L.require('ui').then(ui=>{ui.awaitReconnect=()=>{window.fixtureReconnect=(window.fixtureReconnect||0)+1;ui.hideModal()}})")
      page.get_by_role('button',name='刷写已下载固件',exact=True).click()
+     assert 'SHA-256' in page.locator('.modal').inner_text() and 'a'*64 in page.locator('.modal').inner_text()
      page.get_by_role('button',name='确认刷写',exact=True).click()
-     page.wait_for_function("!document.querySelector('#ponwrt-update button[disabled]') || document.querySelector('#ponwrt-update').innerText.includes('Fixture 6.18.68')")
-     page.wait_for_timeout(300)
-     assert [x[2]['params'] for x in calls if x[0]=='file' and x[1]=='exec' and '--flash' in x[2].get('params',[])]==[['--flash']]
-     page.get_by_role('button',name='刷写已下载固件',exact=True).wait_for()
+     page.wait_for_selector('.modal .spinning')
+     assert not page.evaluate('window.fixtureReconnect||0')
+     assert [x[2]['params'] for x in calls if x[0]=='file' and x[1]=='exec' and '--flash' in x[2].get('params',[])]==[['--flash','--expected','fixture-v2:'+'a'*64]]
+     fixture['phase']='failed'
+     page.get_by_text('刷写任务未完成：Fixture interrupted download',exact=True).wait_for()
+     assert not page.evaluate('window.fixtureReconnect||0')
+     fixture['phase']='ready';page.wait_for_function("!Array.from(document.querySelectorAll('#ponwrt-update button')).find(e=>e.textContent==='刷写已下载固件').disabled",timeout=18000)
      page.get_by_role('button',name='刷写已下载固件',exact=True).click()
-     page.locator('.modal input[type=checkbox]').check()
-     page.get_by_role('button',name='确认刷写',exact=True).click()
-     page.wait_for_timeout(350)
-     assert [x[2]['params'] for x in calls if x[0]=='file' and x[1]=='exec' and '--flash' in x[2].get('params',[])]==[['--flash'],['--flash','--restore-packages']]
+     page.locator('.modal input[type=checkbox]').check();page.get_by_role('button',name='确认刷写',exact=True).click()
+     page.wait_for_selector('.modal .spinning')
+     assert [x[2]['params'] for x in calls if x[0]=='file' and x[1]=='exec' and '--flash' in x[2].get('params',[])]==[['--flash','--expected','fixture-v2:'+'a'*64],['--flash','--restore-packages','--expected','fixture-v2:'+'a'*64]]
+     fixture['phase']='idle';page.wait_for_function('window.fixtureReconnect===1',timeout=14000)
+     fixture['phase']='ready'
     # Simulate only the already-completed upload fixture; actual native form
     # button, validation RPC, sysupgrade --test and blocked Continue are real.
     page.evaluate("L.require('ui').then(ui=>{ui.uploadFile=()=>Promise.resolve({size:102400,sha256sum:'abc'})})")

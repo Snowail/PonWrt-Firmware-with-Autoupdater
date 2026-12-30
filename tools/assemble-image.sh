@@ -219,6 +219,7 @@ PYSTORAGE
     # Independent TV package, not a LuCI embedded player. Build after its actual
     # native and first-party provider APKs, before ephemeral feed signing.
     python3 "$REPO_DIR/tools/ponwrt-tv/stage.py" "$WORK_DIR/ib" "$WORK_DIR/source/files" "$feed" "$module_root/tv"
+    python3 "$REPO_DIR/tools/graphite/stage-firmware-lock.py" "$WORK_DIR/ib/staging_dir/host/bin/apk" "$WORK_DIR/ib/packages" "$WORK_DIR/source/files"
     PACKAGES+=" $(cat "$module_root/tv/pin.txt")"
     rm -f "$WORK_DIR/source/files/www/luci-static/resources/view/ponwrt/device-system.js"
     python3 "$REPO_DIR/tools/graphite/select-first-party.py" retire "$WORK_DIR/source/files" "$module_root/network" "$module_root/services" "$module_root/system" --dual
@@ -280,7 +281,7 @@ if [[ "$first_party" == 1 || "$dual" == 1 ]]; then
     while IFS= read -r f; do
         rel="${f#"$REPO_DIR/tools/"}"; cache_args+=(--lock "first-party-${rel//\//_}=$f")
     done < <(find "$REPO_DIR/tools/network-ui" "$REPO_DIR/tools/service-ui" "$REPO_DIR/tools/basic-services" "$REPO_DIR/tools/system-ui" -type f ! -path '*/__pycache__/*' | LC_ALL=C sort)
-    cache_args+=(--lock "first-party-core=$REPO_DIR/tools/graphite/package-core.py" --lock "first-party-retirement=$REPO_DIR/tools/graphite/select-first-party.py" --lock "first-party-dispatcher=$REPO_DIR/tools/graphite/patch-dispatcher.py" --lock "first-party-solver=$REPO_DIR/tools/graphite/preflight-solver.py")
+    cache_args+=(--lock "first-party-core=$REPO_DIR/tools/graphite/package-core.py" --lock "first-party-retirement=$REPO_DIR/tools/graphite/select-first-party.py" --lock "first-party-dispatcher=$REPO_DIR/tools/graphite/patch-dispatcher.py" --lock "first-party-solver=$REPO_DIR/tools/graphite/preflight-solver.py" --lock "firmware-lock-generator=$REPO_DIR/tools/graphite/firmware_lock.py" --lock "firmware-lock-backup=$REPO_DIR/tools/graphite/stage-firmware-lock.py")
 fi
 # Compile only static, immutable UI labels from staged LuCI sources and
 # candidate userland APKs. Runtime menu ACL/dependency filtering is retained.
@@ -299,9 +300,17 @@ if [[ "$first_party" == 1 || "$dual" == 1 ]]; then
     python3 "$REPO_DIR/tools/graphite/select-first-party.py" verify "$WORK_DIR/source/files" "${module_dirs[@]}" "${dual_args[@]}"
     PACKAGES="$(python3 "$REPO_DIR/tools/graphite/select-first-party.py" select "$WORK_DIR/source/files" "${module_dirs[@]}" --packages "$PACKAGES" "${dual_args[@]}")"
     printf '%s\n' "$PACKAGES" > "$module_root/selected-package-roots.txt"
-    bash "$REPO_DIR/tools/apk-proxy/sign-feed.sh" "$WORK_DIR/ib" "$WORK_DIR/proxy-userspace"
     tv_args=(); [[ "$dual" == 0 ]] || tv_args=(--tv-work "$module_root/tv" --doona-work "$module_root/doona")
-    python3 "$REPO_DIR/tools/graphite/preflight-solver.py" "$WORK_DIR/ib" "$feed" "$WORK_DIR/source/files" "$module_root/solver" "$PONWRT_DEVICE" "$PACKAGES" "${module_dirs[@]}" "${dual_args[@]}" "${tv_args[@]}"
+    lock_args=()
+    if [[ "$dual" == 1 ]]; then
+        bash "$REPO_DIR/tools/apk-proxy/sign-feed.sh" "$WORK_DIR/ib" "$WORK_DIR/proxy-userspace" \
+            python3 "$REPO_DIR/tools/graphite/preflight-solver.py" "$WORK_DIR/ib" "$feed" "$WORK_DIR/source/files" "$module_root/solver-unlocked" "$PONWRT_DEVICE" "$PACKAGES" "${module_dirs[@]}" "${dual_args[@]}" "${tv_args[@]}" --stage-lock "$module_root/firmware-lock"
+        PACKAGES+=" $(cat "$module_root/firmware-lock/pin.txt")"
+        lock_args=(--verify-lock "$module_root/firmware-lock")
+    else
+        bash "$REPO_DIR/tools/apk-proxy/sign-feed.sh" "$WORK_DIR/ib" "$WORK_DIR/proxy-userspace"
+    fi
+    python3 "$REPO_DIR/tools/graphite/preflight-solver.py" "$WORK_DIR/ib" "$feed" "$WORK_DIR/source/files" "$module_root/solver" "$PONWRT_DEVICE" "$PACKAGES" "${module_dirs[@]}" "${dual_args[@]}" "${tv_args[@]}" "${lock_args[@]}"
 fi
 bash "$REPO_DIR/tools/fetch-pinned-github.sh" immortalwrt/luci "$luci_pin" "modules/luci-base/htdocs/luci-static/resources/luci.js" "$WORK_DIR/luci-loader.js"
 node "$REPO_DIR/tests/test-luci-cache-loader.js" "$WORK_DIR/luci-loader.js" "$header" "$cache_manifest"
@@ -330,6 +339,14 @@ mapfile -t keep_rules < <(find "$WORK_DIR/ib/build_dir" -path '*/root-*/lib/upgr
 [[ ${#keep_rules[@]} == 1 ]] || { echo 'Missing or ambiguous updater backup rules in rootfs'; exit 1; }
 cmp "$REPO_DIR/overlay/lib/upgrade/keep.d/ponwrt-update" "${keep_rules[0]}"
 rootfs="${keep_rules[0]%/lib/upgrade/keep.d/ponwrt-update}"
+if [[ "$dual" == 1 ]]; then
+    for rel in usr/share/ponwrt/firmware-lock.json usr/share/ponwrt/firmware-lock.names usr/share/ponwrt/firmware-lock.version; do
+        cmp "$module_root/firmware-lock/payload/$rel" "$rootfs/$rel"
+        [[ $(stat -c %a "$rootfs/$rel") == 644 ]]
+    done
+    grep -Fxq "$(tr -d '\n' < "$module_root/firmware-lock/pin.txt")" "$rootfs/etc/apk/world"
+    python3 "$REPO_DIR/tools/graphite/firmware_lock.py" verify-installed "$rootfs" "$module_root/firmware-lock"
+fi
 for script in "$REPO_DIR/tools/uci-defaults/"*; do
     if [[ "$first_party" == 1 || "$dual" == 1 ]]; then
         case "${script##*/}" in

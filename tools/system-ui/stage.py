@@ -126,7 +126,7 @@ def basic_flash(s):
                     E('div',{'class':'pg-basic-update-state'},[E('small',{},'下载与校验'),jobBadge]),
                     progress,meterRow
                 ]),
-                actionRow(btnCheck,btnDownload,btnFlash)
+                actionRow(btnCheck,btnNotes,btnDownload,btnFlash)
               ]),
           E('div', {'class':'pg-basic-update-support'}, [
             pgBasic.card(pgBasic.taskTitle('settings','更新设置'),null,[
@@ -233,6 +233,14 @@ def stage(apk,base,files,pin):
           write(f,rel,json.dumps(d,ensure_ascii=False,indent=2)+'\n')
         elif (f/rel).exists() and n=='luci-app-package-manager':
           write(f,rel,(root/rel).read_text())
+      # The lock status is read-only, scoped to the exact native role.
+      pkg_acl='usr/share/rpcd/acl.d/luci-app-package-manager.json'
+      acl=json.loads((root/pkg_acl).read_text())
+      read=acl['luci-app-package-manager']['read']['file']
+      check(read['/usr/libexec/package-manager-call list-installed']==['exec'] and
+            '/usr/libexec/package-manager-call list-lock' not in read, 'package ACL drift')
+      read['/usr/libexec/package-manager-call list-lock']=['exec']
+      write(f,pkg_acl,json.dumps(acl,ensure_ascii=False,indent=2)+'\n')
       # Copy custom, common key import/reboot before restoring native Pro pages.
       for n in ('sshkeys','reboot'):
         src=f/(VIEW+'system/'+n+'.js');check(src.is_file(),'missing reviewed basic '+n)
