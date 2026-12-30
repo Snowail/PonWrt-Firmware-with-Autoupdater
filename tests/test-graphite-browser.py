@@ -44,9 +44,11 @@ def merge_tree(root,staged):
         n=node(tree,required)
         assert n.get('action'),f'Missing generated V4 menu {required}; supply the staged module tree with --staged'
     # VPN's real native parent has a firstchild page with existing ACL; no
-    # added subgroup title. Preserve unrelated legitimate third-party layers.
+    # added subgroup title. All service-like extensions share one flat group.
     node(tree,'admin/nas').update(title='Fixture storage group',action={'type':'firstchild'},satisfied=True)
     node(tree,'admin/nas/fixture-storage').update(title='Fixture storage extension',action={'type':'view','path':'fixture-native'},satisfied=True)
+    node(tree,'admin/services/fixture-legacy').update(title='Fixture OpenClash',order=93,action={'type':'firstchild'},satisfied=True)
+    node(tree,'admin/services/fixture-legacy/config').update(title='Fixture legacy configuration',action={'type':'call','module':'luci.dispatcher','function':'invoke_cbi_action','parameters':['fixture']},satisfied=True)
     return tree
 
 # A real LuCI form.SectionValue is used to exercise shared Graphite CSS in an
@@ -301,14 +303,14 @@ def main():
             page.get_by_role('button',name='切换界面模式').click()
             assert page.evaluate("window.sameDocument===1 && localStorage.getItem('ponwrt.mode')==='pro'")
             assert_categories()
-            for path in (APP,'admin/network/network','admin/system/flash','admin/system/package-manager','admin/status/processes','admin/pon/connections'):assert link(path).count()==1,path
+            for path in (APP,'admin/services/fixture-legacy','admin/network/network','admin/system/flash','admin/system/package-manager','admin/status/processes','admin/pon/connections'):assert link(path).count()==1,path
             assert link(DENIED).count()==0 and not page.locator('#pg-navigation .pg-nav-link[href*="/admin/ponwrt/basic/"]').count()
             assert page.locator('#pg-sidebar-bottom .pg-side-stats').count()==1
             assert len([x for x in page.evaluate("L.require('poll').then(p=>p.queue.map(x=>x.i))") if x==1])==1
-            category('服务').click();assert link(APP).is_visible()
+            category('服务').click();assert link(APP).is_visible() and link('admin/services/fixture-legacy').is_visible()
             assert link('admin/vpn/zerotier').count()==1 and link('admin/vpn/zerotier').is_visible()
             assert not page.locator('.pg-nav-subgroup').filter(has_text=re.compile(r'^VPN$',re.I)).count()
-            assert page.locator('.pg-nav-subgroup').filter(has_text='Fixture storage group').count()==1
+            assert page.locator('.pg-nav-subgroup').count()==0
             assert link('admin/nas/fixture-storage').is_visible()
             page.get_by_role('button',name='芯片端口',exact=True).click()
             assert page.get_by_role('button',name='芯片端口',exact=True).evaluate("e=>e.classList.contains('anpu-pill-on')")

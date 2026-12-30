@@ -26,11 +26,13 @@ function assess(path,n,first){
  // Syntax/engine check only, not proof the runtime app conforms to Graphite UI.
  if(a?.type==='view'&&viewPath.test(a.path)&&!a.path.split('/').some(s=>s==='.'||s==='..'||!s))
    return {allow:true,builtin:false,kind:t('原生 JS 界面，尚未验证','Native JS view, unverified')};
- return {allow:false,builtin:false,kind:t('旧版或未知界面引擎，不自动打开','Legacy or unknown view engine; not opened automatically')};
+ if(a?.type==='template'||a?.type==='cbi'||a?.type==='form'||a?.type==='call'&&a.module==='luci.dispatcher'&&['invoke_cbi_action','invoke_form_action'].includes(a.function))
+  return {allow:true,builtin:false,kind:t('传统 LuCI 界面 · 专业模式','Legacy LuCI page · Professional mode')};
+ return {allow:false,builtin:false,kind:t('非页面入口，请通过所属应用使用','Non-page action; use its application')};
 }
 function packageAssessment(p){
  if(p.luaController)
-  return {kind:t('存在旧 Lua 控制器，不参与菜单发现','Legacy Lua controller; excluded from menu discovery'),warning:true};
+  return {kind:t('包含传统 Lua 控制器 · 专业模式','Legacy Lua controller · Professional mode'),warning:true};
  if(p.nativeCBI||p.legacyTemplate||p.legacyRoutes>0||p.pluginProvider)
   return {kind:t('含旧版模板/CBI/插件或非 view 入口，不能保证兼容','Legacy templates/CBI/plugins or non-view routes; compatibility not assured'),warning:true};
  if(p.jsRoutes>0&&p.jsFiles&&p.invalidMenus===0)
@@ -44,7 +46,7 @@ return view.extend({
   const pkg=authorizedAction(tree,t('管理软件包','Manage packages'),'admin/system/package-manager','box',true);
   const n=safeRoute(target)?nav(tree,target):null;
   const first=new Map(info?.ok&&Array.isArray(info.firstParty)?info.firstParty.filter(x=>safeRoute(x.route)).map(x=>[x.route,x]):[]);
-  const msg=t('基于实际已安装 APK 数据和静态菜单声明检查。不会执行未知扩展代码、加载 Lua 控制器来探测，也不保证任意扩展可正常工作。','Checks actual installed APK metadata and static route declarations. It never executes unknown extensions or loads Lua controllers to probe compatibility; arbitrary extensions are not guaranteed to work.');
+  const msg=t('查看已安装 APK 和 LuCI 授权入口；传统和现代扩展均可在专业模式打开。','Inspect installed APKs and authorized LuCI routes; modern and legacy pages are available in Professional mode.');
   const unavailable=info?.ok
    ?info.partial?t('扫描达到安全上限或部分声明不可读；以下仅是已核验部分。','Scan reached a bound or some declarations were unreadable; results are partial.')
     :!info.romAvailable?t('未读取到不可变固件内置定义，不能确认首方入口。','Immutable firmware definitions unavailable; built-in routes cannot be confirmed.'):''
@@ -85,7 +87,7 @@ return view.extend({
      card(t('安装清单','Installed packages'),t('实际安装的 luci-app-*，包括无菜单的旧版应用。未验证不等于已知不兼容。','Actually installed luci-app-* packages, including legacy apps without a menu. Unverified does not mean proven incompatible.'),
       [el('div',{class:'pg-maint-metrics'},metric(t('已安装扩展','Installed extensions'),info?.ok?String(apps.length):'—'),metric(t('需要检查','Needs review'),info?.ok?String(apps.filter(p=>packageAssessment(p).warning).length):'—')),
        ...rows,!rows.length&&info?.ok?el('p',{class:'pg-muted'},t('未发现已安装第三方 LuCI 应用。','No installed third-party LuCI apps found.')):null]),
-     card(t('未验证或旧版授权入口','Unverified or legacy authorized routes'),t('现代 JS 扩展只有在明确选择继续时才打开。旧版引擎不自动启动。','Modern JS extensions open only after an explicit choice. Legacy engines are not launched automatically.'),[filter,list]),
+     card(t('未验证或旧版授权入口','Unverified or legacy authorized routes'),t('检查现代 JS 与传统 LuCI 页面；实际功能仍由软件包提供。','Review modern JS and traditional LuCI pages; functionality is provided by the installed package.'),[filter,list]),
      card(t('固件内置入口','Firmware-integrated routes'),t('只匹配不可变固件菜单定义和相同已装包版本；这不是运行中所有文件的完整性证明。','Matches immutable firmware route definitions and the same installed package version; this is not full runtime file attestation.'),[builtinDetails])
    ];
   }

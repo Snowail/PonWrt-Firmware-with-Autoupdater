@@ -79,7 +79,6 @@ function nativeGroups(tree,hasPlugins){
   }
   if(!rows.length&&top.action?.type&&top.action.type!=='firstchild'&&visible(tree,base))rows.push([base,groupIcons[top.name]||'box',_(top.title)]);
   if(rows.length){
-   if(groupIndex===3&&!['services','vpn'].includes(top.name))rows[0].push(_(top.title));
    groups[groupIndex][1].push(...rows);
   }
  }
@@ -129,7 +128,8 @@ function searchRoutes(tree,hasPlugins){
  function visit(path,group,icon,crumb,mode,depth=0){
   if(depth>6||!visible(tree,path)||hiddenNative.has(path)&&path!==HOME&&path!=='admin/status/npu'&&path!=='admin/pon/setup')return;
   const node=lookup(tree,path),type=node?.action?.type;
-  if(!node||!['view','firstchild','alias'].includes(type))return;
+  const legacyPage=type==='template'||type==='cbi'||type==='form'||type==='call'&&node?.action?.module==='luci.dispatcher'&&['invoke_cbi_action','invoke_form_action'].includes(node.action.function);
+  if(!node||!['view','firstchild','alias'].includes(type)&&!(mode==='pro'&&legacyPage))return;
   if(type==='alias'&&typeof node.action.path==='string'&&!visible(tree,node.action.path))return;
   const effective=routes.isShared(path)?'shared':mode;
   const label=crumb.at(-1),key=effective+'\0'+path;

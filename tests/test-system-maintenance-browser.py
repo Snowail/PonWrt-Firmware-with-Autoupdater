@@ -33,7 +33,8 @@ BOOT=r"""(async (cfg)=>{
  function get(name,alias={}) {if(M[name])return M[name];const source=cfg.src[name];if(!source)throw Error(name);const deps={...builtins,...alias};const mod=new Function(...Object.keys(deps),source)(...Object.values(deps));M[name]=mod;return mod;}
  const icons=get('ponwrt/icons');
  const page=get('ponwrt/page',{icons});
- const m=get('ponwrt/maintenance',{page,icons});
+ const controls=get('ponwrt/controls',{icons});
+ const m=get('ponwrt/maintenance',{page,icons,controls});
  const logs=get('ponwrt/logs',{m});
  window.openPage=async (n,w=true,deny=false)=>{F.write=w;F.deny=deny;const v=get(n,{m,logs});const args=await v.load();const p=await v.render(args);
  document.getElementById('view').replaceChildren(p);return document.getElementById('view').innerText;};
@@ -49,7 +50,7 @@ BOOT=r"""(async (cfg)=>{
 def main():
  p=argparse.ArgumentParser();p.add_argument('--rootfs',type=pathlib.Path,required=True);p.add_argument('--shared',type=pathlib.Path,required=True);p.add_argument('--chromium',required=True);p.add_argument('--screens',type=pathlib.Path);a=p.parse_args()
  native=a.rootfs/'www/luci-static';modules=['ponwrt/maintenance','ponwrt/logs','ponwrt/native-maintenance','view/ponwrt/administration','view/ponwrt/compatibility','view/system/sshkeys','view/system/crontab','view/system/startup','view/system/reboot','view/system/repokeys','view/system/plugins','view/status/processes','view/status/syslog','view/status/dmesg']
- source={n:(R/(n+'.js')).read_text() for n in modules};source.update({n:(a.shared/(n+'.js')).read_text() for n in ['ponwrt/page','ponwrt/icons']})
+ source={n:(R/(n+'.js')).read_text() for n in modules};source.update({n:(a.shared/(n+'.js')).read_text() for n in ['ponwrt/page','ponwrt/icons','ponwrt/controls']})
  def node(title='',action=None,ok=True,children=None):return {'title':title,'action':action or {'type':'firstchild'},'satisfied':ok,'children':children or {}}
  children={'system':node(children={'admin':node('Admin',children={'password':node('Password',{'type':'view','path':'system/password'}),'sshkeys':node('SSH'),'dropbear':node('SSH listen',ok=False)}),'package-manager':node('Software'),'compatibility':node('Compatibility'),'flash':node('Backup')}),'services':node(children={'old':node('Legacy',{'type':'cbi','path':'old'}),'new':node('Modern',{'type':'view','path':'myapp/config'}),'secret':node('Hidden',{'type':'view','path':'secret/password'},ok=False)})}
  menu={'children':{'admin':node(children=children)}}
@@ -89,12 +90,12 @@ def main():
   op('view/status/dmesg');assert 'kernel warning' in page.locator('pre.pg-maint-log').inner_text()
   op('view/system/plugins');assert 'unknown.js' in page.locator('#view').inner_text()
   page.evaluate("history.replaceState({},'', '/')");op('view/ponwrt/compatibility')
-  txt=page.locator('#view').inner_text();assert 'luci-app-controller-only' in txt and '不参与菜单发现' in txt and 'luci-app-modern' in txt
+  txt=page.locator('#view').inner_text();assert 'luci-app-controller-only' in txt and '包含传统 Lua 控制器' in txt and 'luci-app-modern' in txt
   assert page.locator('details summary').inner_text().endswith('(1)')
   assert page.locator('.pg-maint-compat').inner_text().find('Password')==-1
   page.evaluate("history.replaceState({},'', '?route=admin/system/admin/password')");op('view/ponwrt/compatibility');assert not page.get_by_role('button',name='打开内置功能').is_disabled()
   page.evaluate("history.replaceState({},'', '?route=admin/services/new')");op('view/ponwrt/compatibility');assert not page.get_by_role('button',name='我了解风险，打开已安装扩展').is_disabled()
-  page.evaluate("history.replaceState({},'', '?route=admin/services/old')");op('view/ponwrt/compatibility');assert page.get_by_role('button',name='我了解风险，打开已安装扩展').is_disabled()
+  page.evaluate("history.replaceState({},'', '?route=admin/services/old')");op('view/ponwrt/compatibility');assert not page.get_by_role('button',name='我了解风险，打开已安装扩展').is_disabled()
   page.evaluate("history.replaceState({},'', '?route=admin/services/secret')");op('view/ponwrt/compatibility');assert '无法访问' in page.locator('#view').inner_text()
   op('view/system/repokeys');assert page.get_by_role('button',name='移除').is_disabled()
   op('view/system/reboot');click('重新启动');assert not page.evaluate("_fixture.calls.some(a=>a[0]==='rpc'&&a[2]==='reboot')");click('取消')
