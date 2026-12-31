@@ -24,7 +24,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   check:
-    if: github.repository == 'Snowail/PonWrt-Firmware-with-Autoupdater'
+    if: github.repository_id == '1439298586'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions: {contents: read, actions: read}

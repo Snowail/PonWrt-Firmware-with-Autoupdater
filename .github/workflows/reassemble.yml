@@ -32,7 +32,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   plan:
-    if: github.repository == 'Snowail/PonWrt-Firmware-with-Autoupdater' && github.ref == 'refs/heads/main'
+    if: github.repository_id == '1439298586' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
