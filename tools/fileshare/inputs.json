@@ -1,0 +1,82 @@
+{
+  "schema": 1,
+  "arch": "aarch64_cortex-a53",
+  "key_sha256": "e4c8d058e46468b06c6bfedc858f0d90ddb36e00a42bbfe30b4e79569fe4121b",
+  "repositories": {
+    "packages": {
+      "url": "https://downloads.immortalwrt.org/snapshots/packages/aarch64_cortex-a53/packages",
+      "sha256": "4bd83fc28c34d3946177aff75ebb695b3ca7f4a1e6bf5d4e05f679f860fe8959"
+    },
+    "base": {
+      "url": "https://downloads.immortalwrt.org/snapshots/packages/aarch64_cortex-a53/base",
+      "sha256": "59ee98bf2fa72d006456154bd4ed756efc0bb62a18207b6ef1418225f3b0aaac"
+    }
+  },
+  "packages": [
+    {
+      "name": "vsftpd",
+      "version": "3.0.5-r10",
+      "repository": "packages",
+      "size": 45612,
+      "sha256": "46ece729870181aae5fd6ab7a968f81545556c86a81f2e6f90cff4c6fb33ef59",
+      "hashes": "fee4db3efe69336f1c95f9470e723b1fd47c413cf85b0667ebdb7de2200295aa",
+      "depends": [
+        "libc",
+        "libuci20250120"
+      ],
+      "smb": false
+    },
+    {
+      "name": "ksmbd-server",
+      "version": "3.5.7-r1",
+      "repository": "packages",
+      "size": 133031,
+      "sha256": "8b6940144903ebfb8c482f7fbae6109c3452d7ad005359099f47c3b9fdaa3974",
+      "hashes": "f013335a41d26b1b233560559cbe8df34a5295fe95a800100685b79d6a7b3c26",
+      "depends": [
+        "kmod-fs-ksmbd",
+        "libc",
+        "libnl-core200",
+        "libnl-genl200"
+      ],
+      "smb": true
+    },
+    {
+      "name": "libnl-core200",
+      "version": "3.12.0-r2",
+      "repository": "base",
+      "size": 44966,
+      "sha256": "7e71b0e008b8ceb89fae619b4440f24d6e87b1fe98b3dbbf59adb6e5b8c90039",
+      "hashes": "3182db441f03789f576287ec912cd4bf43fccd344471fcdb15e8197d21fc8435",
+      "depends": [
+        "libc",
+        "libpthread"
+      ],
+      "smb": true
+    },
+    {
+      "name": "libnl-genl200",
+      "version": "3.12.0-r2",
+      "repository": "base",
+      "size": 9050,
+      "sha256": "2f08a72ce50ea784e6f4e6a3c90a43295791e7f773bb369f7909eef4b2ac8d8b",
+      "hashes": "4b074ee26fc5f351107df63021b45629f2ce124a0293785bf4ea980c1f741c6d",
+      "depends": [
+        "libc",
+        "libnl-core200"
+      ],
+      "smb": true
+    }
+  ],
+  "ponwrt_pin": "c2dec6dfb81255ba739eec13f186573318316fb8",
+  "native_payload_sha256": {
+    "etc/config/vsftpd": "bf66d5c9ba4ed284d31f58c2c9e5483df10759a65e92632b047e583f388dae42",
+    "etc/init.d/vsftpd": "8bf5966681cf6f91dec2bf5abe3932fbf341a1ff5b00fe617ba24b2fdae19683",
+    "etc/config/ksmbd": "9cf43e11524752a960a4bc129dd251d94a34bd0acfd336e8f7e7d68f33d3bb68",
+    "etc/init.d/ksmbd": "7e9ae94daa7917471aac89dee87459e773870f53747aedf150a68ec2110964d5"
+  },
+  "daemon_sha256": {
+    "usr/sbin/vsftpd": "0f49fc948c9b28c3a42eb003a67c256a6713820c6688592d45eacb2e9f2bb521",
+    "usr/libexec/ksmbd.tools": "7be1fdcc58abe1977a03f9f0aee83de0058e390b672bee42bf25d85c8a6985a3"
+  }
+}

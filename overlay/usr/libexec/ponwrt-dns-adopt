@@ -1,0 +1,92 @@
+#!/usr/bin/lua5.1
+-- Conservative first-boot adoption; idempotent native-rule reconciliation on reload.
+local M,F,U,IP=require('luci.ponwrt_dns'),require('nixio.fs'),require('ubus'),require('luci.ip')
+local c=require('uci').cursor()
+local pending=c:changes();if pending and next(pending) then os.exit(0) end
+local function all(pkg)
+ local out={};local ok=c:foreach(pkg,nil,function(s) out[#out+1]=s end)
+ return ok and out or {}
+end
+local function rows(pkg,t) local out={};for _,s in ipairs(all(pkg)) do if s['.type']==t then out[#out+1]=s end end;return out end
+local reconcile=arg[1]=='--reconcile'
+if arg[1] and not reconcile then os.exit(1) end
+local dae=c:get('dae','config','enabled')
+if dae~='0' then
+ if not reconcile then os.exit(0) end
+ local path=c:get('dae','config','config_file') or '/etc/dae/config.dae'
+ if not path:match('^/etc/dae/[%w_./%-]+%.dae$') or path:find('..',1,true) then os.exit(0) end
+ local st=F.lstat(path);if not st or st.type~='reg' or st.uid~=0 or st.size>524288 then os.exit(0) end
+ local text=F.readfile(path);if not require('luci.ponwrt_dae_guard').check(text) then os.exit(0) end
+end
+for _,n in ipairs({'custom.conf','address.conf','blacklist-ip.conf','domain-forwarding.list','domain-block.list'}) do
+ local file='/etc/smartdns/'..n
+ if F.lstat(file) then
+  local st=F.lstat(file);if st.type~='reg' or st.uid~=0 or st.size>524288 then os.exit(0) end
+  local text=F.readfile(file);if not text then os.exit(0) end
+  for line in text:gmatch('[^\r\n]+') do if line:match('^%s*[^#%s]') then os.exit(0) end end
+ end
+end
+local conn=U.connect()
+local dump={}
+if conn then
+ local service=conn:call('service','list',{name='dae'}) or {}
+ for _,instance in pairs(service.dae and service.dae.instances or {}) do if instance.running then
+  if not reconcile then os.exit(0) end
+  local path=c:get('dae','config','config_file') or '/etc/dae/config.dae';local st=F.lstat(path)
+  if not path:match('^/etc/dae/[%w_./%-]+%.dae$') or path:find('..',1,true) or not st or st.type~='reg' or st.uid~=0 or st.size>524288 or not require('luci.ponwrt_dae_guard').check(F.readfile(path)) then os.exit(0) end
+ end end
+ dump=conn:call('network.interface','dump',{}) or {}
+end
+local localaddrs={}
+local lan=c:get_all('network','lan') or {}
+for _,k in ipairs({'ipaddr','ip6addr'}) do for _,v in ipairs(M.list(lan[k])) do localaddrs[#localaddrs+1]=v:match('^[^/]+') end end
+local _,blocked=M.learn(dump,IP,localaddrs)
+local existing=rows('smartdns','ponwrt-policy')
+local plan
+if not reconcile and #existing==0 then plan=M.planLegacy(all('smartdns'),rows('dhcp','dnsmasq'),IP,blocked) elseif reconcile and #existing==1 then plan=M.planReconcile(all('smartdns'),rows('dhcp','dnsmasq'),IP,blocked) end
+if not plan then os.exit(0) end
+-- Read exact regular root-owned configs before changing either package.
+local saved={}
+for _,pkg in ipairs({'smartdns','dhcp'}) do
+ local file='/etc/config/'..pkg;local st=F.lstat(file)
+ if not st or st.type~='reg' or st.uid~=0 or st.nlink~=1 or st.size>1048576 then os.exit(0) end
+ local contents=F.readfile(file);if not contents then os.exit(0) end
+ saved[pkg]={file=file,data=contents,mode=tostring(st.modedec)}
+end
+local function restore()
+ local good=true
+ for _,pkg in ipairs({'smartdns','dhcp'}) do
+  pcall(function() c:revert(pkg) end)
+  local data=saved[pkg];local tmp=data.file..'.ponwrt-dns-rollback'
+  if F.lstat(tmp) or not F.writefile(tmp,data.data) or not F.chmod(tmp,data.mode) or not F.rename(tmp,data.file) then good=false end
+ end
+ return good
+end
+local function must(v) if not v then error('uci operation failed') end end
+local ok=pcall(function()
+ if plan.reconcile then
+  for _,r in ipairs(plan.adds) do local sid=c:add('smartdns','ponwrt-rule');must(sid);for k,v in pairs(r) do must(c:set('smartdns',sid,k,v)) end end
+  for _,u in ipairs(plan.updates) do if u.enabled then must(c:set('smartdns',u.sid,'enabled',u.enabled)) end;if u.remove_scope then must(c:delete('smartdns',u.sid,'local_scope')) end end
+ else
+ must(c:set('smartdns',plan.main,'enabled','1'))
+ must(c:set('smartdns',plan.main,'dualstack_ip_selection',plan.dual))
+ must(c:set('smartdns',plan.main,'conf_files',{'/etc/ponwrt-smartdns-failclosed.conf','/tmp/ponwrt-dns/managed.conf'}))
+ for _,r in ipairs(plan.native) do must(c:delete('smartdns',r['.name'])) end
+ must(c:set('smartdns','ponwrt_policy','ponwrt-policy'));for k,v in pairs({enabled='1',learned='1',presets_initialized='1'}) do must(c:set('smartdns','ponwrt_policy',k,v)) end
+ for _,r in ipairs(plan.upstreams) do local sid=c:add('smartdns','ponwrt-upstream');must(sid);for k,v in pairs(r) do must(c:set('smartdns',sid,k,v)) end end
+ for _,r in ipairs(plan.rules) do local sid=c:add('smartdns','ponwrt-rule');must(sid);for k,v in pairs(r) do must(c:set('smartdns',sid,k,v)) end end
+ end
+ must(c:set('dhcp',plan.dns,'server',plan.server))
+ must(c:set('dhcp',plan.dns,'noresolv','1'))
+ must(c:set('dhcp',plan.dns,'resolvfile','/etc/ponwrt-smartdns-empty.resolv'))
+ must(c:save('smartdns'));must(c:save('dhcp'))
+ must(c:commit('smartdns'));must(c:commit('dhcp'))
+ -- Static failclosed config exists even if /tmp creation fails. Restore
+ -- original exact configurations if generating usable managed state fails.
+ if not reconcile then must(os.execute('/usr/bin/flock -w 8 /var/lock/ponwrt-dns.lock /usr/libexec/ponwrt-dns-sync; r=$?; [ "$r" = 0 ] || [ "$r" = 10 ]')==0) end
+end)
+if not ok then
+ if not restore() then io.stderr:write('PonWrt DNS migration rollback requires attention\n') else io.stderr:write('PonWrt DNS migration rolled back\n') end
+ os.exit(1)
+end
+os.exit(10)

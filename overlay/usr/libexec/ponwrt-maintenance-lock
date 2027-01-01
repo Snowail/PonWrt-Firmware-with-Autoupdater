@@ -1,0 +1,12 @@
+# sourced with fixed FD 8. Root-only path; no writes to any flash volumes.
+ponwrt_maintenance_lock() {
+ local path=/tmp/ponwrt-maintenance-lock
+ [ "$(id -u)" = 0 ] || return 1
+ [ ! -L "$path" ] || return 1
+ if [ ! -e "$path" ]; then (umask 077; set -C; : > "$path") 2>/dev/null || true; fi
+ [ -f "$path" ] && [ ! -L "$path" ] || return 1
+ set -- "$1" $(ls -ldn "$path")
+ [ "$2" = -rw------- ] && [ "$4" = 0 ] || return 1
+ exec 8<>"$path" || return 1
+ case "$1" in exclusive) flock -n -x 8;; shared) flock -n -s 8;; *) return 1;; esac
+}

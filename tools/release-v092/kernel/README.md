@@ -1,0 +1,6 @@
+# Linux 6.18.67 内核补丁来源
+
+1. [OpenONU pinned 953](https://github.com/OpenONU/OpenONU/blob/233d68ff4cac388f5f2771e16e7750dc91735ceb/target/linux/airoha/patches-6.18/953-net-airoha-ppe-sync-mtu-and-updmem-across-all-ppes.patch), unchanged GPL Linux kernel patch, upstream blob 16cec736a681be3ca7414d322fa11c5d2b3254cf. Programs every SoC PPE instance for fixed per-GDM egress MTU and SMAC UPDMEM. No dynamic IPv6 shared SMAC slots / OpenONU 952, no L2B / flow fallback.
+2. SkyHigh readiness confirmation (Linux GPL-2.0 core and driver, original authors credited). [SkyHigh AN223239 / 002-23239](https://www.skyhighmemory.com/download/002-23239%20-%20SPI%20NAND%20Robust%20Read%20Method.pdf) section 3 recommends two consecutive C0h OIP=0 reads. [OpenWrt PR 24847 revision 93cd14a](https://github.com/openwrt/openwrt/commit/93cd14a9b7d3866d92575e36c480c4f922526dc6), partially tested but not merged/proven long-term. This adaptation preserves polling/offload, flags only four S35ML0xG3 part IDs, confirms a second ready sample within a single original 400ms monotonic budget; no unverified 15µs delay, no other NAND/ECC/BMT changes. Initial reset before SPI NAND identification remains unchanged.
+
+两目标独立生成 r2 ABI、BTF、模块和 DTB。原始补丁内容及上游作者/许可证保留；适用范围由补丁及设备树限定。

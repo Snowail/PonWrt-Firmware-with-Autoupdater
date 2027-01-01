@@ -2,7 +2,7 @@
 # Only repository-scoped configuration is changed. Private key never enters Git.
 [CmdletBinding()] param([string]$Directory = (Join-Path $HOME '.ponwrt-lucky-signing'))
 $ErrorActionPreference='Stop'
-$repo='Snowail/PonWrt-Firmware-with-Autoupdater'
+$repo='Snowail/PonWrt-Graphite'
 function Checked([scriptblock]$operation) { & $operation; if ($LASTEXITCODE -ne 0) {throw "Command failed (exit $LASTEXITCODE). No key will be replaced."} }
 Get-Command openssl,gh -ErrorAction Stop | Out-Null
 Checked {gh auth status --hostname github.com}

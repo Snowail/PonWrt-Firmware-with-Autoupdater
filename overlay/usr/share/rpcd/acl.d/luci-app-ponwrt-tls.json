@@ -1,0 +1,1 @@
+{"luci-app-ponwrt-tls":{"description":"Read local management certificate status or only the public CA; explicitly enable, renew or toggle redirect","read":{"ubus":{"ponwrt.tls":["status","ca_public"]}},"write":{"ubus":{"ponwrt.tls":["enable","renew","redirect"]}}}}

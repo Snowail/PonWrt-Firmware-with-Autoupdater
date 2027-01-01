@@ -1,0 +1,5 @@
+# IPTV derivative source notice
+
+The network/VLAN layout and bridge-forward policy originate in [pbs05/openwrt-pon-userspace/luci-app-iptv 0.1.0-r1](https://github.com/pbs05/openwrt-pon-userspace/tree/cce9d756742487b378749c606b30e13ee9b0f093/luci-app-iptv), Apache-2.0. The original license is included as LICENSE; the exact source lock is in `tools/iptv-ui/upstream.json`. This derivative implements the configured network modes, authenticated channel management and native client export. Upstream attribution remains unchanged.
+
+The 1.0 multiport, tagged handoff and dual-stack multicast design was informed by the Apache-2.0 [OpenWrt_ONU_CONFIG](https://github.com/naoki66/OpenWrt_ONU_CONFIG/tree/a6ff09d8524739dd9293799b0560a606b0595def) reference. Graphite's transaction ownership, bridge rules and service integration remain independently implemented. The native IGMPv3/MLDv2 proxy is [OpenWrt omcproxy](https://git.openwrt.org/project/omcproxy.git), pinned to commit 5f4dbd73cd45caf828b492b7fcaa3fce11f84323 (Apache-2.0).

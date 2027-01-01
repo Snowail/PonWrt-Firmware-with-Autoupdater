@@ -1,0 +1,20 @@
+#!/bin/sh
+# Revalidate actual addresses/device and nft guard after netifd events. Do not
+# enable a service which the IPTV controller has disabled.
+case "$ACTION" in ifup|ifdown|ifupdate) ;; *) exit 0;; esac
+/etc/init.d/rtp2httpd enabled || exit 0
+# Serialize with manager's existing lock; a skipped event is covered by the
+# synchronous start after the transaction and late boot startup.
+(
+  flock -n 9 || exit 0
+  /etc/init.d/rtp2httpd enabled || exit 0
+  old="$(sha256sum /var/run/ponwrt-rtp2httpd.conf 2>/dev/null || :)"
+  if /usr/libexec/ponwrt-rtp2httpd-config render >/dev/null 2>&1; then
+    new="$(sha256sum /var/run/ponwrt-rtp2httpd.conf 2>/dev/null || :)"
+    if /etc/init.d/rtp2httpd running; then
+      [ "$old" = "$new" ] || /etc/init.d/rtp2httpd restart
+    else /etc/init.d/rtp2httpd start; fi
+  else
+    /etc/init.d/rtp2httpd stop
+  fi
+) 9>/var/lock/ponwrt-iptv-manager.lock >/dev/null 2>&1 &

@@ -1,0 +1,703 @@
+--- a/drivers/net/ethernet/airoha/airoha_eth.h
++++ b/drivers/net/ethernet/airoha/airoha_eth.h
+@@ -580,6 +580,7 @@
+ 	struct airoha_gdm_dev *egress_dev;
+ 	struct list_head gc_node;
+ 	u8 acnt_pon_dir, acnt_pon_owner;
++	u8 acnt_dev_slot, acnt_dev_dir;
+ 
+ 	/* Must be last --ends in a flexible-array member. */
+ 	struct airoha_foe_entry data;
+@@ -864,6 +865,25 @@
+ 	atomic64_t diag[2][AIROHA_PON_DIAG_MAX];
+ };
+ 
++#define AIROHA_ACNT_DEV_MAX 96
++struct airoha_acnt_dev_owner {
++	bool active;
++	u8 mac[ETH_ALEN];
++	u32 ip;
++	u64 base_bytes[2], base_packets[2];
++	u64 last_bytes[2], last_packets[2];
++	atomic64_t binds[2]; /* engine: QDMA0 DOWN, QDMA1 UP */
++};
++
++struct airoha_acnt_dev_state {
++	bool enabled, invalidated;
++	unsigned int count;
++	u64 epoch;
++	char ppp_name[IFNAMSIZ];
++	struct airoha_acnt_pon_path path;
++	struct airoha_acnt_dev_owner owner[AIROHA_ACNT_DEV_MAX];
++};
++
+ struct airoha_eth {
+ 	struct device *dev;
+ 
+@@ -885,6 +905,7 @@
+ 
+ 	struct airoha_qdma qdma[AIROHA_MAX_NUM_QDMA];
+ 	struct airoha_acnt_pon_fixture acnt_pon, acnt_pon_second;
++	struct airoha_acnt_dev_state *acnt_dev;
+ 	struct airoha_gdm_port *ports[AIROHA_MAX_NUM_GDM_PORTS];
+ };
+ 
+@@ -974,6 +995,16 @@
+ 		       u64 *bytes, u64 *packets);
+ 
+ bool airoha_ppe_is_enabled(struct airoha_eth *eth, int index);
++struct seq_file;
++int airoha_acnt_dev_add(struct airoha_eth *eth, const u8 *mac, u32 ip,
++			const char *ppp_name);
++int airoha_acnt_dev_show(struct airoha_eth *eth, struct seq_file *m);
++static inline bool airoha_acnt_dev_enabled(struct airoha_eth *eth)
++{
++	return eth->acnt_dev && smp_load_acquire(&eth->acnt_dev->enabled) &&
++	       !READ_ONCE(eth->acnt_dev->invalidated);
++}
++
+ void airoha_ppe_g2_pon_validate(struct airoha_eth *eth);
+ int airoha_ppe_g2_pon_arm(struct airoha_eth *eth,
+ 			  const struct airoha_acnt_pon_target *target,
+--- a/drivers/net/ethernet/airoha/airoha_eth.c
++++ b/drivers/net/ethernet/airoha/airoha_eth.c
+@@ -1118,7 +1118,8 @@
+ 
+ 		reason = FIELD_GET(AIROHA_RXD4_PPE_CPU_REASON, msg1);
+ 		if (reason == PPE_CPU_REASON_HIT_UNBIND_RATE_REACHED) {
+-			if (unlikely(smp_load_acquire(&eth->acnt_pon.armed)) &&
++			if (unlikely(smp_load_acquire(&eth->acnt_pon.armed) ||
++				     airoha_acnt_dev_enabled(eth)) &&
+ 			    !skb_is_nonlinear(q->skb) && !skb_is_gso(q->skb) &&
+ 			    test_bit(AIROHA_DEV_F_PON, &dev->flags))
+ 				airoha_ppe_check_skb_pon(&eth->ppe->dev, q->skb,
+@@ -2217,7 +2218,9 @@
+ {
+ 	unsigned int i;
+ 
+-	if (!of_property_read_bool(eth->dev->of_node,
++	if (of_property_read_bool(eth->dev->of_node,
++				  "graphite,qdma-g2-device-accounting") ||
++	    !of_property_read_bool(eth->dev->of_node,
+ 				   "graphite,lab-qdma-g2-activate"))
+ 		return;
+ 	/* Only the observe patch's exact standard-MD gate authorizes MMIO. */
+@@ -2257,8 +2260,10 @@
+ 	qdma->acnt_observe = airoha_is_7581(eth) &&
+ 		of_machine_is_compatible("nokia,xg-040g-md-ubi") &&
+ 		!of_property_present(of_root, "variant") &&
+-		of_property_read_bool(eth->dev->of_node,
+-				      "graphite,lab-qdma-g2-observe");
++		(of_property_read_bool(eth->dev->of_node,
++				       "graphite,lab-qdma-g2-observe") ||
++		 of_property_read_bool(eth->dev->of_node,
++				       "graphite,qdma-g2-device-accounting"));
+ 	res = devm_kasprintf(eth->dev, GFP_KERNEL, "qdma%d", id);
+ 	if (!res)
+ 		return -ENOMEM;
+@@ -2362,6 +2367,8 @@
+ 
+ 	airoha_qdma_g2_lab_start(eth);
+ 	eth->acnt_pon.allow = !IS_ENABLED(CONFIG_NET_AIROHA_FLOW_STATS) &&
++		!of_property_read_bool(eth->dev->of_node,
++				       "graphite,qdma-g2-device-accounting") &&
+ 		eth->qdma[0].acnt_observe && eth->qdma[1].acnt_observe &&
+ 		!eth->qdma[0].acnt_lab_requested &&
+ 		!eth->qdma[1].acnt_lab_requested &&
+@@ -2370,6 +2377,16 @@
+ 	eth->acnt_pon.two_owner = eth->acnt_pon.allow &&
+ 		of_property_read_bool(eth->dev->of_node,
+ 				      "graphite,lab-qdma-g2-pon-two-owner");
++	if (!IS_ENABLED(CONFIG_NET_AIROHA_FLOW_STATS) &&
++	    eth->qdma[0].acnt_observe && eth->qdma[1].acnt_observe &&
++	    !eth->qdma[0].acnt_lab_requested && !eth->qdma[1].acnt_lab_requested &&
++	    !of_property_read_bool(eth->dev->of_node, "graphite,lab-qdma-g2-activate") &&
++	    !of_property_read_bool(eth->dev->of_node, "graphite,lab-qdma-g2-observe") &&
++	    !of_property_read_bool(eth->dev->of_node, "graphite,lab-qdma-g2-pon-arm") &&
++	    !of_property_read_bool(eth->dev->of_node, "graphite,lab-qdma-g2-pon-two-owner") &&
++	    of_property_read_bool(eth->dev->of_node, "graphite,qdma-g2-device-accounting"))
++		eth->acnt_dev = devm_kzalloc(eth->dev, sizeof(*eth->acnt_dev),
++					    GFP_KERNEL);
+ 	err = airoha_ppe_init(eth);
+ 	if (err)
+ 		goto error;
+@@ -4520,6 +4537,8 @@
+ 	mutex_lock(&flow_offload_mutex);
+ 	if (smp_load_acquire(&dev->eth->acnt_pon.armed))
+ 		WRITE_ONCE(dev->eth->acnt_pon.invalidated, true);
++	if (airoha_acnt_dev_enabled(dev->eth))
++		WRITE_ONCE(dev->eth->acnt_dev->invalidated, true);
+ 	drain = READ_ONCE(dev->pon_qdma_tag) != 0;
+ 	old = rcu_replace_pointer(dev->pon_flow_table, table,
+ 				  lockdep_is_held(&flow_offload_mutex));
+--- a/drivers/net/ethernet/airoha/airoha_ppe.c
++++ b/drivers/net/ethernet/airoha/airoha_ppe.c
+@@ -679,6 +679,187 @@
+ 			(QDMA_ACNT_EN | QDMA_ACNT_CPU_RX_EN))
+ 			WRITE_ONCE(f->invalidated, true);
+ 	mutex_unlock(&flow_offload_mutex);
++}
++
++
++static bool airoha_acnt_dev_cfg(struct airoha_eth *eth)
++{
++	unsigned int q;
++	if (rcu_access_pointer(eth->npu))
++		return false;
++	for (q = 0; q < ARRAY_SIZE(eth->qdma); q++) {
++		struct airoha_qdma *d = &eth->qdma[q];
++		if (!d->acnt_observe || READ_ONCE(d->acnt_fault) ||
++		    d->acnt_lab_owned || d->acnt_lab_requested ||
++		    airoha_qdma_rr(d, REG_QDMA_ACNT_CFG) !=
++			(QDMA_ACNT_EN | QDMA_ACNT_CPU_RX_EN))
++			return false;
++	}
++	return true;
++}
++
++static bool airoha_acnt_dev_path_valid(struct airoha_eth *eth)
++{
++	struct airoha_acnt_dev_state *s = eth->acnt_dev;
++	struct airoha_acnt_pon_target t = {};
++	struct airoha_acnt_pon_path p;
++
++	lockdep_assert_held(&flow_offload_mutex);
++	if (!airoha_acnt_dev_enabled(eth))
++		return false;
++	strscpy(t.ppp_name, s->ppp_name, sizeof(t.ppp_name));
++	if (!airoha_acnt_dev_cfg(eth) ||
++	    airoha_acnt_pon_path(eth, &t, &p) || memcmp(&p, &s->path, sizeof(p))) {
++		WRITE_ONCE(s->invalidated, true);
++		return false;
++	}
++	return true;
++}
++
++static bool airoha_acnt_dev_ip(u32 ip)
++{
++	return (ip & 0xff000000) == 0x0a000000 ||
++	       (ip & 0xfff00000) == 0xac100000 ||
++	       (ip & 0xffff0000) == 0xc0a80000;
++}
++
++int airoha_acnt_dev_add(struct airoha_eth *eth, const u8 *mac, u32 ip,
++			const char *ppp_name)
++{
++	struct airoha_acnt_dev_state *s = eth->acnt_dev;
++	struct airoha_acnt_dev_owner *o;
++	struct airoha_acnt_pon_target t = {};
++	struct airoha_acnt_pon_path p, verify;
++	unsigned int q, i, slot;
++	u64 bytes, packets, again_bytes, again_packets;
++	int err = -EOPNOTSUPP;
++
++	if (!s || !is_valid_ether_addr(mac) || !airoha_acnt_dev_ip(ip) ||
++	    !dev_valid_name(ppp_name) || strlen(ppp_name) >= sizeof(t.ppp_name))
++		return -EINVAL;
++	strscpy(t.ppp_name, ppp_name, sizeof(t.ppp_name));
++	mutex_lock(&flow_offload_mutex);
++	if (READ_ONCE(s->invalidated))
++		goto out;
++	if (!airoha_acnt_dev_cfg(eth)) {
++		if (s->enabled)
++			WRITE_ONCE(s->invalidated, true);
++		goto out;
++	}
++	if (smp_load_acquire(&s->enabled) &&
++	    (!airoha_acnt_dev_path_valid(eth) || strcmp(s->ppp_name, ppp_name)))
++		goto out;
++	err = airoha_acnt_pon_path(eth, &t, &p);
++	if (err)
++		goto out;
++	if (ip == p.wan_ip || ether_addr_equal(mac, p.peer_mac) ||
++	    ether_addr_equal(mac, p.local_mac)) {
++		err = -EINVAL;
++		goto out;
++	}
++	for (i = 0; i < s->count; i++) {
++		o = &s->owner[i];
++		if (ether_addr_equal(mac, o->mac) || ip == o->ip) {
++			err = ether_addr_equal(mac, o->mac) && ip == o->ip ? 0 : -EEXIST;
++			goto out;
++		}
++	}
++	if (s->count == AIROHA_ACNT_DEV_MAX) {
++		err = -ENOSPC;
++		goto out;
++	}
++	slot = s->count + 1;
++	o = &s->owner[slot - 1];
++	/* Read a never assigned slot before publication. No reset, no reuse. */
++	for (q = 0; q < ARRAY_SIZE(eth->qdma); q++) {
++		err = airoha_qdma_g2_read(&eth->qdma[q], slot, &bytes, &packets);
++		if (!err)
++			err = airoha_qdma_g2_read(&eth->qdma[q], slot, &again_bytes, &again_packets);
++		if (err || bytes != again_bytes || packets != again_packets ||
++		    bytes > U64_MAX - (1ULL << 40) || packets > U64_MAX - (1ULL << 40)) {
++			WRITE_ONCE(s->invalidated, true);
++			err = err ?: -EBUSY;
++			goto out;
++		}
++		o->base_bytes[q] = o->last_bytes[q] = bytes;
++		o->base_packets[q] = o->last_packets[q] = packets;
++	}
++	err = airoha_acnt_pon_path(eth, &t, &verify);
++	if (err || memcmp(&p, &verify, sizeof(p)) || !airoha_acnt_dev_cfg(eth) ||
++	    (s->enabled && memcmp(&p, &s->path, sizeof(p)))) {
++		WRITE_ONCE(s->invalidated, true);
++		err = err ?: -ESTALE;
++		goto out;
++	}
++	if (!s->enabled) {
++		s->path = p;
++		strscpy(s->ppp_name, ppp_name, sizeof(s->ppp_name));
++		s->epoch = ktime_get_boottime_ns();
++	}
++	ether_addr_copy(o->mac, mac);
++	o->ip = ip;
++	atomic64_set(&o->binds[0], 0);
++	atomic64_set(&o->binds[1], 0);
++	smp_store_release(&o->active, true);
++	s->count++;
++	smp_store_release(&s->enabled, true);
++	err = 0;
++out:
++	mutex_unlock(&flow_offload_mutex);
++	return err;
++}
++
++int airoha_acnt_dev_show(struct airoha_eth *eth, struct seq_file *m)
++{
++	struct airoha_acnt_dev_state *s = eth->acnt_dev;
++	unsigned int i, q;
++	u64 bytes, packets;
++	bool valid;
++
++	if (!s)
++		return -EOPNOTSUPP;
++	mutex_lock(&flow_offload_mutex);
++	valid = airoha_acnt_dev_path_valid(eth);
++	for (i = 0; valid && i < s->count; i++) {
++		struct airoha_acnt_dev_owner *o = &s->owner[i];
++
++		for (q = 0; q < ARRAY_SIZE(eth->qdma); q++) {
++			if (airoha_qdma_g2_read(&eth->qdma[q], i + 1, &bytes, &packets) ||
++			    bytes < o->last_bytes[q] || packets < o->last_packets[q] ||
++			    (!atomic64_read(&o->binds[q]) &&
++			     (bytes != o->base_bytes[q] || packets != o->base_packets[q]))) {
++				WRITE_ONCE(s->invalidated, true);
++				valid = false;
++				break;
++			}
++			o->last_bytes[q] = bytes;
++			o->last_packets[q] = packets;
++		}
++	}
++	/* Revalidate after sampling; a bad epoch never publishes numeric rows. */
++	valid = valid && airoha_acnt_dev_path_valid(eth);
++	seq_puts(m, "schema graphite-qdma-g2-device-v1\nscope routed_ipv4_nat_pon_lan1_hw\n");
++	seq_printf(m, "epoch %llu state %s owners %u capacity %u\n",
++		   s->epoch, valid ? "valid" : READ_ONCE(s->invalidated) ? "invalid" :
++		   "disabled", s->count, AIROHA_ACNT_DEV_MAX);
++	for (i = 0; i < s->count; i++) {
++		struct airoha_acnt_dev_owner *o = &s->owner[i];
++
++		for (q = 0; q < ARRAY_SIZE(eth->qdma); q++) {
++			bool measured = valid && atomic64_read(&o->binds[q]);
++
++			seq_printf(m, "owner %pM slot %u direction %s %s",
++				   o->mac, i + 1, q ? "up" : "down",
++				   measured ? "measured" : "unknown");
++			if (measured)
++				seq_printf(m, " bytes %llu packets %llu",
++					   o->last_bytes[q] - o->base_bytes[q],
++					   o->last_packets[q] - o->base_packets[q]);
++			seq_putc(m, '\n');
++		}
++	}
++	mutex_unlock(&flow_offload_mutex);
++	return 0;
+ }
+ 
+ static struct net_device *
+@@ -1589,6 +1770,44 @@
+                                   &h->ipv4.orig_tuple, &h->ipv4.new_tuple);
+ }
+ 
++
++static bool airoha_acnt_dev_target(const struct airoha_acnt_dev_state *s,
++				  const struct airoha_acnt_dev_owner *o,
++				  const struct airoha_foe_entry *h, u8 dir,
++				  u8 proto, struct airoha_acnt_pon_target *t)
++{
++	const struct airoha_foe_ipv4_tuple *orig = &h->ipv4.orig_tuple;
++	const struct airoha_foe_ipv4_tuple *next = &h->ipv4.new_tuple;
++
++	if (!smp_load_acquire(&o->active) ||
++	    (dir != 1 && dir != 2) ||
++	    (dir == 1 ? orig->src_ip : next->dest_ip) != o->ip ||
++	    FIELD_GET(AIROHA_FOE_IB1_BIND_PACKET_TYPE, h->ib1) != PPE_PKT_TYPE_IPV4_HNAPT ||
++	    (proto != IPPROTO_TCP && proto != IPPROTO_UDP) ||
++	    !!(h->ib1 & AIROHA_FOE_IB1_BIND_UDP) != (proto == IPPROTO_UDP))
++		return false;
++	memset(t, 0, sizeof(*t));
++	ether_addr_copy(t->host_mac, o->mac);
++	t->host_ip = o->ip;
++	t->proto = proto;
++	strscpy(t->ppp_name, s->ppp_name, sizeof(t->ppp_name));
++	if (dir == 1) {
++		t->remote_ip = orig->dest_ip;
++		t->remote_port = orig->dest_port;
++		t->local_port = orig->src_port;
++		t->nat_port = next->src_port;
++	} else if (dir == 2) {
++		t->remote_ip = orig->src_ip;
++		t->remote_port = orig->src_port;
++		t->local_port = next->dest_port;
++		t->nat_port = orig->dest_port;
++	} else {
++		return false;
++	}
++	return t->remote_ip != s->path.wan_ip && airoha_acnt_pon_target_valid(t) &&
++	       airoha_acnt_pon_dir(t, &s->path, orig, next) == dir;
++}
++
+ static struct airoha_acnt_pon_fixture *
+ airoha_acnt_pon_select(struct airoha_eth *eth, const struct airoha_foe_entry *h)
+ {
+@@ -1639,12 +1858,11 @@
+ }
+ 
+ static bool airoha_acnt_pon_rx_tuple(struct sk_buff *skb,
+-				     const struct airoha_acnt_pon_fixture *f,
++				     const struct airoha_acnt_pon_target *t,
++				     const struct airoha_acnt_pon_path *p,
+ 				     const struct airoha_foe_ipv4_tuple *orig,
+ 				     bool down, bool pon_rx, u16 gem)
+ {
+-	const struct airoha_acnt_pon_target *t = &f->target;
+-	const struct airoha_acnt_pon_path *p = &f->path;
+ 	struct ethhdr eh;
+ 	struct vlan_hdr vh;
+ 	struct iphdr ip;
+@@ -1762,12 +1980,62 @@
+ 		airoha_pon_diag_note(f, diag_dir, shape);
+ 		return false;
+ 	}
+-	if (!airoha_acnt_pon_rx_tuple(skb, f, &e->data.ipv4.orig_tuple,
++	if (!airoha_acnt_pon_rx_tuple(skb, &f->target, &f->path,
++				       &e->data.ipv4.orig_tuple,
+ 				       e->acnt_pon_dir == 2, pon_rx, gem)) {
+ 		airoha_pon_diag_note(f, diag_dir, AIROHA_PON_DIAG_BIND_RX_TUPLE);
+ 		return false;
+ 	}
+ 	return true;
++}
++
++
++static struct airoha_acnt_dev_owner *
++airoha_acnt_dev_bind(struct airoha_eth *eth, struct airoha_flow_table_entry *e,
++			struct sk_buff *skb, bool rx_wlan, bool pon_rx, u16 gem)
++{
++	struct airoha_acnt_dev_state *s = eth->acnt_dev;
++	struct airoha_acnt_dev_owner *o;
++	struct airoha_acnt_pon_target t;
++	struct airoha_gdm_dev *in;
++	u8 dir = e->acnt_dev_dir;
++	u8 proto = (e->data.ib1 & AIROHA_FOE_IB1_BIND_UDP) ? IPPROTO_UDP : IPPROTO_TCP;
++
++	if (!airoha_acnt_dev_enabled(eth) || !e->acnt_dev_slot ||
++	    e->acnt_dev_slot > AIROHA_ACNT_DEV_MAX || (dir != 1 && dir != 2) ||
++	    rx_wlan || !skb->dev || e->data.ipv4.l2.meter)
++		return NULL;
++	if (!airoha_acnt_dev_cfg(eth)) {
++		WRITE_ONCE(s->invalidated, true);
++		return NULL;
++	}
++	o = &s->owner[e->acnt_dev_slot - 1];
++	if (!airoha_acnt_dev_target(s, o, &e->data, dir, proto, &t))
++		return NULL;
++	in = netdev_priv(skb->dev);
++	if (!airoha_is_valid_gdm_dev(eth, in) ||
++	    (dir == 1 ? (in->port->id != 4 || in->nbq || !airoha_is_lan_gdm_dev(in)) :
++	     (in->port->id != 2 || !test_bit(AIROHA_DEV_F_PON, &in->flags))))
++		return NULL;
++	if (!airoha_acnt_pon_rx_tuple(skb, &t, &s->path,
++				       &e->data.ipv4.orig_tuple, dir == 2, pon_rx, gem))
++		return NULL;
++	return o;
++}
++static bool airoha_acnt_dev_unique(struct airoha_ppe *ppe, u32 index,
++				  struct airoha_foe_entry *hwe)
++{
++	struct airoha_flow_table_entry *other;
++	unsigned int matches = 0;
++
++	hlist_for_each_entry(other, &ppe->foe_flow[index], list) {
++		if (other->type != FLOW_TYPE_L2_SUBFLOW &&
++		    airoha_ppe_foe_compare_entry(other, hwe))
++			matches++;
++		if (matches > 1)
++			return false;
++	}
++	return matches == 1;
+ }
+ 
+ static void airoha_ppe_foe_insert_entry(struct airoha_ppe *ppe,
+@@ -1782,6 +2050,7 @@
+ 	struct hlist_node *n;
+ 	u32 index, state;
+ 	unsigned int acnt_matches = 0;
++	struct airoha_acnt_dev_owner *owner;
+ 
+ 	spin_lock_bh(&ppe_lock);
+ 
+@@ -1869,6 +2138,20 @@
+ 				airoha_pon_diag_note(f, e->acnt_pon_dir,
+ 							     AIROHA_PON_DIAG_BIND_COMMIT_FAIL);
+ 			}
++			e->data.ipv4.l2.meter = saved;
++		} else if (unlikely(e->acnt_dev_slot && state == AIROHA_FOE_STATE_UNBIND &&
++				    !fin_relearn && !rx_wlan &&
++				    (owner = airoha_acnt_dev_bind(ppe->eth, e, skb, rx_wlan,
++							    pon_rx, gem)) &&
++				    airoha_acnt_dev_unique(ppe, index, hwe))) {
++			u32 saved = e->data.ipv4.l2.meter;
++
++			u32p_replace_bits(&e->data.ipv4.l2.meter, e->acnt_dev_slot,
++					  AIROHA_FOE_ACNT_GRP3);
++			if (!airoha_ppe_foe_commit_entry(ppe, &e->data, hash, rx_wlan))
++				atomic64_inc(&owner->binds[e->acnt_dev_dir == 1 ? 1 : 0]);
++			else
++				WRITE_ONCE(ppe->eth->acnt_dev->invalidated, true);
+ 			e->data.ipv4.l2.meter = saved;
+ 		} else {
+ 			airoha_ppe_foe_commit_entry(ppe, &e->data, hash, rx_wlan);
+@@ -2986,6 +3269,132 @@
+ 	airoha_pon_diag_note(f, diag_dir, AIROHA_PON_DIAG_PREP_OK);
+ }
+ 
++static void airoha_acnt_dev_prepare(struct airoha_eth *eth,
++				    struct airoha_flow_table_entry *e,
++				    struct flow_rule *rule, u8 proto)
++{
++	struct airoha_acnt_dev_state *s = eth->acnt_dev;
++	struct airoha_foe_entry *h = &e->data;
++	struct airoha_foe_mac_info *mac = &h->ipv4.l2;
++	struct airoha_acnt_pon_target t;
++	struct flow_match_ipv4_addrs addr;
++	struct flow_match_ports ports;
++	struct flow_match_meta meta;
++	struct flow_match_vlan vlan;
++	struct net_device *in;
++	struct airoha_gdm_dev *dev;
++	const u8 *dst;
++	u32 ib1 = h->ib1, ib2 = h->ipv4.ib2;
++	u8 dir;
++	unsigned int i;
++
++	if (!airoha_acnt_dev_enabled(eth))
++		return;
++	if (!e->egress_dev || rule->is_bridge ||
++	    FIELD_GET(AIROHA_FOE_IB1_BIND_PACKET_TYPE, ib1) != PPE_PKT_TYPE_IPV4_HNAPT ||
++	    !(ib1 & AIROHA_FOE_IB1_BIND_TTL) ||
++	    !(ib2 & AIROHA_FOE_IB2_PSE_QOS) ||
++	    (ib2 & AIROHA_FOE_IB2_MULTICAST) || mac->meter) {
++		return;
++	}
++	dir = e->egress_dev->port->id == 2 ? 1 :
++	      e->egress_dev->port->id == 4 ? 2 : 0;
++	if (!dir)
++		return;
++	for (i = 0; i < s->count; i++) {
++		if (airoha_acnt_dev_target(s, &s->owner[i], h, dir, proto, &t))
++			break;
++	}
++	if (i == s->count)
++		return;
++	dst = dir == 1 ? s->path.peer_mac : t.host_mac;
++	if (mac->common.dest_mac_hi != get_unaligned_be32(dst) ||
++	    mac->common.dest_mac_lo != get_unaligned_be16(dst + 4) ||
++	    FIELD_GET(AIROHA_FOE_IB2_PSE_PORT, ib2) !=
++		(dir == 1 ? FE_PSE_PORT_GDM2 : FE_PSE_PORT_GDM4)) {
++		return;
++	}
++
++	if (!flow_rule_match_key(rule, FLOW_DISSECTOR_KEY_IPV4_ADDRS) ||
++	    !flow_rule_match_key(rule, FLOW_DISSECTOR_KEY_PORTS) ||
++	    !flow_rule_match_key(rule, FLOW_DISSECTOR_KEY_META) ||
++	    flow_rule_match_key(rule, FLOW_DISSECTOR_KEY_CVLAN)) {
++		return;
++	}
++	flow_rule_match_ipv4_addrs(rule, &addr);
++	flow_rule_match_ports(rule, &ports);
++	flow_rule_match_meta(rule, &meta);
++	if (addr.mask->src != htonl(U32_MAX) ||
++	    addr.mask->dst != htonl(U32_MAX) ||
++	    ports.mask->src != htons(U16_MAX) ||
++	    ports.mask->dst != htons(U16_MAX) ||
++	    (u32)meta.mask->ingress_ifindex != U32_MAX) {
++		return;
++	}
++
++	if (dir == 1) {
++		if (e->egress_dev->port->id != 2 ||
++		    !test_bit(AIROHA_DEV_F_PON, &e->egress_dev->flags)) {
++			return;
++		}
++		if (!(ib1 & AIROHA_FOE_IB1_BIND_PPPOE) ||
++		    FIELD_GET(AIROHA_FOE_IB1_BIND_VLAN_LAYER, ib1) != 1 ||
++		    mac->common.vlan1 != s->path.vlan ||
++		    mac->pppoe_id != s->path.sid) {
++			return;
++		}
++		if (mac->common.etype != s->path.gem) {
++			return;
++		}
++		if (FIELD_GET(AIROHA_FOE_CHANNEL, h->ipv4.data) != s->path.tcont ||
++		    FIELD_GET(AIROHA_FOE_IB2_NBQ, ib2) != s->path.tcont) {
++			return;
++		}
++		if (mac->common.src_mac_hi != get_unaligned_be32(s->path.local_mac) ||
++		    mac->src_mac_lo != get_unaligned_be16(s->path.local_mac + 4)) {
++			return;
++		}
++		if (flow_rule_match_key(rule, FLOW_DISSECTOR_KEY_VLAN)) {
++			return;
++		}
++	} else {
++		if (e->egress_dev->port->id != 4 || e->egress_dev->nbq ||
++		    !airoha_is_lan_gdm_dev(e->egress_dev) ||
++		    (ib1 & (AIROHA_FOE_IB1_BIND_PPPOE |
++			    AIROHA_FOE_IB1_BIND_VLAN_LAYER)) ||
++		    !flow_rule_match_key(rule, FLOW_DISSECTOR_KEY_VLAN)) {
++			return;
++		}
++		flow_rule_match_vlan(rule, &vlan);
++		if (vlan.key->vlan_id != s->path.vlan ||
++		    vlan.mask->vlan_id != VLAN_VID_MASK ||
++		    vlan.key->vlan_tpid != htons(ETH_P_8021Q) ||
++		    vlan.mask->vlan_tpid != htons(U16_MAX)) {
++			return;
++		}
++	}
++
++	in = dev_get_by_index(&init_net, meta.key->ingress_ifindex);
++	if (!in) {
++		return;
++	}
++	dev = netdev_priv(in);
++	if (!airoha_is_valid_gdm_dev(eth, dev) ||
++	    (dir == 1 ? (dev->port->id != 4 || dev->nbq ||
++			 !airoha_is_lan_gdm_dev(dev)) :
++			(dev->port->id != 2 || in->ifindex != s->path.pon_ifindex ||
++			 !test_bit(AIROHA_DEV_F_PON, &dev->flags)))) {
++		dev_put(in);
++
++		return;
++	}
++	dev_put(in);
++	if (!airoha_acnt_dev_path_valid(eth))
++		return;
++	e->acnt_dev_slot = i + 1;
++	e->acnt_dev_dir = dir;
++}
++
+ static int airoha_ppe_flow_offload_replace(struct airoha_eth *eth,
+ 					   struct flow_cls_offload *f)
+ {
+@@ -3184,6 +3593,7 @@
+ 	e->egress_dev = egress_dev;
+ 	memcpy(&e->data, &hwe, sizeof(e->data));
+ 	airoha_acnt_pon_prepare(eth, e, rule, l4proto);
++	airoha_acnt_dev_prepare(eth, e, rule, l4proto);
+ 
+ 	err = airoha_ppe_foe_flow_commit_entry(eth->ppe, e);
+ 	if (err)
+--- a/drivers/net/ethernet/airoha/airoha_ppe_debugfs.c
++++ b/drivers/net/ethernet/airoha/airoha_ppe_debugfs.c
+@@ -519,6 +519,71 @@
+ 	.write = airoha_acnt_pon_arm_write,
+ };
+ 
++
++static ssize_t airoha_acnt_dev_add_write(struct file *file, const char __user *user,
++					size_t count, loff_t *pos)
++{
++	struct airoha_ppe *ppe = file->private_data;
++	char buf[128], *cursor, *tok[3], *v;
++	const char *end;
++	unsigned int n = 0;
++	u8 mac[ETH_ALEN];
++	__be32 ip;
++	int err;
++
++	if (!ns_capable(&init_user_ns, CAP_NET_ADMIN))
++		return -EPERM;
++	if (!count || count >= sizeof(buf) || *pos)
++		return -EINVAL;
++	if (copy_from_user(buf, user, count))
++		return -EFAULT;
++	if (memchr(buf, 0, count))
++		return -EINVAL;
++	buf[count] = 0;
++	cursor = strim(buf);
++	while ((v = strsep(&cursor, " 	\r\n")) != NULL) {
++		if (!*v)
++			continue;
++		if (n >= ARRAY_SIZE(tok))
++			return -EINVAL;
++		tok[n++] = v;
++	}
++	if (n != ARRAY_SIZE(tok) || strlen(tok[0]) != 17 || !mac_pton(tok[0], mac) ||
++	    !in4_pton(tok[1], -1, (u8 *)&ip, -1, &end) || *end)
++		return -EINVAL;
++	err = airoha_acnt_dev_add(ppe->eth, mac, ntohl(ip), tok[2]);
++	if (err)
++		return err;
++	*pos += count;
++	return count;
++}
++static const struct file_operations airoha_acnt_dev_add_fops = {
++	.owner = THIS_MODULE,
++	.open = simple_open,
++	.write = airoha_acnt_dev_add_write,
++};
++static int airoha_acnt_dev_debug_show(struct seq_file *m, void *v)
++{
++	struct airoha_ppe *ppe = m->private;
++
++	return airoha_acnt_dev_show(ppe->eth, m);
++}
++static int airoha_acnt_dev_debug_open(struct inode *inode, struct file *file)
++{
++	/* 192 rows fit in this buffer; avoid seq_file overflow restarting
++	 * the entire hardware snapshot for each buffer growth.
++	 */
++	return single_open_size(file, airoha_acnt_dev_debug_show,
++				inode->i_private, 32 * 1024);
++}
++static const struct file_operations airoha_acnt_dev_debug_fops = {
++	.owner = THIS_MODULE,
++	.open = airoha_acnt_dev_debug_open,
++	.read = seq_read,
++	.llseek = seq_lseek,
++	.release = single_release,
++};
++
+ int airoha_ppe_debugfs_init(struct airoha_ppe *ppe)
+ {
+ 	ppe->debugfs_dir = debugfs_create_dir("ppe", NULL);
+@@ -527,6 +592,12 @@
+ 	if (ppe->eth->acnt_pon.allow)
+ 		debugfs_create_file("qdma_g2_pon_arm", 0200, ppe->debugfs_dir,
+ 				    ppe, &airoha_acnt_pon_arm_fops);
++	if (ppe->eth->acnt_dev) {
++		debugfs_create_file("qdma_g2_devices_add", 0200, ppe->debugfs_dir, ppe,
++				    &airoha_acnt_dev_add_fops);
++		debugfs_create_file("qdma_g2_devices", 0400, ppe->debugfs_dir, ppe,
++				    &airoha_acnt_dev_debug_fops);
++	}
+ 	debugfs_create_file("qdma_g2_raw", 0400, ppe->debugfs_dir, ppe,
+ 			    &airoha_ppe_debugfs_g2_fops);
+ 	debugfs_create_file("config", 0444, ppe->debugfs_dir, ppe,

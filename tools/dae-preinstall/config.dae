@@ -1,0 +1,55 @@
+# PonWrt / DAE 2.1.3 中文入门配置
+# 本模板仅用于新装默认配置，DAE 默认不启动。保留升级时自己的配置。
+# 当前没有绑定 LAN/WAN 网卡，没有订阅、节点，也没有代理规则。
+# 官方完整示例：https://github.com/daeuniverse/dae/blob/v2.1.3/example.dae
+#
+# 第一步：确认 LAN 和 WAN 接口名称。普通主路由一般为 br-lan；
+# PPPoE 拨号可用 wan_interface: auto 自动识别实际出口（例如 pppoe-wan）。
+# 先确认实际接口和硬件转发兼容性，再去掉需要的注释；不建议盲目同时绑定。
+global {
+  tproxy_port: 12345
+  tproxy_port_protect: true
+  auto_config_kernel_parameter: false
+  disable_waiting_network: true
+  pprof_port: 0
+  # lan_interface: br-lan
+  # wan_interface: auto
+}
+#
+# 第二步：有合法代理节点或订阅后再启用。下方是格式占位符，
+# 全部为注释，当前不会发送任何请求。不要公开自己的订阅地址或凭据。
+# subscription {
+#   my_sub: 'https://example.invalid/subscription'
+# }
+# node {
+#   node1: '此处填自己的合规节点 URI'
+# }
+# group {
+#   proxy {
+#     filter: subtag(my_sub)    # 选择该订阅里的节点
+#     # filter: name(node1)     # 或选择上面命名的节点
+#     policy: min_moving_avg    # 平滑平均延迟择优
+#     # policy: fixed(0)        # 固定第一个可用节点
+#   }
+# }
+#
+# 第三步：按从上到下的顺序匹配，先匹配到的规则优先。
+# SmartDNS 自身的所有出站流量必须 must_direct，不能仅匹配 DNS 53，
+# 否则 DoT/DoH 等也可能被 DAE 再次拦截形成循环。请保留第一条。
+# PonWrt 的普通 DNS 路径：终端 -> dnsmasq -> SmartDNS -> 上游；
+# 本地域名仍由 dnsmasq 服务。不要把 DAE DNS 上游反向指回这个链路
+# 并重复捕获同一轮查询，额外 DNS 分流只在明白其用途时配置。
+routing {
+  pname(smartdns) -> must_direct
+  # dip(geoip:private) -> must_direct   # 私网、局域网设备直接连接
+  # dip(geoip:cn) -> direct             # 国内目的 IP
+  # domain(geosite:cn) -> direct        # 国内域名
+  # domain(example.org) -> proxy        # 某个域名使用代理组
+  # sip(192.168.1.0/24) -> direct       # 某一来源网段
+  # dport(123) -> must_direct           # NTP 保持直接
+  # mac('02:00:00:00:00:01') -> direct  # 某一局域网终端（示意 MAC）
+  # pname(curl) -> direct               # 路由器本机某个程序
+  fallback: must_direct
+  # 调试确认节点、DNS、直连与 PPE/NPU 转发均正常后，只有这时才
+  # 把上面的 fallback 改成 proxy；不要在没有配置代理组时使用 proxy。
+}

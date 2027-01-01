@@ -1,0 +1,234 @@
+--- a/include/net/netfilter/nf_flow_table.h
++++ b/include/net/netfilter/nf_flow_table.h
+@@ -64,6 +64,7 @@
+ 						  enum flow_offload_tuple_dir dir,
+ 						  struct nf_flow_rule *flow_rule);
+ 	void				(*free)(struct nf_flowtable *ft);
++	void				(*graphite_drain)(struct nf_flowtable *ft);
+ 	void				(*get)(struct nf_flowtable *ft);
+ 	void				(*put)(struct nf_flowtable *ft);
+ 	nf_hookfn			*hook;
+@@ -313,6 +314,7 @@
+ 
+ int nf_flow_table_init(struct nf_flowtable *flow_table);
+ void nf_flow_table_free(struct nf_flowtable *flow_table);
++void nf_flow_table_graphite_drain(struct nf_flowtable *flow_table);
+ 
+ void flow_offload_teardown(struct flow_offload *flow);
+ 
+--- a/net/netfilter/nf_flow_table_inet.c
++++ b/net/netfilter/nf_flow_table_inet.c
+@@ -81,6 +81,7 @@
+ 	.setup		= nf_flow_table_offload_setup,
+ 	.action		= nf_flow_rule_route_inet,
+ 	.free		= nf_flow_table_free,
++	.graphite_drain	= nf_flow_table_graphite_drain,
+ 	.hook		= nf_flow_offload_inet_hook,
+ 	.owner		= THIS_MODULE,
+ };
+--- a/net/netfilter/nf_flow_table_core.c
++++ b/net/netfilter/nf_flow_table_core.c
+@@ -803,6 +803,20 @@
+ }
+ EXPORT_SYMBOL_GPL(nf_flow_table_cleanup);
+ 
++/* Experimental scoped table: called only after ingress hooks and the
++ * admitting rule have been retired and a network grace period elapsed.
++ * Driver callbacks remain bound until this drain is complete.
++ */
++void nf_flow_table_graphite_drain(struct nf_flowtable *flow_table)
++{
++	cancel_delayed_work_sync(&flow_table->gc_work);
++	nf_flow_table_offload_flush(flow_table);
++	nf_flow_table_iterate(flow_table, nf_flow_table_do_cleanup, NULL);
++	nf_flow_table_gc_run(flow_table);
++	nf_flow_table_offload_flush_cleanup(flow_table);
++}
++EXPORT_SYMBOL_GPL(nf_flow_table_graphite_drain);
++
+ void nf_flow_table_free(struct nf_flowtable *flow_table)
+ {
+ 	mutex_lock(&flowtable_lock);
+--- a/net/netfilter/nf_tables_api.c
++++ b/net/netfilter/nf_tables_api.c
+@@ -30,6 +30,10 @@
+ #define NFT_MAX_SET_NELEMS ((2048 - sizeof(struct nft_trans_elem)) / sizeof(struct nft_trans_one_elem))
+ 
+ unsigned int nf_tables_net_id __read_mostly;
++
++/* Present only with the separately selected Graphite experiment patch. */
++static bool graphite_mwan_sync = IS_ENABLED(CONFIG_NF_FLOW_TABLE);
++module_param_named(graphite_mwan_sync, graphite_mwan_sync, bool, 0444);
+ 
+ static LIST_HEAD(nf_tables_expressions);
+ static LIST_HEAD(nf_tables_objects);
+@@ -8997,6 +9001,51 @@
+ 	__nft_unregister_flowtable_net_hooks(net, flowtable, hook_list, false);
+ }
+ 
++/* Normal fw4 tables keep the original lifecycle.  The reserved experimental
++ * table must stop admissions, drain while the driver callbacks are still
++ * installed, and only then unbind those callbacks.
++ */
++static bool nft_graphite_mwan_scope(struct net *net,
++                                     struct nft_table *table,
++                                     struct nft_flowtable *flowtable)
++{
++	return net_eq(net, &init_net) && table->family == NFPROTO_INET &&
++	       !strcmp(table->name, "ponwrt_mwan_ppe") &&
++	       !strcmp(flowtable->name, "ft");
++}
++
++static bool nft_graphite_mwan_unregister(struct net *net,
++					struct nft_table *table,
++					struct nft_flowtable *flowtable)
++{
++#if IS_ENABLED(CONFIG_NF_FLOW_TABLE)
++	struct nft_hook *hook;
++	struct nf_hook_ops *ops;
++
++	if (!nft_graphite_mwan_scope(net, table, flowtable) ||
++	    !nf_flowtable_hw_offload(&flowtable->data))
++		return false;
++
++	list_for_each_entry(hook, &flowtable->hook_list, list)
++		list_for_each_entry(ops, &hook->ops_list, list)
++			nf_unregister_net_hook(net, ops);
++
++	/* New rule generation is already visible; old packets may still hold
++	 * the retiring flow-add expression.  Wait before stopping work.
++	 */
++	synchronize_net();
++	flowtable->data.type->graphite_drain(&flowtable->data);
++
++	list_for_each_entry(hook, &flowtable->hook_list, list)
++		list_for_each_entry(ops, &hook->ops_list, list)
++			flowtable->data.type->setup(&flowtable->data, ops->dev,
++						    FLOW_BLOCK_UNBIND);
++	return true;
++#else
++	return false;
++#endif
++}
++
+ static int nft_register_flowtable_ops(struct net *net,
+ 				      struct nft_flowtable *flowtable,
+ 				      struct nf_hook_ops *ops)
+@@ -9262,6 +9311,12 @@
+ 			err = -EOPNOTSUPP;
+ 			goto err3;
+ 		}
++	}
++
++	if (nft_graphite_mwan_scope(net, table, flowtable) &&
++	    (!graphite_mwan_sync || !type->graphite_drain)) {
++		err = -EOPNOTSUPP;
++		goto err3;
+ 	}
+ 
+ 	write_pnet(&flowtable->data.net, net);
+@@ -11161,7 +11216,9 @@
+ 							   NULL,
+ 							   NULL,
+ 							   trans->msg_type);
+-				nft_unregister_flowtable_net_hooks(net,
++				if (!nft_graphite_mwan_unregister(net, table,
++							 nft_trans_flowtable(trans)))
++					nft_unregister_flowtable_net_hooks(net,
+ 						nft_trans_flowtable(trans),
+ 						&nft_trans_flowtable(trans)->hook_list);
+ 			}
+--- a/drivers/net/ethernet/airoha/airoha_eth.h
++++ b/drivers/net/ethernet/airoha/airoha_eth.h
+@@ -910,6 +910,7 @@
+ 				    struct airoha_foe_stats64 *stats);
+ 
+ #ifdef CONFIG_DEBUG_FS
++int airoha_ppe_graphite_mwan_idle(struct airoha_ppe *ppe);
+ int airoha_ppe_debugfs_init(struct airoha_ppe *ppe);
+ #else
+ static inline int airoha_ppe_debugfs_init(struct airoha_ppe *ppe)
+--- a/drivers/net/ethernet/airoha/airoha_ppe.c
++++ b/drivers/net/ethernet/airoha/airoha_ppe.c
+@@ -955,6 +955,54 @@
+ 	spin_unlock_bh(&ppe_lock);
+ 
+ 	return hwe;
++}
++
++/* Qualification only. Never treat a skipped SRAM read as proof of an
++ * empty table.  The caller has already stopped every competing flowtable;
++ * no active slot or pending NF template is allowed for this first fixture.
++ * Per-entry lock bounds the interrupt/other-flow impact of the scan.
++ */
++int airoha_ppe_graphite_mwan_idle(struct airoha_ppe *ppe)
++{
++	struct airoha_eth *eth = ppe->eth;
++	u32 i, n;
++	int ret = 0;
++
++	if (!airoha_is_7581(eth) ||
++	    !of_machine_is_compatible("nokia,xg-040g-md-ubi") ||
++	    rcu_access_pointer(eth->npu))
++		return -EOPNOTSUPP;
++
++	if (atomic_read(&eth->flow_table.nelems))
++		return -EBUSY;
++
++	if (!READ_ONCE(ppe->hw_initialized))
++		return 0;
++
++	n = airoha_ppe_get_total_num_entries(ppe);
++	for (i = 0; i < n; i++) {
++		struct airoha_foe_entry *entry;
++		u32 state;
++
++		spin_lock_bh(&ppe_lock);
++		entry = airoha_ppe_foe_get_entry_locked(ppe, i);
++		if (!entry) {
++			ret = -EIO;
++		} else {
++			state = FIELD_GET(AIROHA_FOE_IB1_BIND_STATE, entry->ib1);
++			if (state == AIROHA_FOE_STATE_BIND ||
++			    state == AIROHA_FOE_STATE_FIN)
++				ret = -EBUSY;
++		}
++		spin_unlock_bh(&ppe_lock);
++		if (ret)
++			return ret;
++		cond_resched();
++	}
++	if (rcu_access_pointer(eth->npu) ||
++	    atomic_read(&eth->flow_table.nelems))
++		return -EBUSY;
++	return 0;
+ }
+ 
+ static bool airoha_ppe_foe_compare_entry(struct airoha_flow_table_entry *e,
+--- a/drivers/net/ethernet/airoha/airoha_ppe_debugfs.c
++++ b/drivers/net/ethernet/airoha/airoha_ppe_debugfs.c
+@@ -205,6 +205,15 @@
+ }
+ DEFINE_SHOW_ATTRIBUTE(airoha_ppe_debugfs_foe_bind);
+ 
++static int airoha_ppe_debugfs_mwan_idle_show(struct seq_file *m, void *private)
++{
++	int status = airoha_ppe_graphite_mwan_idle(m->private);
++
++	seq_printf(m, "graphite-mwan-idle-v1 %d\n", status);
++	return 0;
++}
++DEFINE_SHOW_ATTRIBUTE(airoha_ppe_debugfs_mwan_idle);
++
+ static int airoha_ppe_debugfs_config_show(struct seq_file *m, void *private)
+ {
+ 	struct airoha_ppe *ppe = m->private;
+@@ -312,6 +321,8 @@
+ int airoha_ppe_debugfs_init(struct airoha_ppe *ppe)
+ {
+ 	ppe->debugfs_dir = debugfs_create_dir("ppe", NULL);
++	debugfs_create_file("mwan_idle", 0400, ppe->debugfs_dir, ppe,
++			    &airoha_ppe_debugfs_mwan_idle_fops);
+ 	debugfs_create_file("config", 0444, ppe->debugfs_dir, ppe,
+ 			    &airoha_ppe_debugfs_config_fops);
+ 	debugfs_create_file("bind_rate", 0644, ppe->debugfs_dir, ppe,

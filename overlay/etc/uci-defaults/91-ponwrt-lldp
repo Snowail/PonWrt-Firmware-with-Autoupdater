@@ -1,0 +1,42 @@
+#!/bin/sh
+# Default discovery is RX-only. Match the exact signed stock APK configuration;
+# retain any administrator-modified lldpd file, including opted-out settings.
+[ -x /usr/sbin/lldpd ] && [ -f /etc/config/lldpd ] || exit 0
+stock=eb8dddcfc3a4978836fb90615de04d82e7c65b0b6b7ba331ffe89947ffd5f719
+[ "$(sha256sum /etc/config/lldpd 2>/dev/null | cut -d' ' -f1)" = "$stock" ] || exit 0
+fail() {
+ uci -q revert lldpd
+ /etc/init.d/lldpd disable
+ exit 1
+}
+ports="$(jsonfilter -i /etc/board.json -e '@.network.lan.ports[*]' 2>/dev/null)"
+[ -n "$ports" ] || ports="$(jsonfilter -i /etc/board.json -e '@.network.lan.device' 2>/dev/null)"
+set -f
+valid=''
+for p in $ports; do
+ case "$p" in lan[0-9]*)
+  suffix="${p#lan}"
+  case "$suffix" in *[!0-9]*|'') continue;; esac
+  [ "${#p}" -le 15 ] || continue
+  case " $valid " in *" $p "*) continue;; esac
+  valid="${valid:+$valid }$p";;
+ esac
+done
+[ -n "$valid" ] || fail
+# Actual stock lldpd init maps readonly_mode to -r, preventing all LLDP
+# transmissions. Disable other protocols and avoid wildcard interfaces.
+uci -q set lldpd.config.readonly_mode=1 &&
+uci -q set lldpd.config.enable_lldp=1 &&
+uci -q set lldpd.config.enable_cdp=0 &&
+uci -q set lldpd.config.enable_fdp=0 &&
+uci -q set lldpd.config.enable_sonmp=0 &&
+uci -q set lldpd.config.enable_edp=0 &&
+uci -q set lldpd.config.filter=0 &&
+uci -q set lldpd.config.lldp_no_version=1 &&
+uci -q set lldpd.config.lldpmed_no_inventory=1 &&
+uci -q delete lldpd.config.interface || fail
+uci -q delete lldpd.config.lldp_class
+uci -q delete lldpd.config.lldp_location
+for p in $valid; do uci -q add_list "lldpd.config.interface=$p" || fail; done
+uci -q commit lldpd || fail
+exit 0

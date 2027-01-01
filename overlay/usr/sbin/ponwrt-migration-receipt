@@ -1,0 +1,71 @@
+#!/bin/sh
+# Root-only authenticated SSH handoff; never a Web or unauthenticated service.
+set -eu
+umask 077
+die() { exit 1; }
+[ "$(id -u)" = 0 ] || die
+[ "$(cat /tmp/sysinfo/board_name)" = "nokia,xg-040g-md-ubi" ] || die
+hex() { [ "${#1}" = "$2" ] && case "$1" in *[!0-9a-f]*) return 1;; *) return 0;; esac; }
+IFS= read -r nonce && hex "$nonce" 32 || die
+IFS= read -r tx && hex "$tx" 32 || die
+IFS= read -r bosa && hex "$bosa" 64 || die
+IFS= read -r bosa_full && hex "$bosa_full" 64 || die
+IFS= read -r ri && hex "$ri" 64 || die
+IFS= read -r ri_full && hex "$ri_full" 64 || die
+# Require exact payload and EOF (SSH client sends finite stdin).
+if IFS= read -r extra || [ -n "${extra:-}" ]; then die; fi
+lock=/tmp/ponwrt-migration-receipt.lock
+mkdir "$lock" || die
+tmp="$(mktemp -d /tmp/ponwrt-receipt.XXXXXX)" || { rmdir "$lock"; die; }
+stage=""
+trap 'rm -f "$tmp/read" "$tmp/logical"; rmdir "$tmp"; [ -z "$stage" ] || rm -f "$stage"; rmdir "$lock"' EXIT
+hash() { sha256sum "$1" | cut -d ' ' -f 1; }
+check() {
+ name="$1"; logical="$2"; full="$3"
+ found=""
+ for d in /sys/class/ubi/ubi*_*; do
+  [ -r "$d/name" ] || continue
+  [ "$(cat "$d/name")" = "$name" ] || continue
+  [ -z "$found" ] || die
+  found="$d"
+ done
+ [ -n "$found" ] || die
+ [ "$(cat "$found/type")" = dynamic ] || die
+ [ "$(cat "$found/data_bytes")" = 380928 ] || die
+ [ "$(cat "$found/reserved_ebs")" = 3 ] || die
+ [ "$(cat "$found/usable_eb_size")" = 126976 ] || die
+ [ "$(cat "$found/corrupted")" = 0 ] || die
+ [ "$(cat "$found/upd_marker")" = 0 ] || die
+ dev="/dev/${found##*/}"
+ [ -c "$dev" ] || die
+ for pass in 1 2; do
+  dd if="$dev" of="$tmp/read" bs=126976 count=3 2>/dev/null || die
+  [ "$(wc -c < "$tmp/read")" = 380928 ] || die
+  [ "$(hash "$tmp/read")" = "$full" ] || die
+  dd if="$tmp/read" of="$tmp/logical" bs=262144 count=1 2>/dev/null || die
+  [ "$(hash "$tmp/logical")" = "$logical" ] || die
+  # Ensure erased padding independently using the known-length erased suffix.
+  dd if="$tmp/read" bs=2048 skip=128 2>/dev/null | tr -d '\377' > "$tmp/logical"
+  [ ! -s "$tmp/logical" ] || die
+ done
+}
+check bosa "$bosa" "$bosa_full"
+check ri "$ri" "$ri_full"
+dir=/etc/ponwrt-calibration
+[ ! -L "$dir" ] || die
+[ -d "$dir" ] || mkdir -m 700 "$dir"
+/usr/bin/lua5.1 /usr/libexec/ponwrt-migration-stat.lua dir "$dir" || die
+target="$dir/migration-receipt.json"
+stage="$(mktemp "$dir/.migration-receipt.XXXXXX")"
+printf '{"schema":"graphite-first-install-receipt-v1","board":"nokia,xg-040g-md-ubi","layout":"nokia-md-ubi-bosa-ri-v1","transaction_id":"%s","state":"restored-readback","provenance":"same-session-stock-export","partitions":[{"name":"bosa","bytes":262144,"sha256":"%s"},{"name":"ri","bytes":262144,"sha256":"%s"}]}\n' "$tx" "$bosa" "$ri" > "$stage"
+chmod 600 "$stage"
+# Never overwrite existing receipt; identical retry is harmless.
+if [ -e "$target" ] || [ -L "$target" ]; then
+ [ ! -L "$target" ] && [ -f "$target" ] && /usr/bin/lua5.1 /usr/libexec/ponwrt-migration-stat.lua receipt "$target" && cmp -s "$stage" "$target" || die
+else
+ /usr/bin/lua5.1 /usr/libexec/ponwrt-migration-stat.lua sync "$stage" || die
+ mv -f "$stage" "$target" || die
+ stage=""
+fi
+/usr/bin/lua5.1 /usr/libexec/ponwrt-migration-stat.lua sync "$target" && /usr/bin/lua5.1 /usr/libexec/ponwrt-migration-stat.lua sync "$dir" || die
+printf 'GRAPHITE_RECEIPT_OK %s\n' "$nonce"

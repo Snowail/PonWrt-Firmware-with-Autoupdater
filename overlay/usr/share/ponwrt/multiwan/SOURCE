@@ -1,0 +1,5 @@
+Source: https://github.com/gaoyifan/china-operator-ip/tree/84ecef74760e3fb28e4a55a54847b0469c161b68
+MIT license, ip-lists branch. Input: cmcc.txt, unicom.txt, chinanet.txt.
+Derived offline: ambiguous overlap removed, remaining adjacent addresses collapsed.
+Fixed firmware snapshot; reviewed updates only, no automatic download.
+Classification is origin/route affinity, not a guarantee of lower RTT.

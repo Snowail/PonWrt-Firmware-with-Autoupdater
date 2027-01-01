@@ -1,0 +1,10 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Read-only compatibility with the old LuCI list call. Do not expose its
+# unverified, length-only restore or auto-attach/create an arbitrary volume.
+if [ "$#" -eq 1 ] && [ "$1" = list ]; then
+ jsonfilter -i /etc/board.json -e '@.pon_data' || printf '{}\n'
+ exit 0
+fi
+echo "Use the guarded calibration and identity recovery page." >&2
+exit 1

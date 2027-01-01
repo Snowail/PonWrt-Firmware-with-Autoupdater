@@ -1,0 +1,54 @@
+{
+  "luci-app-ponwrt-iptv": {
+    "description": "IPTV status and confirmed configuration changes",
+    "read": {
+      "ubus": {
+        "ponwrt.iptv": [
+          "status"
+        ]
+      }
+    },
+    "write": {
+      "ubus": {
+        "ponwrt.iptv": [
+          "preview",
+          "apply",
+          "confirm",
+          "rollback"
+        ]
+      }
+    }
+  },
+  "luci-app-ponwrt-iptv-channels": {
+    "description": "Manage own private IPTV channel list and client subscription",
+    "read": {
+      "ubus": {
+        "ponwrt.iptv-playlist": [
+          "status"
+        ]
+      }
+    },
+    "write": {
+      "ubus": {
+        "ponwrt.iptv-playlist": [
+          "save",
+          "clear",
+          "subscription",
+          "export",
+          "preset_add",
+          "preset_refresh",
+          "preset_remove",
+          "preset_auto",
+          "custom_set",
+          "custom_refresh",
+          "custom_remove",
+          "custom_auto",
+          "catalogue_add",
+          "catalogue_refresh",
+          "catalogue_remove",
+          "catalogue_auto"
+        ]
+      }
+    }
+  }
+}

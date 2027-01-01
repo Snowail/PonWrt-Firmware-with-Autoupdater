@@ -18,7 +18,7 @@ from pathlib import Path
 BEGIN = '/* ponwrt updater ==== 由 tools/patch-flash.py 注入，勿手改 ==== */'
 END = '/* ponwrt updater ==== end ==== */'
 
-BLOCK = BEGIN + '\n' + (Path(__file__).parent / 'ponwrt-proxy-dialog.js').read_text(encoding='utf-8') + r"""
+BLOCK = BEGIN + '\n' + (Path(__file__).parent / 'ponwrt-proxy-dialog.js').read_text(encoding='utf-8') + '\n' + (Path(__file__).parent / 'ponwrt-uboot-card.js').read_text(encoding='utf-8') + r"""
 var _ponwrtOrigRender = m.render.bind(m);
 m.render = function () {
 	var current = E('span', {}, '读取中…');
@@ -27,6 +27,8 @@ m.render = function () {
 	var proxyCell = E('span', {}, '读取中…');
 	var proxyRevision = 0;
 	var manualCheck = false;
+	var announcement = null, announcementModule = null;
+	var readyImage = null;
 	var savedInterval;
 	var scheduleHint = E('span', {}, '');
 	var choices = { daily: '每天', weekly: '每周', monthly: '每 30 天', off: '关闭' };
@@ -61,7 +63,8 @@ m.render = function () {
 				throw new Error('更新检查返回的数据不完整');
 			latest.textContent = result.latest_display || result.latest;
 			if (result.current_display) current.textContent = result.current_display;
-			status.textContent = result.update ? '发现新版本' : '已是最新';
+			status.textContent = result.uboot_blocked === 1 ? '请先更新 U-Boot 至 ' + result.minimum_uboot + ' 或更新版本' : result.update ? '发现新版本' : '已是最新';
+			return loadAnnouncement(false);
 		}).catch(function (err) {
 			status.textContent = '检查失败：' + err.message;
 		}).finally(function () { btnCheck.disabled = false; });
@@ -70,6 +73,25 @@ m.render = function () {
 	var restoreStatus = E('span', {}, '读取中…'), restoreBusy = false, restoreRevision = 0;
 	var flashLaunching = false;
 	var restoreCanRetry = false;
+	var btnNotes = E('button', { 'class':'cbi-button cbi-button-action', 'disabled':true, click:function() {
+		if (announcement && announcementModule) announcementModule.show(announcement);
+	} }, ['查看更新公告']);
+	function loadAnnouncement(updateRow) {
+		return Promise.resolve().then(function() { return L.require('ponwrt.notice'); }).then(function(n) {
+			announcementModule = n; return n.read();
+		}).then(function(r) {
+			announcement = r && r.available ? r : null;
+			btnNotes.disabled = !announcement;
+			if (updateRow && !manualCheck && r) {
+				latest.textContent = r.display;
+				status.textContent = (r.available ? '发现新版本' : '已是最新') + (r.checked ? '（上次检查：' + new Date(r.checked * 1000).toLocaleString() + '）' : '');
+			}
+		}).catch(function(){ announcement = null; btnNotes.disabled = true; });
+	}
+	function imageKey(j) {
+		return j && j.phase === 'ready' && typeof j.version === 'string' && /^[a-zA-Z0-9._-]{1,160}$/.test(j.version) &&
+			typeof j.sha256 === 'string' && /^[0-9a-f]{64}$/.test(j.sha256) && Number.isSafeInteger(j.bytes) && j.bytes > 0 ? j.version + ':' + j.sha256 : null;
+	}
 	cells.push([ '下载进度', progress ], [ '软件包恢复', restoreStatus ]);
 	function command(arg) {
 		return fs.exec('/usr/bin/ponwrt-update-check', Array.isArray(arg) ? arg : [ arg ]).then(function (r) {
@@ -95,12 +117,14 @@ m.render = function () {
 				if (failures.length) parts.push('失败的软件包：' + failures.join('、'));
 			}
 			// Constrained or system-package roots are intentionally excluded from automatic retry.
+            var retired = Array.isArray(j.retired) ? j.retired.filter(function (n) { return /^[A-Za-z0-9][A-Za-z0-9+_.-]{0,127}$/.test(n); }) : [];
+            if (retired.length) parts.push('已整合到新界面，跳过旧包 ' + retired.length + '：' + retired.slice(0, 10).join('、') + (retired.length > 10 ? '…' : ''));
 			var manual = Array.isArray(j.manual) ? j.manual : [];
 			if (manual.length) {
 				var names = manual.filter(function (name) {
 					return typeof name === 'string' && /^[A-Za-z0-9][A-Za-z0-9+._-]{0,127}$/.test(name);
 				}).slice(0, 20);
-				parts.push('需手动处理（不会自动改源或重试） ' + manual.length +
+				parts.push('需手动处理后重试 ' + manual.length +
 					(names.length ? '：' + names.join('、') + (manual.length > names.length ? '…' : '') : ''));
 			}
 			restoreStatus.textContent = parts.join(' · ');
@@ -126,10 +150,12 @@ m.render = function () {
 			if (j.total > 0) size += ' / ' + (j.total / 1048576).toFixed(1) + ' MiB (' + Math.min(100, Math.floor(100*j.bytes/j.total)) + '%)';
 			progress.textContent = [labels[j.phase], j.version, j.bytes ? size : '', j.attempt ? '第 ' + j.attempt + '/' + j.max_attempts + ' 次尝试' : '', j.error].filter(Boolean).join(' · ');
 			btnDownload.disabled = isReadonlyView || busy;
-			btnFlash.disabled = isReadonlyView || flashLaunching || j.phase !== 'ready';
+			readyImage = imageKey(j) ? j : null;
+			btnFlash.disabled = isReadonlyView || flashLaunching || !readyImage;
 			if (box.isConnected) timer = setTimeout(refreshJob, busy ? 2000 : 10000);
 		}).catch(function (err) {
 			progress.textContent = '读取下载状态失败：' + err.message;
+			readyImage = null;
 			btnFlash.disabled = true;
 			if (box.isConnected) timer = setTimeout(refreshJob, 5000);
 		});
@@ -142,27 +168,79 @@ m.render = function () {
 	var btnDownload = E('button', { 'disabled': true, 'class': 'cbi-button cbi-button-action', 'click': function () {
 		return startJob('--download');
 	} }, [ '下载固件' ]);
+	function flashFailed(message) {
+		flashLaunching = false;
+		ui.hideModal();
+		ui.addNotification(null, E('p', {}, message), 'error');
+		return refreshJob();
+	}
+	function monitorFlash() {
+		// Same native overlay as manual sysupgrade. Unlike the raw sysupgrade
+		// RPC, the online worker returns before its final capacity/hash checks;
+		// keep reading its state while it remains reachable.
+		clearTimeout(timer);
+		ui.showModal(_('Flashing…'), [
+			E('p', { 'class':'spinning' }, '系统正在刷写，请勿断电！设备将自动重启，请等待重新连接。')
+		]);
+		var unreachable = 0, reconnecting = false;
+		function reconnect() {
+			if (reconnecting) return;
+			reconnecting = true;
+			ui.awaitReconnect();
+		}
+		function inspect() {
+			return command('--status').then(function(out) {
+				var j = JSON.parse(out);
+				unreachable = 0;
+				if (j.phase === 'failed' || j.phase === 'interrupted') return flashFailed('刷写任务未完成：' + String(j.error || '后台任务中断').slice(0,256));
+				if (j.phase === 'idle') { reconnect(); return; }
+				if (j.phase !== 'flashing') return flashFailed('刷写任务未进入预期状态，请检查下载与刷写进度。');
+				timer = setTimeout(inspect, 2000);
+			}).catch(function() {
+				// Wait for a confirmed loss of RPC before using LuCI's native
+				// reconnect probe; don't reload while the preflight still runs.
+				if (++unreachable >= 2) reconnect();
+				else timer = setTimeout(inspect, 2000);
+			});
+		}
+		timer = setTimeout(inspect, 1000);
+	}
 	var btnFlash = E('button', { 'disabled': true, 'class': 'cbi-button cbi-button-negative', 'click': function () {
-		if (btnFlash.disabled || flashLaunching || isReadonlyView || !L.hasViewPermission()) return;
-		var restore = E('input', { type: 'checkbox', checked: false });
+		if (btnFlash.disabled || flashLaunching || isReadonlyView || !L.hasViewPermission() || !readyImage) return;
+		var reviewed = readyImage, expected = imageKey(reviewed);
+		var restore = E('input', { type: 'checkbox' });
+		restore.checked = false;
 		var settled = false;
 		var cancel = E('button', { 'class': 'btn cbi-button-neutral', click: function () {
 			settled = true;
 			ui.hideModal();
 		} }, [ '取消' ]);
 		var confirmFlash = E('button', { 'class': 'btn cbi-button-negative important', click: function () {
-			if (settled || flashLaunching || btnFlash.disabled || isReadonlyView || !L.hasViewPermission()) return;
+			if (settled || flashLaunching || isReadonlyView || !L.hasViewPermission()) return;
 			settled = flashLaunching = true;
 			confirmFlash.disabled = cancel.disabled = restore.disabled = true;
+			btnDownload.disabled = btnFlash.disabled = true;
+			clearTimeout(timer);
 			var restoreRequested = restore.checked === true;
-			ui.hideModal();
-			var args = restoreRequested ? ['--flash', '--restore-packages'] : ['--flash'];
-			return startJob(args).finally(function () { flashLaunching = false; });
+			var args = restoreRequested ? ['--flash', '--restore-packages', '--expected', expected] : ['--flash', '--expected', expected];
+			// Verify the exact reviewed image under the worker lock, not just
+			// an earlier client-side ready flag that auto-download may replace.
+			return command('--status').then(function(out) {
+				if (imageKey(JSON.parse(out)) !== expected) throw new Error('已下载固件发生变化，请重新确认。');
+				return command(args);
+			}).then(function() { monitorFlash(); }).catch(function(err) {
+				return flashFailed('未能启动刷写：' + String(err.message || err).slice(0,256));
+			});
 		} }, [ '确认刷写' ]);
-		ui.showModal('刷写已下载固件？', [
-			E('p', {}, '在线刷写将保留现有配置。设备将重启，请勿断电。'),
+		ui.showModal(_('Flash image?'), [
+			E('p', {}, '已下载固件通过镜像校验。请核对下面的信息，然后确认刷写。现有配置将保留。'),
+			E('dl',{},[
+				E('dt',{},'版本'), E('dd',{},reviewed.version),
+				E('dt',{},'固件大小'), E('dd',{},(reviewed.bytes / 1048576).toFixed(2)+' MiB'),
+				E('dt',{},'SHA-256'), E('dd',{'style':'overflow-wrap:anywhere;word-break:break-all'},reviewed.sha256)
+			]),
 			E('label', {}, [ restore, ' 恢复额外安装的软件包' ]),
-			E('p', {}, '可选：首次启动后在网络可用时重新安装额外的软件包，仅恢复当前软件源兼容的软件包。默认不恢复。'),
+			E('p', {}, '可选：首次启动后在网络可用时重新安装额外的软件包。设备将重启，请勿断电。'),
 			E('div', { 'class': 'button-row' }, [ cancel, ' ', confirmFlash ])
 		]);
 	} }, [ '刷写已下载固件' ]);
@@ -193,10 +271,13 @@ m.render = function () {
 				E('td', { 'class': 'td' }, c[1])
 			]);
 		})),
-		E('div', { 'class': 'cbi-page-actions', 'style': 'margin-top:1em' }, [ btnCheck, btnDownload, btnFlash, btnProxy, btnRestoreRetry ])
+		E('div', { 'class': 'cbi-page-actions', 'style': 'margin-top:1em' }, [ btnCheck, btnNotes, btnDownload, btnFlash, btnProxy, btnRestoreRetry ])
 	]);
 	var attach = function (node) {
 		node.appendChild(box);
+		var uboot = ponwrtUbootCard();
+		node.appendChild(uboot.node);
+		uboot.refresh();
 		refreshJob();
 		fs.read('/etc/ponwrt-update.interval').then(function (text) {
 			savedInterval = text.trim();
@@ -212,13 +293,7 @@ m.render = function () {
 			if (!device || !built) throw new Error('缺少 device 或 built 字段');
 			var display = /^display_version=([^\r\n]+)$/m.exec(text);
 			current.textContent = display ? display[1] : '检查后显示版本信息';
-			fs.read('/etc/ponwrt-update.state').then(function (text) {
-				var record = text.trimEnd().split('\n');
-				if (manualCheck || record.length !== 4 || record[0] !== device[1] + '/' + built[1]) return;
-				latest.textContent = record[3];
-				status.textContent = (record[2] ? '发现新版本' : '已是最新') +
-					'（上次检查：' + new Date(Number(record[1]) * 1000).toLocaleString() + '）';
-			}).catch(function () { /* No cached result on older images or before the first check. */ });
+			return loadAnnouncement(true);
 		}).catch(function (err) {
 			current.textContent = '无法读取 /etc/ponwrt-version：' + err.message;
 		});

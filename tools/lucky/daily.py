@@ -13,7 +13,7 @@ from pathlib import Path
 CORE_URL = "https://github.com/gdy666/lucky"
 RECIPE_URL = "https://github.com/gdy666/luci-app-lucky.git"
 RELEASE_API = "https://api.github.com/repos/gdy666/lucky/releases/latest?per_page=1"
-BASE_URL = "https://raw.githubusercontent.com/Snowail/PonWrt-Firmware-with-Autoupdater/lucky-apk-v1/aarch64_cortex-a53"
+BASE_URL = "https://raw.githubusercontent.com/Snowail/PonWrt-Graphite/lucky-apk-v1/aarch64_cortex-a53"
 ARCH = "aarch64_cortex-a53"
 VER = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
 HEX = r"[0-9a-f]{64}"

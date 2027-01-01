@@ -1,0 +1,1 @@
+{"luci-app-ponwrt-mirror":{"description":"Configure volatile hardware Ethernet port mirroring","read":{"ubus":{"ponwrt.mirror":["status"]}},"write":{"ubus":{"ponwrt.mirror":["start","stop"]}}}}

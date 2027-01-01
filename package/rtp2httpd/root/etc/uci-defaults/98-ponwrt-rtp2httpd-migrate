@@ -1,0 +1,7 @@
+#!/bin/sh
+# Preserve the exact old configuration and transaction record; old standalone
+# profiles stay inactive until explicitly reconfigured with the LAN guard.
+[ ! -x /etc/init.d/udpxy ] || { /etc/init.d/udpxy stop; /etc/init.d/udpxy disable; }
+if /usr/libexec/ponwrt-rtp2httpd-config migrate; then /etc/init.d/rtp2httpd enable
+else /etc/init.d/rtp2httpd disable; fi
+exit 0

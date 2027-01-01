@@ -1,0 +1,20 @@
+# PonWrt: optional DNS upstream, never takes over DNS on installation.
+config smartdns
+	option enabled '0'
+	option port '6053'
+	option auto_set_dnsmasq '0'
+	option old_auto_set_dnsmasq '0'
+	option bind_device '1'
+	option bind_device_name 'br-lan'
+	option ipv6_server '1'
+	option tcp_server '1'
+	option tls_server '0'
+	option doh_server '0'
+	option seconddns_server '0'
+	option ui '0'
+	option enable_auto_update '0'
+	option force_aaaa_soa '0'
+	option force_https_soa '0'
+	option cache_persist '0'
+
+config domain-rule

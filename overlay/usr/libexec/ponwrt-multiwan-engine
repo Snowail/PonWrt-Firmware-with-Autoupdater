@@ -1,0 +1,1076 @@
+#!/usr/bin/lua5.1
+-- SPDX-License-Identifier: MIT
+local m=require'luci.ponwrt_multiwan'
+local managed_model=require'luci.ponwrt_mwan_managed'
+local ethernet=require'luci.ponwrt_mwan_ethernet_ppe'
+local ethernet_runtime=require'luci.ponwrt_mwan_ethernet_runtime'
+local store=require'luci.ponwrt_mwan_managed_store'.new()
+local j=require'luci.jsonc'
+local nx=require'nixio'
+local fs=require'nixio.fs'
+local sys=require'luci.sys'
+local uci=require'uci'
+local state='/tmp/ponwrt-multiwan.json'
+local owner='/tmp/ponwrt-multiwan-owned'
+local fwstate='/tmp/ponwrt-multiwan-fw4-state'
+local applied_state='/tmp/ponwrt-multiwan-applied'
+local file='/tmp/ponwrt-multiwan.nft'
+local dnsflag='/tmp/ponwrt-multiwan-dns'
+local lock='/var/lock/ponwrt-multiwan.lock'
+-- Root-only volatile opt-in; not a persisted UCI or remote/UI switch.
+local ppe_arm='/var/run/ponwrt-multiwan-ppe-lab'
+local ethernet_gate='/var/run/ponwrt-multiwan-ppe-ethernet-lab'
+local ethernet_route='/tmp/ponwrt-multiwan-ppe-ethernet-route'
+local ppe_owned='/tmp/ponwrt-multiwan-ppe-owned'
+local ppe_sig='/tmp/ponwrt-multiwan-ppe-signature'
+local ppe_rules='/tmp/ponwrt-multiwan-ppe-ruleview'
+local ppe_file='/tmp/ponwrt-multiwan-ppe.nft'
+local ppe_table='inet ponwrt_mwan_ppe'
+local ppe_idle_path='/sys/kernel/debug/ppe/mwan_idle'
+local ppe_kernel_path='/sys/module/nf_tables/parameters/graphite_mwan_sync'
+local ppe_status=nil
+local managed_mode=false
+local managed_source=nil
+local managed_hold='/var/run/ponwrt-multiwan-managed-hold'
+local managed_event_hold='/var/run/ponwrt-multiwan-managed-event-hold'
+local managed_stable='/tmp/ponwrt-multiwan-managed-stable'
+local function read(p) return fs.readfile(p) end
+local function parse(s) local ok,o=pcall(j.parse,s or '') return ok and o or nil end
+local function write(p,s)
+ local f=nx.open(p..'.tmp','w','600');if not f then return false end
+ local ok=f:writeall(s);f:close()
+ return ok and fs.rename(p..'.tmp',p)
+end
+local function cmd(s) return sys.call(s..' >/dev/null 2>&1')==0 end
+local function query(s) return sys.exec(s..' 2>/dev/null') end
+local function fail(s) error(s,0) end
+local function ethernet_armed()
+ local st=fs.lstat(ethernet_gate)
+ if managed_mode then
+  if type(managed_source)~='string' or not managed_source:match('^wan_lan[234]$') then return false end
+  local hold=read(managed_hold)
+  local event=read(managed_event_hold)
+  if event and (not tonumber(event) or tonumber(event)>os.time()) then return false end
+  if hold=='failed\n' or hold=='manual\n' or (hold and (not tonumber(hold) or tonumber(hold)>os.time())) then return false end
+  return true
+ end
+ return st and st.uid==0 and st.type=='reg' and st.nlink==1 and st.modedec==600 and read(ethernet_gate)=='1\n'
+end
+local function ppe_armed()
+ if not managed_mode then
+  local st=fs.lstat(ppe_arm)
+  return st and st.uid==0 and st.type=='reg' and read(ppe_arm)=='1\n'
+ end
+ if managed_source~='ponwrt_cellular' and (type(managed_source)~='string' or not managed_source:match('^wan_lan[234]$')) then return false end
+ local hold=read(managed_hold)
+ local event=read(managed_event_hold)
+ if event and (not tonumber(event) or tonumber(event)>os.time()) then return false end
+ if hold=='failed\n' or hold=='manual\n' then return false end
+ if hold and (not tonumber(hold) or tonumber(hold)>os.time()) then return false end
+ return true
+end
+local function ppe_kernel()
+ local flag=read(ppe_kernel_path)
+ local status=read('/sys/kernel/debug/ppe/config')
+ return flag and flag:match('^Y%s*$') and fs.stat(ppe_idle_path) and
+  status and status:match('npu_attached:%s*0%s')~=nil
+end
+local function ppe_idle()
+ return ppe_kernel() and (read(ppe_idle_path) or ''):match('^graphite%-mwan%-idle%-v1 0%s*$')~=nil
+end
+local function ppe_exists() return cmd('nft list table '..ppe_table) end
+local function selector_routes(n)
+ return parse(query('ip -4 -j route show table '..n))
+end
+local function ethernet_record()
+ local st=fs.lstat(ethernet_route)
+ if not st then return nil end
+ if st.type~='reg' or st.uid~=0 or st.nlink~=1 or st.modedec~=600 or st.size>2048 then return nil,'unsafe' end
+ local spec=parse(read(ethernet_route))
+ if not ethernet_runtime.valid(spec) then return nil,'invalid' end
+ return spec
+end
+local function ethernet_journal(spec)
+ if not ethernet_runtime.valid(spec) or fs.lstat(ethernet_route) then return false end
+ local tmp=ethernet_route..'.tmp';local stale=fs.lstat(tmp)
+ if stale and (stale.type~='reg' or stale.uid~=0 or stale.nlink~=1 or stale.modedec~=600 or not fs.unlink(tmp)) then return false end
+ local f=nx.open(tmp,nx.open_flags('wronly','creat','excl'),'600')
+ if not f then return false end
+ local payload=j.stringify(spec);local n=f:writeall(payload);local closed=f:close()
+ if n~=#payload or not closed or fs.lstat(ethernet_route) or not fs.rename(tmp,ethernet_route) then fs.unlink(tmp);return false end
+ return ethernet_record()~=nil
+end
+local function ethernet_retire()
+ local spec,why=ethernet_record()
+ if not spec then return not why end
+ local rows=selector_routes(spec.table)
+ local owned=ethernet_runtime.owned(spec,rows)
+ if owned==nil then return false end
+ if owned then
+  if tonumber(read('/sys/class/net/br-lan/ifindex') or '')~=spec.lanidx then return false end
+  if not cmd(ethernet_runtime.route(spec,'del')) or ethernet_runtime.owned(spec,selector_routes(spec.table))~=false then return false end
+ end
+ return not not fs.unlink(ethernet_route)
+end
+local function ethernet_fib(intent)
+ local spec=ethernet_record()
+ return spec and ethernet_runtime.qualified(intent,selector_routes(intent.table),spec)
+end
+local function ethernet_install(intent)
+ if fs.lstat(ethernet_route) or not fs.stat(owner) or ppe_exists() or not ppe_idle() then return false end
+ local rows=selector_routes(intent.table)
+ if type(rows)~='table' or #rows~=1 or not m.route_equal(rows,{type='unicast',dev=intent.wan,gateway=intent.gateway}) then return false end
+ local spec=ethernet_runtime.spec(intent)
+ -- Journal BEFORE add: interrupted controller and hardware teardown never
+ -- mutate this route until the existing kernel's scoped drain succeeds.
+ if not ethernet_journal(spec) then return false end
+ return cmd(ethernet_runtime.route(spec,'add')) and ethernet_fib(intent)
+end
+local function ppe_stop()
+ local owned=fs.stat(ppe_owned)
+ if not owned and not fs.lstat(ethernet_route) then return true end
+ -- Do not mutate routes, recycle marks, or drop ownership until the
+ -- special kernel teardown fence + strict hardware readback both pass.
+ local removed=(not ppe_exists() or (owned and cmd('nft delete table '..ppe_table))) and not ppe_exists()
+ if not removed or not ppe_idle() or not ethernet_retire() then
+  fs.unlink(ppe_arm);fs.unlink(ethernet_gate);if managed_mode then write(managed_hold,'failed\n') end;ppe_status={state='drain-failed',reason='ppe-drain'}
+  return false
+ end
+ fs.unlink(ppe_owned);fs.unlink(ppe_sig);fs.unlink(ppe_rules);fs.unlink(ppe_file);fs.unlink(managed_stable)
+ ppe_status={state='software',reason='retired'}
+ return true
+end
+local udir='/tmp/ponwrt-multiwan-uci'
+if not fs.stat(udir) then fs.mkdir(udir,'700') end
+local c=uci.cursor('/etc/config',udir)
+local function config()
+ local q={enabled=c:get('ponwrt_multiwan','main','enabled')=='1',mode=c:get('ponwrt_multiwan','main','mode') or 'failover',carrier_preference=c:get('ponwrt_multiwan','main','carrier_preference')=='1',links={},rules={}}
+ c:foreach('ponwrt_multiwan','link',function(l)
+  q.links[#q.links+1]={interface=l.interface,weight=tonumber(l.weight),priority=tonumber(l.priority),carrier=l.carrier or 'other',slot=tonumber(l.slot) or #q.links+1}
+ end)
+ c:foreach('ponwrt_multiwan','rule',function(r)
+  q.rules[#q.rules+1]={interface=r.interface,source=r.source or '',destination=r.destination or '',protocol=r.protocol,port=tonumber(r.port)}
+ end)
+ return q
+end
+local bp=require'luci.ponwrt_board_ports'
+local profile=bp.profile(fs)
+local chain_devices
+local function ppe_intent(q,ld)
+ if not ppe_armed() and not ethernet_armed() then return nil,'not-armed' end
+ if not ppe_kernel() then return nil,'kernel-unqualified' end
+ if not profile or profile.board~='nokia,xg-040g-md-ubi' or profile.variant~='standard' or profile.management_port~='lan1' or ld~='br-lan' then return nil,'device-unqualified' end
+ local main,second
+ for _,l in ipairs(q.links or {}) do if l.interface=='wan' then main=l else second=l end end
+ local eth=second and type(second.interface)=='string' and second.interface:match('^wan_lan[234]$')
+ if eth then
+  if not ethernet_armed() then return nil,'ethernet-not-armed' end
+ elseif not ppe_armed() then return nil,'not-armed' end
+ local i=main and main.identity
+ if not main or not second or (not eth and second.interface~='ponwrt_cellular') or main.health~='up' or not i or i.device~='pppoe-wan' or i.proto~='pppoe' or not i.ifindex or not i.lower_ifindex or i.carrier~=1 or not i.ipv4 or i.ipv4=='' or type(i.lower)~='string' or not i.lower:match('^pon0%.%d+$') then return nil,'path-unqualified' end
+ if not fs.stat('/sys/class/net/br-lan/brif/lan1') or tonumber(read('/sys/class/net/pon0/carrier') or '')~=1 then return nil,'path-unqualified' end
+ local session=m.pppoe_session(read('/proc/net/pppoe'),i.lower)
+ local lanidx=tonumber(read('/sys/class/net/lan1/ifindex') or '')
+ local ponidx=tonumber(read('/sys/class/net/pon0/ifindex') or '')
+ local bridgeidx=tonumber(read('/sys/class/net/br-lan/ifindex') or '')
+ if not session or not lanidx or not ponidx or not bridgeidx then return nil,'identity-unqualified' end
+ if not m.primary_main_default(parse(query('ip -4 -j route show table main')),i.device) then return nil,'main-route-unqualified' end
+ local own=fs.stat(ppe_owned)~=nil
+ if not m.ppe_ruleset(parse(query('nft -j list ruleset')),own) then return nil,'firewall-unqualified' end
+ local signature=table.concat({main.slot,i.device,i.lower,i.ifindex,i.lower_ifindex,i.ipv4,i.gateway or '-',session,lanidx,ponidx,bridgeidx},':')
+ local fwview=query('nft -s -nn list table inet fw4')
+ if not fwview or fwview=='' then return nil,'firewall-unqualified' end
+ signature=signature..'\n'..(read('/etc/config/firewall') or '')..'\n'..fwview
+ local intent={signature=signature,slot=main.slot,route=m.route_intent(main),lan=ld,wan=i.device,lanport='lan1',ponport='pon0'}
+ if eth and not (managed_mode and second.health~='up') then
+  local e,why=ethernet_runtime.collect(profile,second,main,{c=c,fs=fs,query=query,parse=parse,
+   firewall_qualified=true,kernel_qualified=true,native_nat=function(port)
+    local accept=chain_devices('accept_to_wan','accept')
+    local nat,other=chain_devices('srcnat','jump','srcnat_wan')
+    return accept and nat and accept[port]==true and nat[port]==true and not other[port]
+   end})
+  if not e then return nil,'ethernet-'..tostring(why) end
+  intent.ethernet=e;intent.signature=intent.signature..'\n'..e.signature
+ end
+ return intent
+end
+local function ppe_same(intent)
+ local snapshot=read(ppe_rules)
+ return snapshot and snapshot~='' and intent and fs.stat(ppe_owned) and read(ppe_sig)==intent.signature and
+  ppe_exists() and read(ppe_rules)==query('nft -nn list table '..ppe_table) and
+  (intent.ethernet and ethernet_armed() and ethernet_fib(intent.ethernet) or not intent.ethernet and not fs.lstat(ethernet_route))
+end
+local function ppe_start(intent,why)
+ if fs.stat(ppe_owned) then
+  if ppe_same(intent) then ppe_status={state='testing',wan1='candidate',wan2=intent.ethernet and 'candidate' or 'software'};return end
+  if not ppe_stop() then fail('ppe-drain') end
+ end
+ if not intent then
+  if managed_mode then fs.unlink(managed_stable) end
+  if ppe_armed() or ethernet_armed() then ppe_status={state='software',reason=why} end
+  return
+ end
+ if managed_mode and read(managed_stable)~=intent.signature then
+  if not write(managed_stable,intent.signature) then fail('ppe-state') end
+  ppe_status={state='software',reason='stabilizing'};return
+ end
+ if ppe_exists() or not ppe_idle() then
+  ppe_status={state='software',reason='ppe-busy'};return
+ end
+ if intent.ethernet and not ethernet_install(intent.ethernet) then
+  if not ppe_stop() then fail('ppe-drain') end
+  ppe_status={state='software',reason='ethernet-fib'};return
+ end
+ if intent.ethernet and not ethernet_armed() then
+  if not ppe_stop() then fail('ppe-drain') end
+  ppe_status={state='software',reason='ethernet-disarmed'};return
+ end
+ local text=intent.ethernet and ethernet.render_r6_table(intent.ethernet,intent) or m.render_ppe(intent.lan,intent.wan,intent.lanport,intent.ponport,intent.slot)
+ if not write(ppe_file,text) or not cmd('nft -c -f '..ppe_file) then
+  if intent.ethernet and not ppe_stop() then fail('ppe-drain') end
+  ppe_status={state='software',reason='ppe-install'};return
+ end
+ if not write(ppe_owned,'1\n') or not write(ppe_sig,intent.signature) or not cmd('nft -f '..ppe_file) or not ppe_exists() then
+  if not ppe_stop() then fail('ppe-drain') end
+  ppe_status={state='software',reason='ppe-install'};return
+ end
+ if intent.ethernet and not ethernet_armed() then
+  if not ppe_stop() then fail('ppe-drain') end
+  ppe_status={state='software',reason='ethernet-disarmed'};return
+ end
+ local snapshot=query('nft -nn list table '..ppe_table)
+ if not snapshot or snapshot=='' or not write(ppe_rules,snapshot) then
+  if not ppe_stop() then fail('ppe-drain') end
+  ppe_status={state='software',reason='ppe-install'};return
+ end
+ ppe_status={state='testing',wan1='candidate',wan2=intent.ethernet and 'candidate' or 'software'}
+end
+local seconds={'ponwrt_cellular'};for i=2,9 do seconds[#seconds+1]='wan_lan'..i end
+local function board_allowed(name)
+ if name=='ponwrt_cellular' or name=='wan' then return true end
+ local port=type(name)=='string' and name:match('^wan_(lan[2-9])$');return bp.wan2(profile,port) and type(profile.management_port)=='string' and fs.stat('/sys/class/net/br-lan/brif/'..profile.management_port)~=nil
+end
+local function managed(name)
+ if c:get('network',name)~='interface' then return false end
+ local proto=c:get('network',name,'proto')
+ if name=='ponwrt_cellular' then
+  return c:get('network',name,'graphite_managed')=='1' and ({dhcp=true,qmi=true,mbim=true})[proto] and not (c:get('network',name,'graphite_primary')=='1')
+ end
+ local port=name:match('^wan_(lan[2-9])$')
+ return port and c:get('network',name,'graphite_port')==port and ethernet_runtime.resolve_bridge(c,c:get('network',name,'graphite_bridge')) and ({dhcp=true,pppoe=true})[proto]
+end
+local function identity(i,device,route)
+ if not device then return nil end
+ local lower=m.name(i.device) and i.device or device
+ local addresses={}
+ for _,a in ipairs(i['ipv4-address'] or {}) do
+  if m.ip(a.address) and type(a.mask)=='number' then addresses[#addresses+1]=a.address..'/'..a.mask end
+ end
+ table.sort(addresses)
+ local data=i.data or {}
+ return {interface=i.interface,device=device,lower=lower,proto=i.proto,
+  ifindex=tonumber(read('/sys/class/net/'..device..'/ifindex') or ''),
+  lower_ifindex=tonumber(read('/sys/class/net/'..lower..'/ifindex') or ''),
+  carrier=tonumber(read('/sys/class/net/'..lower..'/carrier') or ''),
+  ipv4=table.concat(addresses,','),gateway=route and route.nexthop,
+  session=type(data.session)=='number' and data.session or nil,
+  vlan=tonumber(lower:match('%.(%d+)$'))}
+end
+local function wan_info()
+ local w,lan,wan_count,lan_count=nil,nil,0,0
+ c:foreach('firewall','zone',function(z)
+  if z.name=='wan' then wan_count=wan_count+1;if z.masq=='1' then w=z end end
+  if z.name=='lan' then lan_count=lan_count+1;lan=z end
+ end)
+ if not w or not lan or wan_count~=1 or lan_count~=1 then return {},nil end
+ local forwarding=false
+ c:foreach('firewall','forwarding',function(f) if f.src=='lan' and f.dest=='wan' and f.enabled~='0' then forwarding=true end end)
+ if not forwarding then return {},nil end
+ local networks=w.network or {};if type(networks)=='string' then networks={networks} end
+ -- Managed uplink network names must belong exclusively to the WAN zone.
+ local conflicts={}
+ c:foreach('firewall','zone',function(z)
+  if z.name~='wan' then
+   local n=z.network or {};if type(n)=='string' then n={n} end
+   for _,v in ipairs(n) do conflicts[v]=true end
+  end
+ end)
+ local lannets=lan.network or {};if type(lannets)=='string' then lannets={lannets} end
+ if #lannets~=1 then return {},nil end
+ local dump=parse(query('ubus call network.interface dump')) or {}
+ local available,ld,seen={},nil,{}
+ for _,i in ipairs(dump.interface or {}) do
+  if i.interface==lannets[1] and m.name(i.l3_device) then ld=i.l3_device end
+  for _,v in ipairs(networks) do
+   if i.interface==v and not conflicts[v] and (v=='wan' or (managed(v) and board_allowed(v))) and ({dhcp=true,pppoe=true,static=true,qmi=true,mbim=true})[i.proto] then
+    local device=m.name(i.l3_device) and i.l3_device or nil
+    local route
+    for _,r in ipairs(i.route or {}) do
+     if r.target=='0.0.0.0' and tonumber(r.mask)==0 and (not r.nexthop or m.ip(r.nexthop)) then route=r;break end
+    end
+    local active=c:get('network',v,'auto')~='0' and c:get('network',v,'defaultroute')~='0'
+    available[#available+1]={interface=v,device=device,live=active and i.up==true,up=active and i.up==true and device~=nil and route~=nil,gateway=route and route.nexthop,identity=identity(i,device,route)}
+    seen[v]=true
+   end
+  end
+ end
+ for _,v in ipairs(networks) do
+  if not seen[v] and not conflicts[v] and managed(v) and board_allowed(v) then available[#available+1]={interface=v,up=false} end
+ end
+ return available,ld
+end
+local function wanted_second(q)
+ if not q.enabled then return nil end
+ for _,l in ipairs(q.links or {}) do if l.interface~='wan' then return l.interface end end
+end
+-- fw4's network hotplug can keep accept_to_wan and srcnat selectors
+-- stale after a native WAN2 appears/disappears. Reconcile actual nft state
+-- before admitting the route, not the generated fw4 print alone.
+local function selector_values(right,values)
+ if type(right)=='string' then values[right]=true;return true end
+ if type(right)~='table' or type(right.set)~='table' then return false end
+ for _,v in ipairs(right.set) do if type(v)~='string' then return false end;values[v]=true end
+ return true
+end
+chain_devices=function(name,verdict,target,key)
+ local raw=query('nft -j list chain inet fw4 '..name)
+ -- Lua jsonc maps JSON null to nil; keep the explicit verdict distinguishable
+ -- from drop and other expressions before decoding.
+ local data=parse(raw and raw:gsub('"accept"%s*:%s*null','"accept":true'))
+ if not data or type(data.nftables)~='table' then return nil end
+ local devices,other,chain={},{},false
+ for _,item in ipairs(data.nftables) do
+  if item.chain and item.chain.name==name then chain=true end
+  local r=item.rule
+  if r and r.chain==name then
+   local values,matched,action,other_action={},false,false,false
+   for _,e in ipairs(r.expr or {}) do
+    local x=e.match
+    if x and x.left and x.left.meta and x.left.meta.key==(key or 'oifname') and (x.op=='==' or x.op=='in') then
+     if not selector_values(x.right,values) then return nil end
+     matched=true
+    end
+    if verdict=='accept' and e.accept~=nil then action=true end
+    if verdict=='jump' and type(e.jump)=='table' then
+     if e.jump.target==target then action=true
+     elseif type(e.jump.target)=='string' and e.jump.target:match('^'..name..'_') then other_action=true end
+    end
+   end
+   if matched and action then for v in pairs(values) do devices[v]=true end end
+   if matched and other_action then for v in pairs(values) do other[v]=true end end
+  end
+ end
+ return chain and devices or nil,other
+end
+local function sync_firewall(q,available)
+ local wanted=wanted_second(q)
+ local previous=parse(read(fwstate)) or {}
+ local known={}
+ for _,v in ipairs(previous.devices or {}) do if m.name(v) then known[v]=true end end
+ local expected
+ local profiles={}
+ for _,a in ipairs(available or {}) do
+  if a.interface~='wan' and m.name(a.device) then
+   known[a.device]=true
+   profiles[#profiles+1]=a.interface..'='..a.device..':'..tostring(a.live)
+   if a.interface==wanted and a.live then expected=a.device end
+  end
+ end
+ -- Remember candidates across disappear/reappear and cover a preexisting
+ -- stale DHCP or PPPoE selector on an upgrade with no prior state.
+ for _,name in ipairs(seconds) do
+  if managed(name) then
+   local p=c:get('network',name,'proto')
+   profiles[#profiles+1]=name..':'..p..':'..tostring(c:get('network',name,'device'))
+   local v=p=='pppoe' and ('pppoe-'..name) or c:get('network',name,'device')
+   if (p=='dhcp' or p=='pppoe') and m.name(v) then known[v]=true end
+  end
+ end
+ -- Do not touch the normal single-line path on unconfigured devices.
+ if not next(known) then return true end
+ local devs={};for v in pairs(known) do devs[#devs+1]=v end;table.sort(devs)
+ local function desired_devices()
+  local generated=query('fw4 print') or ''
+  local line=generated:match('define%s+wan_devices%s*=%s*([^\n]+)')
+  if not line then return nil end
+  local desired={}
+  for dev in line:gmatch('"([^"]+)"') do if m.name(dev) then desired[dev]=true end end
+  return desired
+ end
+ table.sort(profiles)
+ -- Fingerprint the configuration, not only its second-resolution mtime.
+ local hash=5381
+ for b in (read('/etc/config/firewall') or ''):gmatch('.') do hash=(hash*33+b:byte())%4294967296 end
+ local signature=(wanted or '-')..':'..(expected or '-')..':'..table.concat(devs,',')..':'..table.concat(profiles,',')..':'..tostring(hash)
+ local desired
+ if previous.signature==signature and type(previous.desired)=='table' then desired=previous.desired end
+ local function verified()
+  if not desired or (expected and not desired[expected]) then return false end
+  local accept=chain_devices('accept_to_wan','accept')
+  local nat,otherNat=chain_devices('srcnat','jump','srcnat_wan')
+  local input,otherInput=chain_devices('input','jump','input_wan','iifname')
+  local forward,otherForward=chain_devices('forward','jump','forward_wan','iifname')
+  if not accept or not nat or not input or not forward then return false end
+  for v in pairs(known) do
+   local should=desired[v]==true
+   if (accept[v]==true)~=should or (nat[v]==true)~=should or (input[v]==true)~=should or (forward[v]==true)~=should or otherNat[v] or otherInput[v] or otherForward[v] then return false end
+  end
+  return true
+ end
+ if not verified() then
+  -- Only render fw4 when the effective WAN2 membership changed or the
+  -- actual nft chain disagrees with our last observed desired state.
+  desired=desired_devices()
+  if not desired or (expected and not desired[expected]) then return false end
+ end
+ if not verified() then
+  -- Failed reload attempts must not produce an endless 5s reload loop.
+  local expected_set={};for v in pairs(desired) do expected_set[#expected_set+1]=v end;table.sort(expected_set)
+  local key=table.concat(expected_set,',')..':'..table.concat(devs,',')
+  if previous.failed==key and os.time()-(previous.time or 0)<30 then return false end
+  if not ppe_stop() then return false end
+  if not cmd('fw4 check') or not cmd('PONWRT_MWAN_FW4_INNER=1 /etc/init.d/firewall reload') or not verified() then
+   write(fwstate,j.stringify({devices=devs,failed=key,time=os.time()}));return false
+  end
+ end
+ local snapshot={devices=devs,expected=expected,signature=signature,desired=desired};local encoded=j.stringify(snapshot)
+ if read(fwstate)==encoded then return true end
+ return write(fwstate,encoded)
+end
+local function second_role(q)
+ local wanted=wanted_second(q)
+ for _,name in ipairs(seconds) do
+  if managed(name) then
+   local v=name==wanted and '1' or '0'
+   for _,k in ipairs{'auto','defaultroute','peerdns'} do
+    if c:get('network',name,k)~=v then return false end
+   end
+  end
+ end
+ return true
+end
+local function unmanaged_conflict()
+ for _,name in ipairs(seconds) do
+  if c:get('network',name)=='interface' and not managed(name) and c:get('network',name,'auto')~='0' and c:get('network',name,'defaultroute')~='0' then return true end
+ end
+ return false
+end
+local function down(name)
+ -- The object can disappear with a removed USB device. No up object means
+ -- nothing to stop, but an actual failed down request must abort the change.
+ if not (query('ubus list network.interface.'..name) or ''):find('network.interface.'..name,1,true) then return true end
+ return cmd('ubus call network.interface.'..name..' down')
+end
+local function reload_roles()
+ if not cmd('ubus call network reload') then return false end
+ for _,name in ipairs(seconds) do
+  if managed(name) then
+   if c:get('network',name,'auto')=='0' then
+    if not down(name) then return false end
+   elseif not cmd('ubus call network.interface.'..name..' up') then return false end
+  end
+ end
+ return true
+end
+local function restore_network(raw)
+ if not write('/etc/config/network',raw) then return false end
+ c=uci.cursor('/etc/config',udir)
+ return reload_roles()
+end
+local function apply_roles(q)
+ if c:get('network','ponwrt_cellular','graphite_primary')=='1' then return false,'old-usb-mode' end
+ if unmanaged_conflict() then return false,'wan2-conflict' end
+ local wanted=wanted_second(q)
+ if wanted and (not managed(wanted) or not board_allowed(wanted)) then return false,'wan2-conflict' end
+ if second_role(q) then
+  -- Even with correct persistent settings, a previously started interface
+  -- may remain up (e.g. explicit ifup before an upgrade). Stop it if detected.
+  for _,name in ipairs(seconds) do
+   if managed(name) and name~=wanted then
+    local live=parse(query('ubus call network.interface.'..name..' status'))
+    if live and (live.up==true or live.pending==true) and not down(name) then return false,'wan2-down' end
+   end
+  end
+  return true
+ end
+ if (query('uci changes network') or ''):match('%S') then return false,'network-pending' end
+ local raw=read('/etc/config/network')
+ if not raw then return false,'network-read' end
+ local applied,why=pcall(function()
+  -- Stop old line before changing the persistent configuration.
+  for _,name in ipairs(seconds) do
+   if managed(name) and name~=wanted and not down(name) then fail('wan2-down') end
+  end
+  local metric=wanted=='ponwrt_cellular' and '600' or wanted and tostring(600+10*tonumber(wanted:sub(-1)))
+  for _,name in ipairs(seconds) do
+   if managed(name) then
+    local v=name==wanted and '1' or '0'
+    for _,k in ipairs{'auto','defaultroute','peerdns'} do assert(c:set('network',name,k,v)) end
+    if name==wanted then assert(c:set('network',name,'metric',metric)) end
+   end
+  end
+  if not c:save('network') or not c:commit('network') then fail('wan2-commit') end
+  if not reload_roles() then fail('wan2-reload') end
+ end)
+ if not applied then
+  c:revert('network')
+  if not restore_network(raw) then return false,'wan2-rollback' end
+  return false,tostring(why)
+ end
+ return true,nil,raw
+end
+-- Only the exact native IPTV-owned rules are exempt from the generic
+-- policy conflict guard. Unrecognized custom rules remain conflicts.
+local function iptv_policy()
+ local allowed,dest={},{}
+ if c:get('network','pwiptvb')~='interface' or c:get('network','pwiptvb','ip4table')~='987' or c:get('firewall','ponwrt_iptv_native_guard','enabled')~='1' then return allowed,dest end
+ local function put(p,tail) allowed[tostring(p)..':'..tail]=true end
+ for i=1,8 do
+  local a,b='ponwrt_iptv_rule'..i,'ponwrt_iptv_reject'..i
+  local v=c:get('network',a,'dest');local p=900+(i-1)*2
+  if v and m.cidr(v) and v~='' and c:get('network',a,'lookup')=='987' and tonumber(c:get('network',a,'priority'))==p and c:get('network',b,'dest')==v and c:get('network',b,'action')=='unreachable' and tonumber(c:get('network',b,'priority'))==p+1 then
+   dest[#dest+1]=v
+   put(p,'from all to '..v..' lookup 987');put(p+1,'from all to '..v..' unreachable')
+   if v:match('/32$') then local h=v:sub(1,-4);put(p,'from all to '..h..' lookup 987');put(p+1,'from all to '..h..' unreachable') end
+  end
+ end
+ if #dest==0 then return {},{} end
+ local dump=parse(query('ubus call network.interface dump')) or {}
+ for _,i in ipairs(dump.interface or {}) do
+  local tid=i.interface=='pwiptvb' and '987' or i.interface=='pwiptvm' and '988'
+  if tid and c:get('network',i.interface,'ip4table')==tid and m.name(i.l3_device) then
+   local idx=tonumber(read('/sys/class/net/'..i.l3_device..'/ifindex') or '')
+   if idx then put(90000+idx,'from all iif lo lookup '..tid) end
+   for _,a in ipairs(i['ipv4-address'] or {}) do
+    if m.ip(a.address) and tonumber(a.mask) and tonumber(a.mask)>=1 and tonumber(a.mask)<=32 then
+     put(10000,'from '..a.address..' lookup '..tid);put(10000,'from '..a.address..'/32 lookup '..tid)
+     local oct={};for v in a.address:gmatch('%d+') do oct[#oct+1]=tonumber(v) end
+     local n=((oct[1]*256+oct[2])*256+oct[3])*256+oct[4];local z=2^(32-tonumber(a.mask));n=n-n%z
+     local prefix=string.format('%d.%d.%d.%d/%d',math.floor(n/2^24),math.floor(n/2^16)%256,math.floor(n/2^8)%256,n%256,a.mask)
+     put(20000,'from all to '..prefix..' lookup '..tid)
+     if tonumber(a.mask)==32 then put(20000,'from all to '..a.address..' lookup '..tid) end
+    end
+   end
+  end
+ end
+ return allowed,dest
+end
+local function blocked()
+ local blocked=false
+ c:foreach('firewall','defaults',function(d) if d.flow_offloading=='1' or d.flow_offloading_hw=='1' then blocked=true end end)
+ if blocked then return 'flow-offload' end
+ local rules=query('nft list ruleset')
+ if not rules then return 'flow-offload' end
+ if rules:match('flowtable%s') then
+  if not fs.stat(ppe_owned) or not m.ppe_ruleset(parse(query('nft -j list ruleset')),true) then return 'flow-offload' end
+ end
+ -- Existing explicit policy marks can overlap or preempt this owner.
+ local iprules=query('ip -4 rule show')
+ if not iprules or iprules=='' then return 'route-query' end
+ local iptv=iptv_policy()
+ for line in iprules:gmatch('[^\n]+') do
+  local p,tail=line:match('^(%d+):%s*(.-)%s*$')
+  if not (p and iptv[p..':'..tail]) and not line:match('^0:.*lookup local$') and not line:match('^32766:.*lookup main$') and not line:match('^32767:.*lookup default$') and not line:match('^181%d%d:.*fwmark 0x%x+/0xff0000.*lookup 181%d%d$') then return 'other-policy' end
+ end
+ if c:get('dae','config','enabled')=='1' or cmd('pidof dae') or cmd('pidof mihomo') or cmd('pidof clash') or cmd('pidof sing-box') or cmd('pidof xray') then return 'proxy' end
+ return nil
+end
+local function tables()
+ local t={};for i=1,8 do t[#t+1]=i end;t[#t+1]=255;return t
+end
+local function id(i) return i==255 and 18199 or 18100+i end
+local function mark(i) return string.format('0x%x/0xff0000',i*65536) end
+local function clear()
+ if not ppe_stop() then return false end
+ if fs.stat(dnsflag) then fs.unlink(dnsflag);cmd('/etc/init.d/ponwrt-dns reload') end
+ if not fs.stat(owner) then return true end
+ if not cmd('nft delete table ip ponwrt_mwan') and cmd('nft list table ip ponwrt_mwan') then return false end
+ -- Delete only rules and connections using this controller's reserved marks.
+ for _,i in ipairs(tables()) do
+  local n=id(i)
+  cmd('ip -4 rule del pref '..n..' fwmark '..mark(i)..' table '..n)
+  cmd('ip -4 route del default table '..n)
+  -- Conntrack returns 1 for zero matches.
+  cmd('conntrack -D --mark '..mark(i))
+ end
+ fs.unlink(owner);fs.unlink(file);fs.unlink(applied_state);return true
+end
+local function preflight()
+ if fs.stat(owner) then return true end
+ if cmd('nft list table ip ponwrt_mwan') then return false end
+ local r=query('ip -4 rule show') or ''
+ for _,i in ipairs(tables()) do
+  local n=id(i)
+  if r:match('\n'..n..':') or r:match('^'..n..':') or (query('ip -4 route show table '..n) or '')~='' then return false end
+ end
+ return write(owner,'1\n')
+end
+local function carrier_data()
+ local out={}
+ for _,n in ipairs{'mobile','unicom','telecom'} do
+  local v=read('/usr/share/ponwrt/multiwan/'..n..'.cidr')
+  if not v or #v>200000 then return nil end
+  out[n]={};for line in v:gmatch('[^\n]+') do
+   if not m.cidr(line) or line=='' then return nil end
+   out[n][#out[n]+1]=line
+  end
+  if #out[n]<1 then return nil end
+ end
+ return out
+end
+local function install(q,ld,old)
+ local intent,why=ppe_intent(q,ld)
+ -- Fence old physical scope BEFORE any policy FIB replacement. An orphan
+ -- extra-route journal means installation was interrupted, so retire it
+ -- under the same strict idle/readback contract before retrying.
+ if fs.lstat(ethernet_route) and not fs.stat(ppe_owned) and not ppe_stop() then fail('ppe-drain') end
+ if fs.stat(ppe_owned) and (not ppe_same(intent) or not m.route_equal(parse(query('ip -4 -j route show table '..id(intent.slot))),intent.route)) then
+  if not ppe_stop() then fail('ppe-drain') end
+ end
+ local byslot,previous={},{}
+ for i,l in ipairs(q.links) do byslot[l.slot or i]=l end
+ for i,l in ipairs(old.links or {}) do previous[l.slot or i]=l end
+ local changed={}
+ local function observed(n)
+  local output=query('ip -4 -j route show table '..n)
+  return parse(output)
+ end
+ -- Marked routes always have a terminal default. Failed paths are blackholed,
+ -- so established NAT mappings never leak across WANs after a route failure.
+ for _,i in ipairs(tables()) do
+  local n=id(i);local l=byslot[i]
+  local want=m.route_intent(l)
+  local route='blackhole default'
+  if want.type=='unicast' then
+   route='default '..(want.gateway and ('via '..want.gateway..' ') or '')..'dev '..want.dev..(want.gateway and ' onlink' or '')
+  end
+  local current=observed(n)
+  local same=m.route_equal(current,want)
+  -- An observed FIB already matching the intended path is not rewritten.
+  -- A changed forwarding identity still invalidates only its old CT mark.
+  local prior=previous[i]
+  if prior and prior.health=='up' and (not l or l.health~='up' or not m.identity_equal(prior.identity,l.identity) or not same) then changed[#changed+1]=i end
+  if not same then
+   if not cmd('ip -4 route replace '..route..' table '..n) then fail('route-install') end
+   if not m.route_equal(observed(n),want) then fail('route-install') end
+  end
+  local lines=query('ip -4 rule show') or ''
+  local wanted=tostring(n)..':'
+  local present=false
+  for line in lines:gmatch('[^\n]+') do
+   if line:sub(1,#wanted)==wanted then
+    if not line:find('fwmark '..mark(i),1,true) or not line:find('lookup '..n,1,true) then fail('rule-collision') end
+    present=true
+   end
+  end
+  if not present and not cmd('ip -4 rule add pref '..n..' fwmark '..mark(i)..' table '..n) then fail('rule-install') end
+ end
+ local bypass={'0.0.0.0/8','10.0.0.0/8','100.64.0.0/10','127.0.0.0/8','169.254.0.0/16','172.16.0.0/12','192.168.0.0/16','224.0.0.0/3'}
+ local _,iptv=iptv_policy();for _,v in ipairs(iptv) do bypass[#bypass+1]=v end
+ local routes=parse(query('ip -4 -j route show table main')) or {}
+ for _,r in ipairs(routes) do if r.dst and r.dst~='default' and m.cidr(r.dst) and r.dst~='' then bypass[#bypass+1]=r.dst end end
+ local data=q.carrier_preference and carrier_data() or nil
+ if q.carrier_preference and not data then fail("carrier-data") end
+ local text=m.render(q,ld,bypass,data)
+ if read(file)==text and cmd('nft list table ip ponwrt_mwan') then return changed,intent,why end
+ if not write(file..'.next',text) or not cmd('nft -c -f '..file..'.next') or not cmd('nft -f '..file..'.next') then fail('nft-install') end
+ fs.rename(file..'.next',file)
+ return changed,intent,why
+end
+local function report(q,available,s)
+ for _,l in ipairs(q.links or {}) do l.identity=nil end
+ for _,a in ipairs(available or {}) do a.identity=nil end
+ q.ok=true;q.available=available;q.carrier_available=carrier_data()~=nil;
+ if ppe_status or ppe_armed() or ethernet_armed() or fs.stat(ppe_owned) or fs.lstat(ethernet_route) then q.ppe=ppe_status or {state=fs.stat(ppe_owned) and 'testing' or 'software',reason='awaiting-check',wan2='software'} end
+ q.state=s or (q.enabled and 'pending' or 'disabled')
+ return q
+end
+local function tick(q,available,ld)
+ if not q.enabled then
+  if not clear() then fail('cleanup') end
+  if ppe_armed() then fs.unlink(ppe_arm) end;fs.unlink(ethernet_gate)
+  local ok,why=apply_roles(q);if not ok then fail(why) end
+  available=wan_info();if not sync_firewall(q,available) then fail('firewall-sync') end
+  return report(q,available,'disabled')
+ end
+ if not m.validate(q) or not ld then fail('configuration') end
+ if not m.dual(q) then fail('dual-wan-members') end
+ if unmanaged_conflict() or not second_role(q) then fail('wan2-conflict') end
+ local b=blocked();if b then fail(b) end
+ if not sync_firewall(q,available) then fail('firewall-sync') end
+ if c:get('network','ponwrt_cellular','graphite_primary')=='1' then fail('old-usb-mode') end
+ local by={};for _,a in ipairs(available) do by[a.interface]=a end
+ local old=parse(read(applied_state)) or {}
+ local prior={};for i,l in ipairs(old.links or {}) do prior[l.interface]=l end
+ for i,l in ipairs(q.links) do
+  local a=by[l.interface]
+  a=a or {};l.device=a.device;l.gateway=a.gateway;l.identity=a.identity;l.health='down'
+  if a.up and (query('ip -4 route get 223.5.5.5 oif '..a.device) or ''):find('dev '..a.device..' ',1,true) then
+   local output=query('timeout 3 ping -4 -c 1 -W 1 -I '..a.device..' 223.5.5.5')
+   local ms=output and tonumber(output:match('time[=<]([%d.]+)'))
+   if not ms then output=query('timeout 3 ping -4 -c 1 -W 1 -I '..a.device..' 119.29.29.29');ms=output and tonumber(output:match('time[=<]([%d.]+)')) end
+   if ms then l.health='up';l.latency=ms;l.misses=0
+   else local previous=prior[l.interface];l.misses=(previous and previous.interface==l.interface and previous.misses or 0)+1
+    if previous and previous.interface==l.interface and previous.health=='up' and l.misses<2 then l.health='up';l.latency=previous.latency end
+   end
+  end
+ end
+ if not preflight() then fail('resource-collision') end
+ local changed,intent,ppeWhy=install(q,ld,old)
+ if not fs.stat(dnsflag) then
+  if not write(dnsflag,'1\n') then fail('dns-flag') end
+  -- Shared SmartDNS generator owns its runtime config. Reconfigure only once
+  -- on transitions, not for every health sample or latency change.
+  if not cmd('/etc/init.d/ponwrt-dns reload') then fail('dns-reload') end
+ end
+ for _,slot in ipairs(changed) do cmd('conntrack -D --mark '..mark(slot)) end
+ -- Independently re-read netifd identity and PPPoE session before admission.
+ local latest,why=ppe_intent(q,ld)
+ local actual=latest and wan_info() or {}
+ local same,ethsame=false,false
+ for _,a in ipairs(actual) do if a.up then
+  for _,l in ipairs(q.links) do if a.interface==l.interface and m.identity_equal(a.identity,l.identity) then
+   if a.interface=='wan' then same=true
+   elseif latest and latest.ethernet and a.interface=='wan_'..latest.ethernet.wan then ethsame=true end
+  end end
+ end end
+ if not latest or not intent or not same or (latest.ethernet and not ethsame) or latest.signature~=intent.signature or not m.route_equal(parse(query('ip -4 -j route show table '..id(latest.slot))),latest.route) then latest=nil end
+ ppe_start(latest,why or ppeWhy)
+ if not write(applied_state,j.stringify({links=q.links})) then fail('route-state') end
+ return report(q,available,'active')
+end
+local function save(q)
+ if fs.stat('/etc/ponwrt-iptv-manager/pending.json') then fail('busy') end
+ if not m.validate(q) then fail('invalid') end
+ local prior=config()
+ if q.enabled and not m.dual(q) then fail('dual-wan-members') end
+ if unmanaged_conflict() then fail('wan2-conflict') end
+ -- Allocate stable mark IDs. Never recycle a slot while its previous
+ -- configuration is pending runtime removal. Reorder preserves the same IDs.
+ local reserved,ids={},{}
+ for i,l in ipairs(prior.links) do local n=l.slot or i;reserved[n]=true;ids[l.interface]=n end
+ local runtime=parse(read(state)) or {}
+ if prior.enabled then
+  for i,l in ipairs(runtime.links or {}) do reserved[l.slot or i]=true end
+ end
+ for _,l in ipairs(q.links) do
+  local slot=ids[l.interface]
+  if not slot then
+   for n=1,8 do
+    if not reserved[n] and cmd('conntrack -L --mark '..mark(n)) and not (query('conntrack -L --mark '..mark(n)) or ''):match('%S') then slot=n;break end
+   end
+  end
+  if not slot then fail('slot-exhausted') end
+  reserved[slot]=true;l.slot=slot
+ end
+ local available,ld=wan_info()
+ if q.enabled then
+  if not ld then fail('configuration') end
+  local b=blocked();if b then fail(b) end
+  if c:get('network','ponwrt_cellular','graphite_primary')=='1' then fail('old-usb-mode') end
+  local by={};for _,a in ipairs(available) do by[a.interface]=true end
+  for _,l in ipairs(q.links) do if not by[l.interface] then fail('not-wan-zone') end end
+ end
+ local oldPolicy=read('/etc/config/ponwrt_multiwan')
+ if not oldPolicy then fail('configuration') end
+ local switch=not second_role(q)
+ if not ppe_stop() then fail('ppe-drain') end
+ if switch and not clear() then fail('cleanup') end
+ local roleOk,roleError,networkBackup=apply_roles(q)
+ if not roleOk then fail(roleError) end
+ if not sync_firewall(q,wan_info()) then
+  if networkBackup and not restore_network(networkBackup) then fail('wan2-rollback') end
+  fs.unlink(fwstate)
+  if not sync_firewall(prior,wan_info()) then fail('wan2-rollback') end
+  fail('firewall-sync')
+ end
+ local committed,why=pcall(function()
+ assert(c:set('ponwrt_multiwan','main','enabled',q.enabled and '1' or '0'))
+ c:set('ponwrt_multiwan','main','mode',q.mode)
+ c:set('ponwrt_multiwan','main','carrier_preference',q.carrier_preference and '1' or '0')
+ for _,l in ipairs(q.links) do l.carrier=l.carrier or 'other' end
+ for _,kind in ipairs{'link','rule'} do
+  local old={}
+  c:foreach('ponwrt_multiwan',kind,function(s) old[#old+1]=s['.name'] end)
+  for _,n in ipairs(old) do assert(c:delete('ponwrt_multiwan',n)) end
+  for _,row in ipairs(q[kind=='link' and 'links' or 'rules']) do
+   local n=assert(c:add('ponwrt_multiwan',kind))
+   local keys=kind=='link' and {'interface','weight','priority','carrier','slot'} or {'interface','source','destination','protocol','port'}
+   for _,k in ipairs(keys) do assert(c:set('ponwrt_multiwan',n,k,tostring(row[k]))) end
+  end
+ end
+ if not c:save('ponwrt_multiwan') or not c:commit('ponwrt_multiwan') then fail('save') end
+ end)
+ if not committed then
+  c:revert('ponwrt_multiwan')
+  if not write('/etc/config/ponwrt_multiwan',oldPolicy) or (networkBackup and not restore_network(networkBackup)) then fail('wan2-rollback') end
+  if not sync_firewall(prior,wan_info()) then fail('wan2-rollback') end
+  fail(tostring(why))
+ end
+ if not q.enabled then
+  if not clear() then fail('cleanup') end
+  if ppe_armed() then fs.unlink(ppe_arm) end;fs.unlink(ethernet_gate)
+  write(state,j.stringify(report(q,available,'disabled')))
+ end
+ available=wan_info()
+ local result=report(q,available,q.enabled and 'pending' or 'disabled')
+ write(state,j.stringify(result));return result
+end
+-- Managed candidate is separate from the existing root-only lab arm.
+-- An explicit administrative marker exposes the opt-in to UI. Once a
+-- durable transaction exists, it reconciles independently through reboot.
+local function managed_board()
+ return profile and profile.board=='nokia,xg-040g-md-ubi' and profile.variant=='standard' and profile.management_port=='lan1'
+end
+local function managed_sources(q,available,ld)
+ if (query('fw4 graphite-mwan-guard-version') or ''):match('^graphite%-fw4%-mwan%-guard%-v1%s*$')==nil or not managed_board() or not ppe_kernel() or q.enabled or ld~='br-lan' or fs.stat(owner) or fs.stat(ppe_owned) or ppe_armed() or ethernet_armed() or fs.lstat(ethernet_route) then return {} end
+ local v=store.fields()
+ if not v or v.flow_offloading.value~='1' or v.flow_offloading_hw.value~='1' then return {} end
+ local p,sources=nil,{}
+ available,ld=wan_info()
+ if ld~='br-lan' then return {} end
+ for _,a in ipairs(available or {}) do
+  if a.interface=='wan' then p=a.identity
+  elseif a.interface=='ponwrt_cellular' and managed(a.interface) then sources[#sources+1]=a.interface
+  elseif type(a.interface)=='string' and a.interface:match('^wan_lan[234]$') and managed(a.interface) and board_allowed(a.interface) then
+   local port=a.interface:match('^wan_(lan[234])$')
+   local bridge=ethernet_runtime.resolve_bridge(c,c:get('network',a.interface,'graphite_bridge'))
+   if bridge and c:get('network',a.interface,'proto')=='dhcp' and c:get('network',a.interface,'device')==port and (c:get('network',a.interface,'graphite_vlan') or '')=='' and
+    c:get('network',a.interface,'graphite_port')==port and (c:get('network',bridge,'vlan_filtering') or '0')=='0' then sources[#sources+1]=a.interface end
+  end
+ end
+ if not (p and p.device=='pppoe-wan' and p.proto=='pppoe' and type(p.lower)=='string' and p.lower:match('^pon0%.%d+$') and p.carrier==1 and p.ifindex and p.lower_ifindex and p.ipv4~='' and m.pppoe_session(read('/proc/net/pppoe'),p.lower)) then return {} end
+ table.sort(sources)
+ return sources
+end
+local function managed_summary(r,t,why,q,available,ld)
+ r.managed=nil
+ r.managed_sources=not t and not why and managed_sources(q,available,ld) or {}
+ r.managed_capable=#r.managed_sources>0
+ if t or why then
+  local source
+  if t then for _,l in ipairs(t.request.policy.links) do if l.interface~='wan' then source=l.interface end end end
+  r.managed={phase=t and t.phase or 'conflict',reason=why or t.reason,user_preference='hardware',source=source}
+ end
+ return r
+end
+local function managed_native_off()
+ return m.ppe_ruleset(parse(query('nft -j list ruleset')),false)
+end
+local function managed_io(t)
+ return {board=function()return managed_board() and (query('fw4 graphite-mwan-guard-version') or ''):match('^graphite%-fw4%-mwan%-guard%-v1%s*$')~=nil end,put=store.put,fields=store.fields,cas=store.cas,remove=store.remove,
+  policy=config,hash=function()return (query('sha256sum /etc/config/ponwrt_multiwan') or ''):match('^([0-9a-f]+)%s') end,
+  native_off=managed_native_off,idle=ppe_idle,
+  cleanup_done=function()return not config().enabled and not fs.stat(owner) and not fs.stat(ppe_owned) and not fs.lstat(ethernet_route) and not ppe_exists() end,
+  native_restored=function()
+   local n=parse(query('nft -j list ruleset'))
+   if not n or type(n.nftables)~='table' then return false end
+   local found=false
+   for _,x in ipairs(n.nftables) do
+    local ft=x.flowtable
+    if ft then
+     if ft.family=='inet' and ft.table=='fw4' and ft.name=='ft' then found=true
+     elseif not (ft.family=='bridge' and ft.table=='fw4' and ft.name=='fb') then return false end
+    end
+   end
+   return found
+  end,
+  reload=function()
+   if fs.stat(owner) or fs.stat(ppe_owned) or ppe_exists() then return false end
+   c:unload('firewall')
+   return cmd('fw4 check') and cmd('PONWRT_MWAN_FW4_INNER=1 /etc/init.d/firewall reload')
+  end,
+  activate=function(request)
+   c:unload('firewall')
+   local ok,result=pcall(save,request)
+   return ok and result and result.ok==true
+  end,
+  cleanup=function()
+   managed_mode=false
+   if not ppe_stop() or not ppe_idle() then return false end
+   local q=config()
+   if q.enabled then
+    if not managed_model.same_policy(q,t.request.policy) then return false end
+    q.enabled=false
+    c:unload('firewall')
+    local ok,result=pcall(save,q)
+    if not ok or not result or result.ok~=true then return false end
+   elseif not clear() then return false end
+   fs.unlink(managed_hold);fs.unlink(managed_event_hold);fs.unlink(managed_stable)
+   return true
+  end}
+end
+local function managed_begin(q,initial,available,ld)
+ if not managed_model.normalize(q) then fail('managed-unqualified') end
+ local source
+ for _,l in ipairs(q.links) do if l.interface~='wan' then source=l.interface end end
+ local eligible=false
+ for _,name in ipairs(managed_sources(initial,available,ld)) do if name==source then eligible=true end end
+ if not eligible then fail('managed-unqualified') end
+ -- Do not suspend offload while other policy/foreign flowtables already exist.
+ -- Evaluate the existing guard with global flags still set by independently
+ -- checking preflight-relevant resources and native foreign table names.
+ if unmanaged_conflict() or c:get('dae','config','enabled')=='1' or cmd('pidof dae') or cmd('pidof mihomo') or cmd('pidof clash') or cmd('pidof sing-box') or cmd('pidof xray') then fail('proxy') end
+ local iprules=query('ip -4 rule show') or ''
+ local iptv=iptv_policy()
+ if iprules=='' then fail('route-query') end
+ for line in iprules:gmatch('[^\n]+') do
+  local pref,tail=line:match('^(%d+):%s*(.-)%s*$')
+  if not (pref and iptv[pref..':'..tail]) and not line:match('^0:.*lookup local$') and not line:match('^32766:.*lookup main$') and not line:match('^32767:.*lookup default$') then fail('other-policy') end
+ end
+ local nft=parse(query('nft -j list ruleset'))
+ if not nft or type(nft.nftables)~='table' then fail('managed-unqualified') end
+ for _,x in ipairs(nft.nftables) do
+  local ft=x.flowtable
+  if ft and not (ft.table=='fw4' and ((ft.family=='inet' and ft.name=='ft') or (ft.family=='bridge' and ft.name=='fb'))) then fail('flow-offload') end
+  local ch=x.chain
+  if ch and (ch.hook=='forward' or ch.hook=='ingress') and not (ch.table=='fw4' and ch.hook=='forward' and ((ch.family=='inet' and (ch.name=='forward' or ch.name=='mangle_forward')) or (ch.family=='bridge' and ch.name=='forward'))) then fail('flow-offload') end
+ end
+ local prior,section=store.fields()
+ local io=managed_io()
+ local t=managed_model.create(store.generation(),io.hash(),q,section,prior)
+ if not t or not store.put(t) then fail('journal-write') end
+ return managed_summary(report(initial,available,'pending'),t,nil,initial,available,ld)
+end
+local function managed_blocked(q,available,ld,t,why)
+ managed_mode=false
+ if fs.stat(ppe_owned) and not ppe_stop() then write(managed_hold,'failed\n');why='ppe-drain' end
+ local out=report(q,available,'blocked');out.error=why
+ return managed_summary(out,t,why,q,available,ld)
+end
+local action=arg[1]
+local f=nx.open(lock,'w','600')
+if action=='fw4-mutate' then
+ local op,qflag,vflag=arg[2],arg[3] or '',arg[4] or ''
+ if not ({start=true,reload=true,stop=true,flush=true,restart=true,['reload-sets']=true})[op] or (qflag~='' and qflag~='q') or (vflag~='' and vflag~='v') or not f then os.exit(1) end
+ local deadline=os.time()+10
+ while not f:lock('tlock',0) do
+  if os.time()>=deadline then io.stderr:write('Graphite firewall guard: busy\n');os.exit(1) end
+  nx.nanosleep(0,100000000)
+ end
+ local ok,why=pcall(function()
+  local t,terr=store.get()
+  local own=fs.stat(owner)~=nil
+  local scoped=fs.stat(ppe_owned)~=nil or fs.lstat(ethernet_route)~=nil or ppe_exists()
+  -- Flush/stop would destroy or bypass the active policy firewall, not
+  -- merely refresh native rules; require stopping dual WAN first.
+  if (own or scoped) and (op=='flush' or op=='stop') then fail('stop-dual-wan-first') end
+  if scoped then
+   if not ppe_stop() or ppe_exists() then if t then write(managed_hold,'failed\n') end;fail('ppe-drain') end
+   fs.unlink(managed_stable)
+  end
+  if own then
+   local fields=store.fields()
+   if not fields or fields.flow_offloading.value=='1' or fields.flow_offloading_hw.value=='1' then fail('flow-offload-conflict') end
+   if terr or t and (t.phase=='conflict' or not managed_model.equal(fields,t.firewall.effective)) then fail('journal-conflict') end
+  elseif t and (t.phase=='waiting-idle' or t.phase=='activating' or t.phase=='active') then
+   local fields=store.fields(t.firewall.defaults_section)
+   if not fields or not managed_model.equal(fields,t.firewall.effective) then fail('flow-offload-conflict') end
+  end
+  -- Native fw4's own flock is taken AFTER our lock; it stays held at
+  -- the inner invocation, while no controller tick can re-admit flows.
+  return sys.call('PONWRT_MWAN_FW4_INNER=1 /sbin/fw4 '..(qflag=='q' and '-q ' or '')..(vflag=='v' and '-v ' or '')..op)
+ end)
+ f:close()
+ if not ok then io.stderr:write('Graphite firewall guard: '..tostring(why)..'\n');os.exit(1) end
+ os.exit(type(why)=='number' and why or 1)
+end
+if not f or not f:lock('tlock',0) then print(j.stringify({ok=false,error='busy'}));return end
+local ok,r=pcall(function()
+ local t,terr=store.get()
+ if action=='managed-boot' then
+  if terr then return {ok=false,error=terr} end
+  if not t then return {ok=true} end
+  local ok,why=managed_model.boot(managed_io(t),t);return {ok=ok==true,error=why}
+ end
+ local q=config();local available,ld=wan_info()
+ if action=='cleanup' then
+  -- Stop-service/reboot must not restore persistent preference or mark slots
+  -- while teardown is pending. Boot replay reconciles durable ownership.
+  if t or terr then return {ok=ppe_stop()} end
+  return {ok=clear()}
+ end
+ if action=='ppe-stop' or action=='ppe-event-stop' then
+  fs.unlink(ppe_arm);fs.unlink(ethernet_gate)
+  if t and action=='ppe-stop' then write(managed_hold,'manual\n') end
+  local stopped=ppe_stop();if t and not stopped then write(managed_hold,'failed\n') end
+  return {ok=stopped}
+ end
+ if action=='save' then
+  local request=parse(io.read(16385))
+  if terr then fail(terr) end
+  if t then
+   if not m.validate(request) then fail('invalid') end
+   if request.enabled then fail('managed-active-edit') end
+   local value,why=managed_model.restore(managed_io(t),t)
+   if not value then fail(why) end
+   local current=config();local a,d=wan_info()
+   if why=='restored' then local r=managed_summary(report(current,a,'disabled'),nil,nil,current,a,d);write(state,j.stringify(r));return r end
+   return managed_summary(report(current,a,'pending'),t,why,current,a,d)
+  end
+  -- Automatic only when an existing native hardware preference and the
+  -- exact board, PON path and owned WAN2 satisfy the managed gates.
+  -- Older clients need not send the optional flag. An explicitly requested
+  -- managed path still fails closed when its capability changed.
+  if request and request.enabled and m.validate(request) and m.dual(request) then
+   local eligible={}
+   for _,name in ipairs(managed_sources(q,available,ld)) do eligible[name]=true end
+   for _,l in ipairs(request.links) do
+    if eligible[l.interface] then return managed_begin(request,q,available,ld) end
+   end
+  end
+  if request and request.managed_offload==true then return managed_begin(request,q,available,ld) end
+  return save(request)
+ end
+ if action=='status' then
+  if terr then local r=report(q,available,'blocked');r.error=terr;return managed_summary(r,nil,terr,q,available,ld) end
+  if t and t.phase~='active' then return managed_summary(report(q,available,t.phase=='conflict' and 'blocked' or 'pending'),t,t.reason,q,available,ld) end
+  if q.enabled and m.validate(q) and not m.dual(q) then
+   local invalid=report(q,available,'blocked');invalid.error='dual-wan-members';return invalid
+  end
+  local prior=parse(read(state))
+  if prior and prior.enabled==q.enabled then
+   for _,a in ipairs(available) do a.identity=nil end
+   prior.available=available;return managed_summary(prior,t,terr,q,available,ld)
+  end
+  return managed_summary(report(q,available),t,terr,q,available,ld)
+ end
+ if action~='tick' then fail('invalid') end
+ if terr then return managed_blocked(q,available,ld,nil,terr) end
+ if t then
+  if t.phase=='restore-pending' or t.phase=='restoring-native' then
+   local value,why=managed_model.restore(managed_io(t),t)
+   if not value then return managed_blocked(q,available,ld,t,why) end
+   local a,d=wan_info();local current=config()
+   if why=='restored' then local r=managed_summary(report(current,a,'disabled'),nil,nil,current,a,d);write(state,j.stringify(r));return r end
+   return managed_summary(report(current,a,'pending'),t,why,current,a,d)
+  end
+  local value,why=managed_model.step(managed_io(t),t)
+  if not value then return managed_blocked(q,available,ld,t,why) end
+  if why~='active' then return managed_summary(report(q,available,'pending'),t,why,q,available,ld) end
+  managed_mode=true
+  for _,l in ipairs(t.request.policy.links) do if l.interface~='wan' then managed_source=l.interface end end
+  c:unload('firewall');q=config();available,ld=wan_info()
+ end
+ local applied,result=pcall(tick,q,available,ld)
+ if not applied then
+  local why=tostring(result)
+  if t then
+   local halted=managed_blocked(q,available,ld,t,why)
+   write(state,j.stringify(halted));return halted
+  end
+  local cleaned=clear()
+  -- Reconcile native WAN2 with the stopped policy. Do not rewrite an unmanaged
+  -- or legacy-primary interface: the dedicated recovery path owns those.
+  local off={enabled=false,links={}}
+  local ok,reason=false,'ppe-drain'
+  if cleaned then
+   ok,reason=apply_roles(off)
+   if ok and not sync_firewall(off,wan_info()) then ok=false;reason='firewall-sync' end
+  end
+  result=report(q,available,'blocked');result.error=ok and why or reason
+ end
+ result=managed_summary(result,t,terr,q,available,ld);write(state,j.stringify(result));return result
+end)
+f:close()
+print(j.stringify(ok and r or {ok=false,error=tostring(r)}))

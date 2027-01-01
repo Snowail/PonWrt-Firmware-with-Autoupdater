@@ -1,0 +1,7 @@
+#!/bin/sh
+# Fresh and same-mode upgrades remain opt-in. Legacy key-mode startup is
+# disabled once before the trusted-LAN access marker is introduced.
+flock -x -o /var/lock/ponwrt-tv-admin.lock /usr/bin/lua5.1 /usr/libexec/ponwrt-tv.lua migrate-access || exit 1
+[ "$(uci -q get ponwrt_tv.main.access)" = lan ] || exit 1
+[ "$(uci -q get ponwrt_tv.main.enabled)" != 1 ] || /etc/init.d/ponwrt-tv enable
+exit 0

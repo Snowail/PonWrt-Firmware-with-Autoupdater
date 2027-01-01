@@ -9,12 +9,27 @@ import re
 HEADER = "usr/share/ucode/luci/template/header.ut"
 MARKER = b"luci.js?v={# PKG_VERSION #}"
 TIMESTAMP = b"-{{ pkgs_update_time }}"
+GRAPHITE = "usr/share/ucode/luci/template/themes/ponwrt/header.ut"
+GRAPHITE_MARKER = b"{# PONWRT_UI_VERSION #}"
 # All LuCI-facing overlay resources, templates, rpc ACLs/menu data and UI backend.
 DIRS = ("www", "usr/share/ucode/luci", "usr/lib/lua/luci", "usr/share/luci",
         "usr/share/rpcd/acl.d")
-EXTRA = ("usr/bin/ponwrt-update-check", "usr/libexec/ponwrt-package-restore",
+EXTRA = ("usr/share/ponwrt/retired-ui-packages.txt", "usr/bin/ponwrt-update-check", "usr/libexec/ponwrt-package-restore",
          "etc/init.d/ponwrt-package-restore", "lib/upgrade/keep.d/ponwrt-update",
-         "usr/libexec/rpcd/luci.airoha_npu")
+         "usr/libexec/rpcd/ponwrt.calibration", "usr/libexec/ponwrt-calibration.lua", "usr/libexec/airoha-pon-data", "usr/libexec/pon-board-identity",
+         "usr/libexec/ponwrt-rpc-args.lua", "usr/libexec/ponwrt-dns-sync", "etc/init.d/ponwrt-dns", "etc/hotplug.d/iface/90-ponwrt-dns", "etc/uci-defaults/96-ponwrt-smartdns", "etc/ponwrt-smartdns-empty.resolv", "etc/ponwrt-smartdns-failclosed.conf", "usr/libexec/rpcd/ponwrt.connections", "usr/libexec/rpcd/ponwrt.topology", "usr/libexec/rpcd/ponwrt.ui", "usr/libexec/package-manager-call", "usr/libexec/rpcd/ponwrt.wanvlan", "usr/libexec/rpcd/ponwrt.diagnostics", "usr/libexec/ponwrt-wanvlan.lua", "usr/lib/lua/luci/ponwrt_registration.lua", "usr/libexec/ponwrt-diagnostics.lua",
+         "usr/libexec/rpcd/luci.airoha_npu", "usr/libexec/rpcd/ponwrt.local",
+         "usr/libexec/rpcd/ponwrt.setup", "usr/libexec/rpcd/ponwrt.gameblock", "usr/libexec/ponwrt-gameblock.lua", "etc/init.d/ponwrt-gameblock", "etc/uci-defaults/58-ponwrt-gameblock", "lib/upgrade/keep.d/ponwrt-gameblock",
+         "usr/libexec/rpcd/ponwrt.account", "usr/libexec/rpcd/ponwrt.storage", "usr/libexec/rpcd/ponwrt.disks", "usr/libexec/ponwrt-disks-worker.lua", "usr/libexec/rpcd/ponwrt.zerotier", "usr/libexec/ponwrt-zerotier.lua",
+         "usr/libexec/rpcd/ponwrt.fileshare", "usr/libexec/ponwrt-fileshare-run", "usr/libexec/ponwrt-fileshare-engine", "usr/share/ponwrt/fileshare-provider.json",
+         "usr/libexec/rpcd/ponwrt.tls", "usr/libexec/ponwrt-tls.lua", "usr/libexec/ponwrt-tls-control",
+         "etc/init.d/ponwrt-tls", "etc/init.d/uhttpd", "etc/uci-defaults/93-ponwrt-tls", "etc/hotplug.d/iface/95-ponwrt-tls", "etc/hotplug.d/ntp/95-ponwrt-tls", "lib/upgrade/ponwrt-tls.sh",
+         "etc/config/ponwrt_fileshare", "etc/config/vsftpd", "etc/config/ksmbd", "etc/init.d/vsftpd", "etc/init.d/ksmbd", "etc/uci-defaults/98-ponwrt-fileshare-user",
+         "etc/uci-defaults/55-ponwrt-zerotier", "etc/uci-defaults/91-ponwrt-router-name", "etc/config/smartdns", "usr/libexec/rpcd/ponwrt.smartdns",
+         "usr/libexec/daeuniverse-pkg", "usr/libexec/rpcd/ponwrt.dae_guard", "usr/share/ponwrt/dae-packages.json",
+         "usr/bin/ddns", "etc/init.d/xfrpc",
+         "usr/sbin/ponwrt-uboot", "usr/share/ponwrt/uboot/trust.conf",
+         "usr/share/ponwrt/uboot/verify-fip.lua")
 REQUIRED = (HEADER, "www/luci-static/resources/view/network/interfaces.js",
             "www/luci-static/resources/view/system/flash.js",
             "www/luci-static/resources/view/package-manager.js",
@@ -74,6 +89,10 @@ def generate(root, pin, locks):
     pinned = locks_entries(locks)
     token = generation(pin, files, pinned)
     header.write_bytes(template.replace(MARKER, b"luci.js?v="+token.encode()))
+    if GRAPHITE in files:
+        theme=(root/GRAPHITE).read_bytes()
+        if theme.count(GRAPHITE_MARKER)!=2: raise ValueError("Unexpected Graphite version marker")
+        (root/GRAPHITE).write_bytes(theme.replace(GRAPHITE_MARKER,token.encode()))
     return {"pin": pin, "generation": token, "files": files, "locks": pinned}
 
 
@@ -99,6 +118,9 @@ def verify(root, document, locks):
             if data.count(stamped) != 1 or data.count(stamped+TIMESTAMP) != 1 or MARKER in data:
                 raise ValueError("Installed LuCI header generation mismatch")
             data = data.replace(stamped, MARKER)
+        if name == GRAPHITE:
+            if data.count(token.encode())!=2 or GRAPHITE_MARKER in data: raise ValueError("Graphite CSS/favicon generation mismatch")
+            data=data.replace(token.encode(),GRAPHITE_MARKER)
         actual[name] = sha(data)
     if actual != document["files"] or generation(document["pin"], actual, pinned) != token:
         raise ValueError("Installed LuCI resources do not match generated cache version")

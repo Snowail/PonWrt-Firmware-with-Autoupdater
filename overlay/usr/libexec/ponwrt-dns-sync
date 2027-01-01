@@ -1,0 +1,41 @@
+#!/usr/bin/lua5.1
+-- Fixed root-only generator. /tmp output prevents flash wear on network events.
+local M,J,F,U,IP=require('luci.ponwrt_dns'),require('luci.jsonc'),require('nixio.fs'),require('ubus'),require('luci.ip')
+local path=M.path
+-- Under the caller's single flock: only actual new native rules cause UCI
+-- changes. The adopter's reconcile path does not recursively invoke sync.
+local rc=os.execute('/usr/libexec/ponwrt-dns-adopt --reconcile')
+-- Lua 5.1 on musl exposes the wait status; 10 denotes a real UCI migration.
+local adopted=rc==2560 or rc==10
+if rc~=0 and not adopted then os.exit(1) end
+local c=require('uci').cursor()
+local function rows(pkg,t) local r={}; c:foreach(pkg,t,function(s) r[#r+1]=s end);return r end
+local function safe(p,t) local s=F.lstat(p);return s and s.uid==0 and s.type==t and (t~='reg' or s.nlink==1) end
+local function write(p,v)
+ if F.lstat(p) and not safe(p,'reg') then error('unsafe generated path') end
+ if F.readfile(p)==v then return false end
+ local tmp=p..'.new'
+ if F.lstat(tmp) and not safe(tmp,'reg') then error('unsafe temporary path') end
+ assert(F.writefile(tmp,v));assert(F.chmod(tmp,'600'));assert(F.rename(tmp,p));return true
+end
+local profile=rows('smartdns','ponwrt-policy')
+local smart=rows('smartdns','smartdns')
+local dns=rows('dhcp','dnsmasq')
+if #profile~=1 or #smart~=1 or #dns~=1 or profile[1].enabled~='1' or smart[1].enabled~='1' or dns[1].noresolv~='1' or dns[1].resolvfile~='/etc/ponwrt-smartdns-empty.resolv' or not M.managedServerList(dns[1].server,IP) then os.exit(0) end
+local files=M.list(smart[1].conf_files);table.sort(files)
+if #files~=2 or files[1]~='/etc/ponwrt-smartdns-failclosed.conf' or files[2]~=path..'/managed.conf' or smart[1].auto_set_dnsmasq~='0' or smart[1].port~='6053' then os.exit(0) end
+if not F.lstat(path) then assert(F.mkdir(path,'700')) end
+assert(safe(path,'dir') and F.lstat(path).modedec==700)
+local all=rows('smartdns','ponwrt-upstream');for _,s in ipairs(rows('smartdns','ponwrt-rule')) do all[#all+1]=s end
+local conn=U.connect();local dump=conn and conn:call('network.interface','dump',{}) or {}
+local localaddrs={}
+if conn then
+ local v=conn:call('luci-rpc','getNetworkDevices',{}) or {}
+ for _,d in pairs(v) do for _,k in ipairs({'ipaddrs','ip6addrs'}) do for _,a in ipairs(d[k] or {}) do localaddrs[#localaddrs+1]=type(a)=='table' and a.address or a end end end
+end
+local conf,state=M.build(profile[1],all,dump,IP,localaddrs,safe("/tmp/ponwrt-multiwan-dns","reg"))
+local changed=write(path..'/managed.conf',conf)
+state.blocked=nil
+write(path..'/status.json',J.stringify(state)..'\n')
+-- Native daemon reload is only performed by the caller under the event lock.
+os.exit(adopted and 11 or changed and 10 or 0)

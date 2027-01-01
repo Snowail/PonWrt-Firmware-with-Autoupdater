@@ -1,0 +1,58 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const base='overlay/www/luci-static/resources/ponwrt/basic/';
+const cfg=vm.runInNewContext('(function(){'+fs.readFileSync(base+'config.js','utf8')+'})()',{
+ baseclass:{extend:x=>x},rpc:{declare:()=>()=>{}},net:{tr:(z,e)=>z}
+});
+const M=new Function('baseclass','cfg',fs.readFileSync(base+'vpn-model.js','utf8'))({extend:x=>x},cfg);
+const sec=(n,t,v)=>({'.name':n,'.type':t,...v}),key=n=>Buffer.alloc(32,n).toString('base64');
+const clone=x=>JSON.parse(JSON.stringify(x));
+function start(){return {state:{network:[sec('lan','interface',{proto:'static',ipaddr:'192.168.50.1',netmask:'255.255.255.0'}),sec('wan','interface',{proto:'pppoe'}),sec('office','interface',{proto:'wireguard',listen_port:'51821',addresses:['10.78.0.1/24'],private_key:key(7)})],firewall:[sec('lan','zone',{name:'lan',network:['lan']}),sec('wan','zone',{name:'wan',network:['wan'],masq:'1'})]},perms:{network:true,firewall:true}};}
+const live={interface:[{interface:'lan','ipv4-address':[{address:'192.168.50.1',mask:24}],route:[]},{interface:'wan','ipv4-address':[{address:'198.18.0.2',mask:24}],route:[{target:'0.0.0.0',mask:0}]}]};
+const home={name:'家庭 VPN',address:'10.66.66.1/24',endpoint:'example.test',port:'51820',enabled:true,lan:true,full:false},pair={priv:key(1),pub:key(2)};
+let data=start(),before=clone(data),cnt=0;
+function applied(d,plan){const next=clone(d);for(const o of plan.ops){const rows=next.state[o.config];if(o.action==='add')rows.push(sec(o.name||'cfg'+(++cnt),o.type,o.values));else if(o.action==='remove'){const i=rows.findIndex(x=>x['.name']===o.section);assert(i>=0);rows.splice(i,1);}else{const x=rows.find(y=>y['.name']===o.section);assert(x);for(const [k,v] of Object.entries(o.values)){if(v===null)delete x[k];else x[k]=v;}}}return next;}
+assert(M.own(data.state).safe);assert.equal(M.own(data.state).others.length,1);
+assert.throws(()=>M.planHome(data,live,{...home,address:'192.168.50.9/24'},pair),/重叠/);
+assert.throws(()=>M.planHome(data,live,{...home,port:'51821'},pair),/其他 WireGuard/);
+assert.throws(()=>M.planHome(data,live,{...home,endpoint:'https://example.test'},pair),/公网/);
+assert.throws(()=>M.planHome(data,null,home,pair),/实际网络/);
+const p=M.planHome(data,live,home,pair);assert.deepEqual(data,before);
+const rows=cfg.previewRows(data.state,p.ops);
+assert(!JSON.stringify(rows).includes(pair.priv),'private key leaked in native preview');
+assert(p.ops.some(x=>x.name===M.F.input&&x.values.proto==='udp'&&x.values.dest_port==='51820'));
+assert(p.ops.some(x=>x.name===M.F.lan&&x.values.enabled==='1'));
+assert(p.ops.some(x=>x.name===M.F.out&&x.values.enabled==='0'));
+data=applied(data,p);assert(M.own(data.state).safe);assert.equal(M.nextPeer(M.own(data.state),home.address),'10.66.66.2');
+assert(M.own(data.state).others.some(x=>x['.name']==='office'));
+const peer={name:'iPhone',address:'10.66.66.2',pub:key(4),priv:key(3),psk:key(5),keep:0,enabled:true};
+let pp=M.planPeer(data,null,peer);assert.equal(pp.ops[0].values.persistent_keepalive,'0');assert(!JSON.stringify(cfg.previewRows(data.state,pp.ops)).includes(peer.priv));assert(!JSON.stringify(cfg.previewRows(data.state,pp.ops)).includes(peer.psk));
+data=applied(data,pp);let o=M.own(data.state);assert(o.safe);assert.equal(o.peers.length,1);assert.equal(M.nextPeer(o,home.address),'10.66.66.3');
+assert.throws(()=>M.planPeer(data,null,{...peer,pub:key(6)}),/已经使用/);
+assert.throws(()=>M.planHome(data,live,home,{priv:key(8),pub:key(9)}),/现有设备/);
+assert.throws(()=>M.planHome(data,live,{...home,address:'10.67.0.1/24'},null),/现有设备/);
+let conf=M.exportClient(data.state,o.iface,o.peers[0],pair.pub,peer.pub);
+assert(conf.includes('PrivateKey = '+peer.priv)&&!conf.includes(pair.priv));
+assert(conf.includes('AllowedIPs = 10.66.66.0/24, 192.168.50.0/24')&&conf.includes('PersistentKeepalive = 0'));
+assert.throws(()=>M.exportClient(data.state,o.iface,o.peers[0],key(9),peer.pub),/密钥|连接地址/);
+let changed=applied(data,M.planHome(data,live,{...home,full:true,endpoint:'2001:db8::1'},null));o=M.own(changed.state);assert(o.safe);conf=M.exportClient(changed.state,o.iface,o.peers[0],pair.pub,peer.pub,'119.29.29.29');
+assert(conf.includes('AllowedIPs = 0.0.0.0/0')&&conf.includes('Endpoint = [2001:db8::1]:51820')&&conf.includes('DNS = 119.29.29.29'));
+let off=applied(changed,M.planHome(changed,null,{...home,full:true,enabled:false,endpoint:'2001:db8::1'},null));o=M.own(off.state);assert(o.safe);assert.equal(o.iface.disabled,'1');assert(off.state.firewall.filter(x=>[M.F.input,M.F.lan,M.F.out].includes(x['.name'])).every(x=>x.enabled==='0'));
+let advanced=clone(data);advanced.state.firewall.push(sec('other','rule',{src:M.IF,target:'ACCEPT'}));assert(!M.own(advanced.state).safe);assert.throws(()=>M.deleteVPN(advanced));
+let removed=applied(data,M.deletePeer(data,M.own(data.state).peers[0]));assert.equal(M.own(removed.state).peers.length,0);
+removed=applied(removed,M.deleteVPN(removed));assert(M.own(removed.state).safe&&M.own(removed.state).iface==null);assert.deepEqual(removed.state,before.state);
+let imp=start();const txt='[Interface]\nPrivateKey = '+key(1)+'\nAddress = 10.71.0.2/24\nDNS = 1.1.1.1\n[Peer]\nPublicKey = '+key(4)+'\nEndpoint = [2001:db8::1]:51820\nAllowedIPs = 10.71.0.0/24, 192.168.70.0/24\nPersistentKeepalive = 0\n';
+const parsed=M.parseImport(txt);assert.equal(parsed.endpoint,'2001:db8::1');
+assert.throws(()=>M.parseImport(txt.replace('10.71.0.0/24, 192.168.70.0/24','0.0.0.0/0')),/分流/);
+assert.throws(()=>M.parseImport(txt.replace('[2001:db8::1]:51820','192.168.70.1:51820')),/连接地址/);
+assert.throws(()=>M.parseImport(txt+'PostUp = touch /tmp/test\n'),/专业/);
+assert.throws(()=>M.parseImport(txt+'[Peer]\n'),/单对端/);
+imp=applied(imp,M.planImport(imp,live,parsed,'远端 VPN',key(2)));assert(M.own(imp.state).safe&&M.own(imp.state).iface.disabled==='1');
+assert(!imp.state.firewall.some(x=>x['.name']===M.F.input));const on=applied(imp,M.planClient(imp,live,{name:'远端 VPN',enabled:true,lan:true,full:false}));assert(M.own(on.state).safe);assert(on.state.firewall.some(x=>x['.name']===M.F.lan&&x.src==='lan'&&x.dest===M.IF&&x.enabled==='1'));
+const rt=M.safeRuntime({pw_vpn:{public_key:pair.pub,private_key:pair.priv,listen_port:'51820',peers:[{public_key:peer.pub,private_key:peer.priv,latest_handshake:'100',transfer_rx:'1024',transfer_tx:'2048'}]}});
+assert(!JSON.stringify(rt).includes(peer.priv)&&!JSON.stringify(rt).includes(pair.priv));
+const a=M.sample(rt,[{name:M.IF,peers:1}],null,110000),b=M.sample(rt,[{name:M.IF,peers:1}],a.snapshot,115000);
+assert(a.running===1&&a.recent===1&&a.rx===1024n&&b.rxRate===0);
+assert(M.sample(null,[{name:M.IF,peers:1}],a.snapshot).running===null);
+if(process.argv[2])fs.writeFileSync(process.argv[2],JSON.stringify({state:data.state,home,plan:p,peerPlan:pp},null,2));
+console.log('PASS native WireGuard model: owned server/peer/firewall plan, disabled, split import, no default route, 0 keepalive, overlap/collision, immutable unrelated interfaces, key masking, explicit export and live metrics');

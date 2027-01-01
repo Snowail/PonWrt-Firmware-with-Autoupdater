@@ -1,0 +1,27 @@
+#!/bin/sh
+# Explicit boot-volatile PPE candidate only. Physical role and address drift
+# must retire the hardware before a subsequent controller route write.
+case "$ACTION:$INTERFACE" in
+ ifup:wan|ifdown:wan|ifupdate:wan)
+  [ -f /tmp/ponwrt-multiwan-ppe-owned ] || [ -f /tmp/ponwrt-multiwan-ppe-ethernet-route ] || exit 0
+  if [ "$ACTION" = ifupdate ] && [ "$IFUPDATE_ADDRESSES$IFUPDATE_ROUTES$IFUPDATE_PREFIXES$IFUPDATE_DATA" = 0000 ]; then exit 0; fi
+  rm -f /var/run/ponwrt-multiwan-ppe-lab /var/run/ponwrt-multiwan-ppe-ethernet-lab
+  if [ -f /etc/ponwrt-multiwan/offload-transaction.json ]; then
+   (umask 077; echo "$(( $(date +%s) + 10 ))" > /var/run/ponwrt-multiwan-managed-event-hold)
+  fi
+  /usr/libexec/ponwrt-multiwan-engine ppe-event-stop >/dev/null 2>&1
+  ;;
+ ifup:wan_lan[234]|ifdown:wan_lan[234]|ifupdate:wan_lan[234])
+  # USB-only managed transactions are not touched.
+  [ -f /var/run/ponwrt-multiwan-ppe-ethernet-lab ] || [ -f /tmp/ponwrt-multiwan-ppe-ethernet-route ] || exit 0
+  # Only discard a redundant ifupdate if netifd explicitly says no address,
+  # route, prefix or link data change; otherwise disarm conservatively.
+  if [ "$ACTION" = ifupdate ] && [ "$IFUPDATE_ADDRESSES$IFUPDATE_ROUTES$IFUPDATE_PREFIXES$IFUPDATE_DATA" = 0000 ]; then exit 0; fi
+  rm -f /var/run/ponwrt-multiwan-ppe-ethernet-lab
+  [ -f /tmp/ponwrt-multiwan-ppe-ethernet-route ] || exit 0
+  if [ -f /etc/ponwrt-multiwan/offload-transaction.json ]; then
+   (umask 077; echo "$(( $(date +%s) + 10 ))" > /var/run/ponwrt-multiwan-managed-event-hold)
+  fi
+  /usr/libexec/ponwrt-multiwan-engine ppe-event-stop >/dev/null 2>&1
+  ;;
+esac

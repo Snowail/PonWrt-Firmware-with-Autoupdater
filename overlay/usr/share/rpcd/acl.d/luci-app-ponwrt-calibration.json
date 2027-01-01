@@ -1,0 +1,36 @@
+{
+  "ponwrt-calibration": {
+    "description": "Owner-only original per-device PON calibration backup and guarded restore",
+    "read": {
+      "ubus": {
+        "ponwrt.calibration": [
+          "status"
+        ]
+      }
+    },
+    "write": {
+      "ubus": {
+        "ponwrt.calibration": [
+          "register",
+          "backup",
+          "start",
+          "download",
+          "chunk",
+          "preview",
+          "commit",
+          "legacyStart",
+          "legacyDownload",
+          "legacyChunk",
+          "legacyPreview",
+          "legacyCommit",
+          "modelBackup",
+          "modelStart",
+          "modelDownload",
+          "modelChunk",
+          "modelPreview",
+          "modelCommit"
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "admin/ponwrt/basic/network/multiwan": {
+    "title": "多线路上网",
+    "order": 15,
+    "action": {
+      "type": "view",
+      "path": "ponwrt/basic/network/multiwan"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-ponwrt-multiwan"
+      ]
+    }
+  },
+  "admin/network/multiwan": {
+    "title": "多线路上网",
+    "order": 17,
+    "action": {
+      "type": "view",
+      "path": "ponwrt/basic/network/multiwan"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-ponwrt-multiwan"
+      ]
+    }
+  }
+}

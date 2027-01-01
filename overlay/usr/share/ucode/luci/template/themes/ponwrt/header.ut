@@ -1,0 +1,49 @@
+{#
+ Native Bootstrap shell copyright 2008 Steven Barth, 2012 David Menting,
+ 2008-2022 Jo-Philipp Wich. Licensed under Apache License 2.0.
+ Graphite shell: PonWrt.
+-#}
+{%
+ import { getuid, getspnam } from 'luci.core';
+ const boardinfo = ubus.call('system', 'board') ?? {};
+ http.prepare_content('text/html; charset=UTF-8');
+-%}
+<!DOCTYPE html>
+<html lang="{{ dispatcher.lang }}" data-darkmode="true">
+<head>
+<meta charset="utf-8">
+<title>{{ striptags('PonWrt' + (dispatched?.title ? ' | ' + _(dispatched.title) : '')) }}</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="darkreader-lock">
+<script>try{document.documentElement.dataset.darkmode=localStorage.getItem('ponwrt.theme')==='light'?'false':'true'}catch(e){}</script>
+<link rel="stylesheet" href="/luci-static/bootstrap/cascade.css">
+<link rel="stylesheet" media="only screen and (max-device-width: 854px)" href="/luci-static/bootstrap/mobile.css">
+<link rel="stylesheet" href="{{ media }}/style.css?v={# PONWRT_UI_VERSION #}">
+<link rel="icon" href="{{ media }}/logo.svg?v={# PONWRT_UI_VERSION #}" sizes="any">
+{% if (dispatched?.css): %}<link rel="stylesheet" href="{{ resource }}/{{ dispatched.css }}">{% endif %}
+{% if (css): %}<style title="text/css">{{ css }}</style>{% endif %}
+<script src="{{ dispatcher.build_url('admin/translations', dispatcher.lang) }}"></script>
+<script src="{{ resource }}/cbi.js"></script>
+</head>
+<body class="lang_{{ dispatcher.lang }} ponwrt-graphite" data-page="{{ entityencode(join('-', length(ctx.request_path) ? ctx.request_path : ctx.path), true) }}">
+{% if (!blank_page): %}
+<div class="pg-shell">
+<aside class="pg-sidebar" id="pg-sidebar">
+ <a class="pg-brand" href="{{ dispatcher.build_url('admin/status') }}"><span class="pg-logo" aria-hidden="true"><svg viewBox="0 0 36 36" aria-hidden="true"><path fill="currentColor" d="M4 28C9 26 11 17 15 10c4-7 12-1 18-7-2 12-5 14-13 14-4 0-5 10-9 13-2 2-4 2-8 2z"/></svg></span><span class="pg-brand-text">PonWrt<small>Graphite</small></span></a>
+ <nav id="pg-navigation" aria-label="Navigation"><span class="pg-muted">Loading…</span></nav>
+ <div id="pg-sidebar-bottom"></div>
+</aside>
+<div class="pg-main">
+<header class="pg-toolbar"><button type="button" id="pg-drawer" class="pg-icon-button" aria-label="Menu">☰</button><div class="pg-crumb" id="pg-crumb">{{ striptags(dispatched?.title ? _(dispatched.title) : '') }}</div><div id="pg-global-actions" class="pg-global-actions"></div><ul id="topmenu" style="display:none"></ul><div id="indicators" class="pull-right"></div></header>
+<div id="maincontent" class="container">
+{% if (getuid() == 0 && getspnam('root')?.pwdp === ''): %}
+<div class="alert-message warning"><h4>{{ _('No password set!') }}</h4><p>{{ _('There is no password set on this router. Please configure a root password to protect the web interface.') }}</p>
+{% if (dispatcher.lookup("admin/system/admin")): %}<div class="right"><a class="btn" href="{{ dispatcher.build_url("admin/system/admin") }}">{{ _('Go to password configuration...') }}</a></div>{% endif %}
+</div>{% endif %}
+{% if (boardinfo.rootfs_type == "initramfs"): %}
+<div class="alert-message warning"><h4>{{ _('System running in recovery (initramfs) mode.') }}</h4><p>{{ _('No changes to settings will be stored and are lost after rebooting. This mode should only be used to install a firmware upgrade') }}</p>
+{% if (dispatcher.lookup("admin/system/flash")): %}<div class="right"><a class="btn" href="{{ dispatcher.build_url("admin/system/flash") }}">{{ _('Go to firmware upgrade...') }}</a></div>{% endif %}
+</div>{% endif %}
+<noscript><div class="alert-message warning"><h4>{{ _('JavaScript required!') }}</h4><p>{{ _('You must enable JavaScript in your browser or LuCI will not work properly.') }}</p></div></noscript>
+<div id="tabmenu" style="display:none"></div>
+{% endif %}

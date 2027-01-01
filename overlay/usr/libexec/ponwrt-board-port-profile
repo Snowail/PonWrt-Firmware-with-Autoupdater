@@ -1,0 +1,20 @@
+#!/usr/bin/lua5.1
+-- SPDX-License-Identifier: MIT
+local m=require'luci.ponwrt_board_ports'
+local fs=require'nixio.fs'
+local p=m.profile(fs)
+if not p then os.exit(1) end
+if arg[1]=='shell' then
+ print('id '..p.profile);print('management '..p.management_port)
+ for _,x in ipairs(p.ports) do
+  if m.wan2(p,x.device) then print('wan2 '..x.device) end
+  if m.auxiliary(p,x.device) then print('auxiliary '..x.device) end
+  if type(x.nominal_mbps)=='number' then print('rate:'..x.device..' '..x.nominal_mbps) end
+ end
+elseif arg[1]=='id' then print(p.profile)
+elseif arg[1]=='management' then print(p.management_port)
+elseif arg[1]=='wan2' then for _,x in ipairs(p.ports) do if m.wan2(p,x.device) then print(x.device) end end
+elseif arg[1]=='auxiliary' then for _,x in ipairs(p.ports) do if m.auxiliary(p,x.device) then print(x.device) end end
+elseif arg[1]=='rate' then local x=m.port(p,arg[2]);if x and type(x.nominal_mbps)=='number' then print(x.nominal_mbps) end
+elseif arg[1]=='status' then print(require'luci.jsonc'.stringify(p))
+else os.exit(1) end

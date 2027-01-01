@@ -1,0 +1,21 @@
+{
+  "luci-app-ponwrt-diagnostics": {
+    "description": "Review diagnostic capabilities or explicitly run a single bounded test",
+    "read": {
+      "ubus": {
+        "ponwrt.diagnostics": [
+          "tools"
+        ]
+      }
+    },
+    "write": {
+      "ubus": {
+        "ponwrt.diagnostics": [
+          "run",
+          "vlan_observe",
+          "vlan_probe"
+        ]
+      }
+    }
+  }
+}

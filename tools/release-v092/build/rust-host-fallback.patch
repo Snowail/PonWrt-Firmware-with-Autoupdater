@@ -1,0 +1,24 @@
+diff --git a/lang/rust/Makefile b/lang/rust/Makefile
+index 9a2f890..3b28e0c 100644
+--- a/lang/rust/Makefile
++++ b/lang/rust/Makefile
+@@ -76,7 +76,9 @@ HOST_CONFIGURE_ARGS = \
+ 	--release-channel=stable \
+ 	--enable-cargo-native-static \
+ 	--bootstrap-cache-path=$(DL_DIR)/rustc \
+-	--set=llvm.download-ci-llvm=true \
++	--set=llvm.download-ci-llvm=false \
++	--set=llvm.targets="AArch64;X86" \
++	--set=llvm.link-jobs=2 \
+ 	$(TARGET_CONFIGURE_ARGS)
+ 
+ define Host/Uninstall
+@@ -91,7 +93,7 @@ define Host/Compile
+ 	TARGET_CFLAGS="$(TARGET_CFLAGS)" \
+ 	$(if $(RUSTC_TARGET_RUSTFLAGS),$(RUSTC_TARGET_CARGO_RUSTFLAGS)="$(RUSTC_TARGET_RUSTFLAGS)") \
+ 	$(PYTHON) $(HOST_BUILD_DIR)/x.py \
+-		--ci false \
++		--jobs 12 --ci false \
+ 		--build-dir $(HOST_BUILD_DIR)/build \
+ 		dist build-manifest rustc rust-std cargo llvm-tools rust-src
+ endef

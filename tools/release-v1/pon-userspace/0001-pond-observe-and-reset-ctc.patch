@@ -1,0 +1,911 @@
+diff --git a/airoha-pon-daemons/Makefile b/airoha-pon-daemons/Makefile
+index 0f7104e..0f3ff84 100644
+--- a/airoha-pon-daemons/Makefile
++++ b/airoha-pon-daemons/Makefile
+@@ -4,7 +4,7 @@ include $(TOPDIR)/rules.mk
+ 
+ PKG_NAME:=airoha-pon-daemons
+ PKG_VERSION:=0.3.0
+-PKG_RELEASE:=2
++PKG_RELEASE:=4
+ PKG_URL:=https://github.com/pbs05/openwrt-pon-userspace/tree/main/airoha-pon-daemons
+ 
+ PKG_LICENSE:=GPL-2.0-only
+@@ -38,6 +38,8 @@ define Package/airoha-pond/install
+ 	$(INSTALL_BIN) $(PKG_INSTALL_DIR)/bin/airoha-pond $(1)/usr/sbin/
+ 	$(INSTALL_DIR) $(1)/usr/bin
+ 	$(LN) /usr/sbin/airoha-pond $(1)/usr/bin/pondctl
++	$(INSTALL_DIR) $(1)/usr/share/ponwrt
++	printf '1\n' > $(1)/usr/share/ponwrt/pon-auth-mode-daemon-v1
+ 	$(INSTALL_DIR) $(1)/etc/init.d
+ 	$(INSTALL_BIN) ./files/airoha-pond.init $(1)/etc/init.d/airoha-pond
+ endef
+diff --git a/airoha-pon-daemons/src/src/oam/control.rs b/airoha-pon-daemons/src/src/oam/control.rs
+index 3cbb2bd..144f8a4 100644
+--- a/airoha-pon-daemons/src/src/oam/control.rs
++++ b/airoha-pon-daemons/src/src/oam/control.rs
+@@ -110,6 +110,13 @@ impl StatusHub {
+         self.shared.lock().expect("status mutex poisoned").ctc = snapshot;
+     }
+ 
++    pub fn reset_sessions(&self, snapshot: Snapshot) {
++        let mut inner = self.shared.lock().expect("status mutex poisoned");
++        inner.ieee_operational = false;
++        inner.ctc = snapshot;
++        inner.last_code = None;
++    }
++
+     pub fn record_event(&self, kind: &'static str, message: String) {
+         let mut inner = self.shared.lock().expect("status mutex poisoned");
+         inner.event_sequence += 1;
+diff --git a/airoha-pon-daemons/src/src/oam/ctc.rs b/airoha-pon-daemons/src/src/oam/ctc.rs
+index b029304..efd6ff0 100644
+--- a/airoha-pon-daemons/src/src/oam/ctc.rs
++++ b/airoha-pon-daemons/src/src/oam/ctc.rs
+@@ -128,6 +128,7 @@ impl CtcSession {
+ 
+         let has_version_list = length > 7;
+         if has_version_list {
++            self.reset_negotiation();
+             self.state = DiscoveryState::Offered;
+             self.selected_version = None;
+             let mut response = Writer::with_capacity(7 + config.ctc_versions.len() * 4);
+@@ -172,8 +173,7 @@ impl CtcSession {
+             ]));
+         }
+ 
+-        self.state = DiscoveryState::PassiveWait;
+-        self.selected_version = None;
++        self.reset_negotiation();
+         Ok(Some(vec![
+             INFO_TYPE_ORGANIZATION_SPECIFIC,
+             7,
+@@ -185,6 +185,14 @@ impl CtcSession {
+         ]))
+     }
+ 
++    fn reset_negotiation(&mut self) {
++        self.state = DiscoveryState::PassiveWait;
++        self.selected_version = None;
++        self.authentication = "not-requested";
++        self.authentication_failure = None;
++        self.vlan = None;
++    }
++
+     pub fn handle_organization_pdu(
+         &mut self,
+         payload: &[u8],
+@@ -670,6 +678,60 @@ fn vlan_ids(configuration: &VlanConfiguration) -> Vec<u16> {
+ mod tests {
+     use super::*;
+ 
++    fn authenticated_session(config: &OamConfig) -> CtcSession {
++        let mut session = CtcSession::new();
++        session
++            .handle_information_tlv(
++                &[0xfe, 11, 0x11, 0x11, 0x11, 1, 0, 0x11, 0x11, 0x11, 0x21],
++                config,
++            )
++            .unwrap();
++        session
++            .handle_information_tlv(&[0xfe, 7, 0x11, 0x11, 0x11, 1, 0x21], config)
++            .unwrap();
++        session
++            .handle_organization_pdu(&[0x11, 0x11, 0x11, 5, 3, 0, 0], config, [0; 6])
++            .unwrap();
++        assert_eq!(session.snapshot().authentication, "accepted");
++        session
++    }
++
++    #[test]
++    fn renewed_discovery_drops_authentication_and_old_vlan_state() {
++        let config = OamConfig::default();
++        let mut session = authenticated_session(&config);
++        session.vlan = Some(VlanConfiguration {
++            object_index: 1,
++            mode: 1,
++            raw: vec![1, 0, 0, 0, 100],
++        });
++        session
++            .handle_information_tlv(
++                &[0xfe, 11, 0x11, 0x11, 0x11, 1, 0, 0x11, 0x11, 0x11, 0x21],
++                &config,
++            )
++            .unwrap();
++        let snapshot = session.snapshot();
++        assert_eq!(snapshot.discovery_state, "version-offered");
++        assert_eq!(snapshot.authentication, "not-requested");
++        assert!(snapshot.vlan_mode.is_none());
++        assert!(snapshot.vlan_ids.is_empty());
++        assert!(session
++            .handle_organization_pdu(&[0x11, 0x11, 0x11, 5, 3, 0, 0], &config, [0; 6])
++            .is_err());
++    }
++
++    #[test]
++    fn losing_the_negotiated_version_drops_authentication() {
++        let config = OamConfig::default();
++        let mut session = authenticated_session(&config);
++        session
++            .handle_information_tlv(&[0xfe, 7, 0x11, 0x11, 0x11, 0, 0x99], &config)
++            .unwrap();
++        assert_eq!(session.snapshot().discovery_state, "passive-wait");
++        assert_eq!(session.snapshot().authentication, "not-requested");
++    }
++
+     #[test]
+     fn vlan_set_records_object_leaf_result_and_value() {
+         let mut session = CtcSession::new();
+diff --git a/airoha-pon-daemons/src/src/oam/mod.rs b/airoha-pon-daemons/src/src/oam/mod.rs
+index aa7dfd6..f502201 100644
+--- a/airoha-pon-daemons/src/src/oam/mod.rs
++++ b/airoha-pon-daemons/src/src/oam/mod.rs
+@@ -7,10 +7,11 @@ mod control;
+ mod ctc;
+ mod frame;
+ mod ieee;
++pub(crate) mod recovery;
+ 
+-use std::fs;
+ use std::io;
+-use std::path::Path;
++use std::path::{Path, PathBuf};
++use std::time::Duration;
+ 
+ use crate::runtime::{parent_interface_mac, parent_xpon_attribute};
+ use crate::transport::{line_is_down, PacketSocket, PACKET_OUTGOING};
+@@ -22,8 +23,10 @@ use self::frame::{
+     CODE_ORGANIZATION_SPECIFIC, CODE_VARIABLE_REQUEST, FLAGS_STABLE,
+ };
+ use self::ieee::IeeeSession;
++use self::recovery::{sync_service_ready, LinkMonitor};
+ 
+ const RECEIVE_BUFFER_LEN: usize = 2048;
++const LINK_RECHECK_INTERVAL: Duration = Duration::from_secs(1);
+ 
+ pub use self::config::OamConfig;
+ 
+@@ -32,7 +35,7 @@ pub fn run_agent(interface: &str, config: OamConfig, control_socket: &Path) -> i
+     let socket = PacketSocket::open(interface)?;
+     let service_ready = parent_xpon_attribute(interface, "service_ready")?;
+     publish_service_ready(service_ready.as_deref(), false);
+-    let mut published_service_ready = false;
++    let mut link = LinkMonitor::new(PathBuf::from(format!("/sys/class/net/{interface}")));
+     let mut ieee = IeeeSession::new();
+     let mut ctc = CtcSession::new();
+     let status = StatusHub::new(
+@@ -52,16 +55,43 @@ pub fn run_agent(interface: &str, config: OamConfig, control_socket: &Path) -> i
+     );
+ 
+     loop {
++        let readable = match socket.wait_readable(LINK_RECHECK_INTERVAL) {
++            Ok(readable) => readable,
++            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
++            Err(error) => return Err(error),
++        };
++        if !socket.interface_present() {
++            return Err(io::Error::new(
++                io::ErrorKind::NotConnected,
++                "OAM interface removed or replaced; agent must reattach",
++            ));
++        }
++        if link.refresh()? {
++            reset_sessions(&mut ieee, &mut ctc, &status);
++            status.record_event(
++                "line",
++                "EPON registration changed; OAM sessions reset".to_owned(),
++            );
++        }
++        publish_service_ready(
++            service_ready.as_deref(),
++            link.is_up() && ctc.snapshot().authentication == "accepted",
++        );
++        if !readable {
++            continue;
++        }
+         let received = match socket.receive(&mut receive_buffer) {
+             Ok(frame) => frame,
+             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+             Err(error) if line_is_down(&error) && socket.interface_present() => {
++                reset_sessions(&mut ieee, &mut ctc, &status);
++                publish_service_ready(service_ready.as_deref(), false);
+                 status.record_event("line", "PON control netdev is down".to_owned());
+                 continue;
+             }
+             Err(error) => return Err(error),
+         };
+-        if received.packet_type == PACKET_OUTGOING {
++        if received.packet_type == PACKET_OUTGOING || !link.is_up() {
+             continue;
+         }
+ 
+@@ -133,16 +163,23 @@ pub fn run_agent(interface: &str, config: OamConfig, control_socket: &Path) -> i
+             }
+         };
+         let ctc_snapshot = ctc.snapshot();
+-        let current_service_ready = ctc_snapshot.authentication == "accepted";
+-        if current_service_ready != published_service_ready {
+-            publish_service_ready(service_ready.as_deref(), current_service_ready);
+-            published_service_ready = current_service_ready;
++        if link.refresh()? || !link.is_up() {
++            // Do not publish a successful authentication from an earlier registration.
++            reset_sessions(&mut ieee, &mut ctc, &status);
++            publish_service_ready(service_ready.as_deref(), false);
++            continue;
+         }
++        publish_service_ready(
++            service_ready.as_deref(),
++            ctc_snapshot.authentication == "accepted",
++        );
+         status.update_ctc(ctc_snapshot);
+ 
+         if let Some(response) = response {
+             if let Err(error) = socket.send(&response) {
+                 if line_is_down(&error) {
++                    reset_sessions(&mut ieee, &mut ctc, &status);
++                    publish_service_ready(service_ready.as_deref(), false);
+                     status.record_event("line", "PON control netdev is down".to_owned());
+                     continue;
+                 }
+@@ -154,10 +191,13 @@ pub fn run_agent(interface: &str, config: OamConfig, control_socket: &Path) -> i
+ }
+ 
+ fn publish_service_ready(path: Option<&Path>, ready: bool) {
+-    let Some(path) = path else {
+-        return;
+-    };
+-    if let Err(error) = fs::write(path, if ready { "1\n" } else { "0\n" }) {
++    if let Err(error) = sync_service_ready(path, ready) {
+         println!("PON service LED state update failed: {error}");
+     }
+ }
++
++fn reset_sessions(ieee: &mut IeeeSession, ctc: &mut CtcSession, status: &StatusHub) {
++    *ieee = IeeeSession::new();
++    *ctc = CtcSession::new();
++    status.reset_sessions(ctc.snapshot());
++}
+diff --git a/airoha-pon-daemons/src/src/oam/recovery.rs b/airoha-pon-daemons/src/src/oam/recovery.rs
+new file mode 100644
+index 0000000..bbd2e59
+--- /dev/null
++++ b/airoha-pon-daemons/src/src/oam/recovery.rs
+@@ -0,0 +1,137 @@
++// SPDX-License-Identifier: GPL-2.0-only
++
++use std::fs;
++use std::io;
++use std::path::{Path, PathBuf};
++
++#[derive(Clone, Copy, Eq, PartialEq)]
++struct LinkState {
++    up: bool,
++    changes: u64,
++}
++
++pub struct LinkMonitor {
++    directory: PathBuf,
++    last: Option<LinkState>,
++}
++
++impl LinkMonitor {
++    pub fn new(directory: PathBuf) -> Self {
++        Self {
++            directory,
++            last: None,
++        }
++    }
++
++    pub fn is_up(&self) -> bool {
++        self.last.is_some_and(|state| state.up)
++    }
++
++    /// The counter also detects a down/up cycle completed between two samples.
++    pub fn refresh(&mut self) -> io::Result<bool> {
++        let changes = fs::read_to_string(self.directory.join("carrier_changes"))?
++            .trim()
++            .parse()
++            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid carrier change count"))?;
++        let up = match fs::read_to_string(self.directory.join("carrier")) {
++            Ok(value) => match value.trim() {
++                "0" => false,
++                "1" => true,
++                _ => return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid carrier")),
++            },
++            // Linux returns EINVAL for carrier reads on an administratively down netdev.
++            Err(error) if error.raw_os_error() == Some(22) => false,
++            Err(error) => return Err(error),
++        };
++        let current = LinkState { up, changes };
++        Ok(self.last.replace(current).is_some_and(|old| old != current))
++    }
++}
++
++/// Read back the kernel value instead of caching success across registration resets.
++/// Any failed read/write is retried by the next agent iteration.
++pub fn sync_service_ready(path: Option<&Path>, ready: bool) -> io::Result<()> {
++    let Some(path) = path else {
++        return Ok(());
++    };
++    let desired = if ready { "1" } else { "0" };
++    if fs::read_to_string(path)?.trim() != desired {
++        fs::write(path, format!("{desired}\n"))?;
++    }
++    Ok(())
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use std::sync::atomic::{AtomicUsize, Ordering};
++
++    static NEXT_FIXTURE: AtomicUsize = AtomicUsize::new(0);
++
++    struct Fixture(PathBuf);
++
++    impl Fixture {
++        fn new() -> Self {
++            let root = std::env::temp_dir().join(format!(
++                "pond-oam-test-{}-{}",
++                std::process::id(),
++                NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed)
++            ));
++            fs::create_dir(&root).unwrap();
++            Self(root)
++        }
++
++        fn set_link(&self, up: bool, changes: u64) {
++            fs::write(self.0.join("carrier"), if up { "1\n" } else { "0\n" }).unwrap();
++            fs::write(self.0.join("carrier_changes"), changes.to_string()).unwrap();
++        }
++    }
++
++    impl Drop for Fixture {
++        fn drop(&mut self) {
++            fs::remove_dir_all(&self.0).unwrap();
++        }
++    }
++
++    #[test]
++    fn detects_down_up_and_a_fast_registration_cycle() {
++        let fixture = Fixture::new();
++        fixture.set_link(true, 1);
++        let mut monitor = LinkMonitor::new(fixture.0.clone());
++        assert!(!monitor.refresh().unwrap());
++        assert!(monitor.is_up());
++        assert!(!monitor.refresh().unwrap());
++        fixture.set_link(false, 2);
++        assert!(monitor.refresh().unwrap());
++        assert!(!monitor.is_up());
++        fixture.set_link(true, 3);
++        assert!(monitor.refresh().unwrap());
++        fixture.set_link(true, 5);
++        assert!(monitor.refresh().unwrap());
++        assert!(monitor.is_up());
++    }
++
++    #[test]
++    fn readiness_is_republished_after_the_kernel_clears_it() {
++        let fixture = Fixture::new();
++        let path = fixture.0.join("service_ready");
++        fs::write(&path, "0\n").unwrap();
++        sync_service_ready(Some(&path), true).unwrap();
++        assert_eq!(fs::read_to_string(&path).unwrap(), "1\n");
++        fs::write(&path, "0\n").unwrap();
++        sync_service_ready(Some(&path), true).unwrap();
++        assert_eq!(fs::read_to_string(&path).unwrap(), "1\n");
++        sync_service_ready(Some(&path), false).unwrap();
++        assert_eq!(fs::read_to_string(&path).unwrap(), "0\n");
++    }
++
++    #[test]
++    fn a_failed_publication_is_not_remembered_as_success() {
++        let fixture = Fixture::new();
++        let path = fixture.0.join("service_ready");
++        assert!(sync_service_ready(Some(&path), true).is_err());
++        fs::write(&path, "0\n").unwrap();
++        sync_service_ready(Some(&path), true).unwrap();
++        assert_eq!(fs::read_to_string(&path).unwrap(), "1\n");
++    }
++}
+diff --git a/airoha-pon-daemons/src/src/omci/backend.rs b/airoha-pon-daemons/src/src/omci/backend.rs
+index 9f79468..8c2fa1c 100644
+--- a/airoha-pon-daemons/src/src/omci/backend.rs
++++ b/airoha-pon-daemons/src/src/omci/backend.rs
+@@ -9,8 +9,8 @@ use crate::runtime::parent_xpon_attribute;
+ use super::config::decode_hex;
+ use super::provisioning::{DataPathCandidate, ProvisioningSnapshot, DATA_PATH_VLAN_ANY};
+ 
+-/* The kernel applies deferred paths on its own; pond polls to report the outcome. */
+-const ALLOC_ID_RECHECK_INTERVAL: Duration = Duration::from_secs(1);
++/* Observe kernel mapping state even when the OLT is silent. */
++pub const DATA_PATH_RECHECK_INTERVAL: Duration = Duration::from_secs(1);
+ 
+ #[derive(Clone, Debug)]
+ pub struct BackendStatus {
+@@ -86,9 +86,46 @@ impl DataPathBackend {
+         })
+     }
+ 
+-    /// Interval at which the caller should reconcile again without new OMCI requests.
+-    pub fn recheck_interval(&self) -> Option<Duration> {
+-        self.waiting_since.map(|_| ALLOC_ID_RECHECK_INTERVAL)
++    pub fn has_pending_recheck(&self) -> bool {
++        self.waiting_since.is_some() && self.status.state != "mapping-read-failed"
++    }
++
++    /// Observe the control-plane mapping without writing sysfs. A read failure
++    /// does not erase the previous snapshot, so disappearance remains detectable.
++    /// A confirmed mismatch invalidates retransmission responses but never
++    /// replays an old MIB or declares hardware GEM/key retention verified.
++    pub fn observe_mapping(&mut self, registration_changed: bool) -> bool {
++        if registration_changed {
++            self.waiting_since = None;
++        }
++        let current = match read_current_mapping(&self.data_path) {
++            Ok(mapping) => mapping,
++            Err(error) => {
++                self.status.state = "mapping-read-failed";
++                self.status.error = Some(error.to_string());
++                return registration_changed;
++            }
++        };
++        let changed = !self.applied.is_empty() && self.applied != current;
++        let recovered = self.status.state == "mapping-read-failed";
++        self.applied = current;
++        self.status.active_alloc_id = self.applied.iter()
++            .find(|path| !path.multicast).map(|path| path.alloc_id);
++        self.status.active_gem_id = self.applied.iter()
++            .find(|path| !path.multicast).map(|path| path.gem_id);
++        if changed || registration_changed {
++            self.waiting_since = None;
++            self.status.state = "mapping-changed";
++            self.status.error = None;
++        } else if recovered {
++            self.status.state = if self.applied.is_empty() {
++                "waiting-for-gem"
++            } else {
++                "kernel-mapping-present"
++            };
++            self.status.error = None;
++        }
++        changed || registration_changed
+     }
+ 
+     pub fn reconcile(&mut self, snapshot: &ProvisioningSnapshot) {
+@@ -319,8 +356,14 @@ fn read_current_mapping(path: &Path) -> io::Result<Vec<DataPathCandidate>> {
+             (name == key).then_some(value)
+         })
+     };
+-    if value("configured") != Some("1") {
+-        return Ok(Vec::new());
++    let count = value("count").and_then(|v| v.parse::<usize>().ok())
++        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid data path count"))?;
++    match value("configured") {
++        Some("0") if count == 0 && !status.split_whitespace().any(|v| v.starts_with("path=")) => {
++            return Ok(Vec::new());
++        }
++        Some("1") if count > 0 => {}
++        _ => return Err(io::Error::new(io::ErrorKind::InvalidData, "inconsistent data path state")),
+     }
+     let mut paths = Vec::new();
+     for field in status.split_whitespace() {
+@@ -362,6 +405,13 @@ fn read_current_mapping(path: &Path) -> io::Result<Vec<DataPathCandidate>> {
+                 "data path has too many fields",
+             ));
+         }
++        if (!multicast && alloc_id > 0x3fff)
++            || (multicast && alloc_id != 0xffff)
++            || (vlan_id > 4094 && vlan_id != DATA_PATH_VLAN_ANY)
++            || pbit_mask == 0
++        {
++            return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid data path entry"));
++        }
+         paths.push(DataPathCandidate {
+             alloc_id,
+             gem_id,
+@@ -370,11 +420,151 @@ fn read_current_mapping(path: &Path) -> io::Result<Vec<DataPathCandidate>> {
+             multicast,
+         });
+     }
+-    if paths.is_empty() {
++    if paths.len() != count {
+         return Err(io::Error::new(
+             io::ErrorKind::InvalidData,
+-            "configured data path contains no path entries",
++            "configured data path count differs from entries",
+         ));
+     }
+     Ok(paths)
+ }
++
++#[cfg(test)]
++mod recovery_tests {
++    use super::*;
++    use std::sync::atomic::{AtomicUsize, Ordering};
++
++    static NEXT: AtomicUsize = AtomicUsize::new(0);
++    const MAPPING: &str = "configured=1 count=1 pending=0 path=10:100:65535:ff:0\n";
++    const EMPTY: &str = "configured=0 count=0 pending=0\n";
++
++    struct Fixture {
++        root: PathBuf,
++        backend: DataPathBackend,
++    }
++
++    impl Fixture {
++        fn new() -> Self {
++            let root = std::env::temp_dir().join(format!(
++                "graphite-pond-observe-{}-{}",
++                std::process::id(),
++                NEXT.fetch_add(1, Ordering::Relaxed)
++            ));
++            fs::create_dir(&root).unwrap();
++            let data_path = root.join("data_path");
++            let service_ready = root.join("service_ready");
++            fs::write(&data_path, MAPPING).unwrap();
++            fs::write(&service_ready, "1\n").unwrap();
++            Self {
++                backend: DataPathBackend {
++                    applied: read_current_mapping(&data_path).unwrap(),
++                    data_path,
++                    service_ready: Some(service_ready),
++                    omci_msk: root.join("omci_msk"),
++                    active_serial_number: root.join("active_serial_number"),
++                    status: BackendStatus { state: "applied", ..BackendStatus::default() },
++                    alloc_id_timeout: Some(Duration::from_secs(30)),
++                    waiting_since: None,
++                },
++                root,
++            }
++        }
++        fn set_mapping(&self, value: &str) {
++            fs::write(&self.backend.data_path, value).unwrap();
++        }
++        fn assert_unchanged(&self, mapping: &str) {
++            assert_eq!(fs::read_to_string(&self.backend.data_path).unwrap(), mapping);
++            assert_eq!(fs::read_to_string(self.backend.service_ready.as_ref().unwrap()).unwrap(), "1\n");
++            assert!(!self.backend.omci_msk.exists());
++        }
++    }
++
++    impl Drop for Fixture {
++        fn drop(&mut self) {
++            fs::remove_dir_all(&self.root).unwrap();
++        }
++    }
++
++    #[test]
++    fn healthy_periodic_checks_are_read_only() {
++        let mut fixture = Fixture::new();
++        for _ in 0..3 {
++            assert!(!fixture.backend.observe_mapping(false));
++            assert_eq!(fixture.backend.status().state, "applied");
++            fixture.assert_unchanged(MAPPING);
++        }
++    }
++
++    #[test]
++    fn all_mapping_loss_is_not_automatically_replayed() {
++        let mut fixture = Fixture::new();
++        fixture.set_mapping(EMPTY);
++        assert!(fixture.backend.observe_mapping(false));
++        assert!(!fixture.backend.observe_mapping(false));
++        assert_eq!(fixture.backend.status().state, "mapping-changed");
++        assert_eq!(fixture.backend.status().active_gem_id, None);
++        fixture.assert_unchanged(EMPTY);
++    }
++
++    #[test]
++    fn partial_or_changed_mapping_invalidates_cache_even_without_total_loss() {
++        let mut fixture = Fixture::new();
++        let altered = "configured=1 count=1 pending=0 path=10:101:65535:ff:0\n";
++        fixture.set_mapping(altered);
++        assert!(fixture.backend.observe_mapping(false));
++        assert_eq!(fixture.backend.status().active_gem_id, Some(101));
++        fixture.assert_unchanged(altered);
++    }
++
++    #[test]
++    fn new_registration_cancels_deferred_retry_without_writing() {
++        let mut fixture = Fixture::new();
++        fixture.backend.waiting_since = Some(Instant::now());
++        assert!(fixture.backend.has_pending_recheck());
++        assert!(fixture.backend.observe_mapping(true));
++        assert!(!fixture.backend.has_pending_recheck());
++        fixture.assert_unchanged(MAPPING);
++    }
++
++    #[test]
++    fn inconsistent_readback_never_becomes_an_empty_mapping() {
++        let mut fixture = Fixture::new();
++        fixture.backend.waiting_since = Some(Instant::now());
++        for bad in [
++            "bad readback\n",
++            "configured=0 count=1 pending=0\n",
++            "configured=1 count=2 pending=0 path=10:100:65535:ff:0\n",
++            "configured=1 count=1 pending=0 path=10:100:65535:0:0\n",
++        ] {
++            fixture.set_mapping(bad);
++            assert!(!fixture.backend.observe_mapping(false));
++            assert_eq!(fixture.backend.status().state, "mapping-read-failed");
++            assert!(!fixture.backend.has_pending_recheck());
++            fixture.assert_unchanged(bad);
++        }
++        fixture.set_mapping(EMPTY);
++        assert!(fixture.backend.observe_mapping(false));
++        assert_eq!(fixture.backend.status().state, "mapping-changed");
++        assert!(!fixture.backend.has_pending_recheck());
++        fixture.assert_unchanged(EMPTY);
++    }
++
++    #[test]
++    fn kernel_deferred_completion_retains_existing_recheck() {
++        let mut fixture = Fixture::new();
++        fixture.backend.applied.clear();
++        fixture.backend.waiting_since = Some(Instant::now());
++        assert!(!fixture.backend.observe_mapping(false));
++        assert!(fixture.backend.has_pending_recheck());
++        // Existing reconcile path observes matching desired mapping without
++        // writing a new replace. The test uses the original programmed GEM.
++        let snapshot = ProvisioningSnapshot {
++            data_paths: fixture.backend.applied.clone(),
++            ..ProvisioningSnapshot::default()
++        };
++        fixture.backend.reconcile(&snapshot);
++        assert_eq!(fixture.backend.status().state, "applied");
++        assert!(!fixture.backend.has_pending_recheck());
++        fixture.assert_unchanged(MAPPING);
++    }
++}
+diff --git a/airoha-pon-daemons/src/src/omci/config.rs b/airoha-pon-daemons/src/src/omci/config.rs
+index 28c9f8c..b147712 100644
+--- a/airoha-pon-daemons/src/src/omci/config.rs
++++ b/airoha-pon-daemons/src/src/omci/config.rs
+@@ -72,6 +72,14 @@ impl IdentityConfig {
+             }
+         }
+ 
++        // Explicit password authentication must not report retained LOID
++        // credentials to the OLT. Missing/unknown legacy options preserve
++        // the exact prior behavior. Stored UCI options are never modified.
++        if section.option("auth_mode") == Some("password") {
++            config.loid.clear();
++            config.loid_password.clear();
++        }
++
+         config
+     }
+ 
+@@ -164,6 +172,26 @@ mod tests {
+         assert!(identity.loid.is_empty());
+     }
+ 
++    #[test]
++    fn explicit_password_suppresses_only_runtime_loid() {
++        for mode in ["", "loid", "password", "unknown"] {
++            let text = format!(
++                "config omci 'line0_omci'\n\toption line 'line0'\n\toption loid 'retained'\n\toption loid_password 'secret'\n\toption vendor_id 'VEND'\n\toption auth_mode '{mode}'\n"
++            );
++            let config = PonConfig::parse(&text).unwrap();
++            let section = config.linked_section("omci", "line0").unwrap();
++            let identity = IdentityConfig::from_section(section);
++            assert_eq!(identity.vendor_id, b"VEND");
++            assert_eq!(section.option("loid"), Some("retained"));
++            if mode == "password" {
++                assert!(identity.loid.is_empty() && identity.loid_password.is_empty());
++            } else {
++                assert_eq!(identity.loid, b"retained");
++                assert_eq!(identity.loid_password, b"secret");
++            }
++        }
++    }
++
+     #[test]
+     fn compatibility_options_select_the_omcc_profile() {
+         let config = PonConfig::parse(
+diff --git a/airoha-pon-daemons/src/src/omci/mod.rs b/airoha-pon-daemons/src/src/omci/mod.rs
+index c559550..57f4554 100644
+--- a/airoha-pon-daemons/src/src/omci/mod.rs
++++ b/airoha-pon-daemons/src/src/omci/mod.rs
+@@ -18,9 +18,11 @@ mod security;
+ 
+ use std::collections::VecDeque;
+ use std::io;
+-use std::path::Path;
++use std::path::{Path, PathBuf};
++use std::time::Instant;
+ 
+-use self::backend::DataPathBackend;
++use self::backend::{DataPathBackend, DATA_PATH_RECHECK_INTERVAL};
++use crate::oam::recovery::LinkMonitor;
+ use self::control::{start_server, StatusHub};
+ use self::mib::{Mib, CLASS_CTC_LOID_AUTH};
+ use self::protocol::{Request, Response, ACTION_SET};
+@@ -102,24 +104,41 @@ pub fn run_agent(
+         disable_enhanced_security
+     );
+ 
++    let mut next_recheck = Instant::now();
++    let mut link = LinkMonitor::new(PathBuf::from(format!("/sys/class/net/{interface}")));
+     loop {
+-        if let Some(interval) = backend.recheck_interval() {
+-            match socket.wait_readable(interval) {
+-                Ok(true) => {}
+-                Ok(false) => {
+-                    // The kernel may have applied deferred paths since the last OMCI request.
+-                    let provisioning = mib.provisioning_snapshot();
+-                    backend.reconcile(&provisioning);
+-                    status.record_provisioning(
+-                        provisioning,
+-                        mib.data_path_graph(),
+-                        backend.status(),
+-                    );
+-                    continue;
+-                }
+-                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+-                Err(error) => return Err(error),
++        if Instant::now() >= next_recheck {
++            if !socket.interface_present() {
++                return Err(io::Error::new(
++                    io::ErrorKind::NotConnected,
++                    "OMCI interface removed or replaced; agent must reattach",
++                ));
+             }
++            // A carrier read failure is not proof of a registration epoch.
++            let (registration_changed, link_known_up) = match link.refresh() {
++                Ok(changed) => (changed, link.is_up()),
++                Err(_) => (false, false),
++            };
++            if backend.observe_mapping(registration_changed) {
++                cache.clear();
++                println!("OMCI kernel mapping or registration changed; waiting for OLT provisioning");
++            }
++            // Preserve the existing retry for a deferred Alloc-ID, but never
++            // replay a previously applied MIB based only on a periodic read.
++            // New epochs cancel this retry; an actual OMCI request follows
++            // the original reconciliation path.
++            let provisioning = mib.provisioning_snapshot();
++            if link_known_up && backend.has_pending_recheck() {
++                backend.reconcile(&provisioning);
++            }
++            status.record_provisioning(provisioning, mib.data_path_graph(), backend.status());
++            next_recheck = Instant::now() + DATA_PATH_RECHECK_INTERVAL;
++        }
++        match socket.wait_readable(next_recheck.saturating_duration_since(Instant::now())) {
++            Ok(true) => {}
++            Ok(false) => continue,
++            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
++            Err(error) => return Err(error),
+         }
+         let received = match socket.receive(&mut receive_buffer) {
+             Ok(frame) => frame,
+@@ -146,6 +165,10 @@ pub fn run_agent(
+             }
+         };
+         status.record_rx(&request);
++        if let Ok(true) = link.refresh() {
++            backend.observe_mapping(true);
++            cache.clear();
++        }
+ 
+         // CTC LOID Authentication attribute 4 carries the OLT authentication result.
+         if request.action == ACTION_SET
+diff --git a/airoha-ponctl/Makefile b/airoha-ponctl/Makefile
+index e973ee9..4dca8d3 100644
+--- a/airoha-ponctl/Makefile
++++ b/airoha-ponctl/Makefile
+@@ -4,7 +4,7 @@ include $(TOPDIR)/rules.mk
+ 
+ PKG_NAME:=airoha-ponctl
+ PKG_VERSION:=0.2.0
+-PKG_RELEASE:=1
++PKG_RELEASE:=2
+ PKG_URL:=https://github.com/pbs05/openwrt-pon-userspace/tree/main/airoha-ponctl
+ 
+ PKG_LICENSE:=GPL-2.0-only
+@@ -42,6 +42,8 @@ define Package/airoha-ponctl/install
+ 	$(INSTALL_DIR) $(1)/etc/config
+ 	$(INSTALL_CONF) ./files/pon.config $(1)/etc/config/pon
+ 	chmod 0600 $(1)/etc/config/pon
++	$(INSTALL_DIR) $(1)/usr/share/ponwrt
++	printf '1\n' > $(1)/usr/share/ponwrt/pon-auth-mode-control-v1
+ 	$(INSTALL_DIR) $(1)/etc/init.d
+ 	$(INSTALL_BIN) ./files/pon.init $(1)/etc/init.d/pon
+ endef
+diff --git a/airoha-ponctl/files/pon.init b/airoha-ponctl/files/pon.init
+index 7d3b176..6ae0170 100755
+--- a/airoha-ponctl/files/pon.init
++++ b/airoha-ponctl/files/pon.init
+@@ -4,9 +4,26 @@
+ START=18
+ USE_PROCD=1
+ 
++# Linked OMCI section is the owner of optional explicit auth_mode.
++# Ambiguous/custom layouts keep legacy behavior.
++find_auth_mode() {
++	local section="$1" line="$2" linked
++	config_get linked "$section" line
++	[ "$linked" = "$line" ] || return 0
++	AUTH_COUNT=$((AUTH_COUNT + 1))
++	config_get AUTH_MODE "$section" auth_mode
++}
++
++auth_mode_for_line() {
++	local AUTH_COUNT=0 AUTH_MODE=''
++	config_foreach find_auth_mode omci "$1"
++	[ "$AUTH_COUNT" != 1 ] || printf '%s' "$AUTH_MODE"
++ return 0
++}
++
+ apply_line() {
+ 	local section="$1"
+-	local device mode serial registration
++	local device mode serial registration auth_mode
+ 
+ 	config_get device "$section" device
+ 	config_get mode "$section" mode
+@@ -20,12 +37,21 @@ apply_line() {
+ 	[ -n "$serial" ] || serial=default
+ 	[ -n "$registration" ] || registration=default
+ 
++	# LOID mode suppresses the runtime PLOAM Registration-ID only. The
++	# configured password and serial remain stored; old configs with no
++	# explicit mode retain both original credentials exactly as before.
++	case "$mode" in
++	epon-*) ;;
++	*) auth_mode="$(auth_mode_for_line "$section")"
++	   [ "$auth_mode" != loid ] || registration=hex:000000000000000000000000000000000000000000000000000000000000000000000000 ;;
++	esac
++
+ 	if [ -n "$mode" ]; then
+ 		/usr/sbin/ponctl --device "$device" mode set "$mode" || return 1
+ 	fi
+ 	/usr/sbin/ponctl --device "$device" identity set \
+ 		--serial "$serial" \
+-		--registration-id "$registration"
++		--registration-id "$registration" >/dev/null
+ }
+ 
+ apply_all_lines() {
+diff --git a/luci-app-pon/Makefile b/luci-app-pon/Makefile
+index 832ae3d..ec38b61 100644
+--- a/luci-app-pon/Makefile
++++ b/luci-app-pon/Makefile
+@@ -7,7 +7,8 @@ LUCI_URL:=https://github.com/pbs05/openwrt-pon-userspace/tree/main/luci-app-pon
+ LUCI_DEPENDS:=+luci-base +airoha-ponctl +airoha-pond \
+ 	+mtd +ubi-utils +nand-utils +jshn +jsonfilter
+ PKG_VERSION:=0.1.0
+-PKG_RELEASE:=3
++PKG_RELEASE:=4
++PKG_PO_VERSION:=26.272.21110~cce9d75-r1
+ 
+ PKG_LICENSE:=Apache-2.0 GPL-2.0-only
+ 
+diff --git a/luci-app-pon/htdocs/luci-static/resources/view/pon/status.js b/luci-app-pon/htdocs/luci-static/resources/view/pon/status.js
+index 0a1941a..d0c9be8 100644
+--- a/luci-app-pon/htdocs/luci-static/resources/view/pon/status.js
++++ b/luci-app-pon/htdocs/luci-static/resources/view/pon/status.js
+@@ -125,6 +125,8 @@ function displayBackendState(value) {
+ 	case 'waiting-for-alloc-id': return _('Waiting for PLOAM Alloc-ID assignment');
+ 	case 'alloc-id-timeout': return _('PLOAM did not assign the Alloc-IDs in time');
+ 	case 'kernel-mapping-present': return _('Existing kernel mapping');
++	case 'mapping-changed': return _('Mapping changed; awaiting OLT provisioning');
++	case 'mapping-read-failed': return _('Mapping status unavailable');
+ 	case 'applied': return _('Applied');
+ 	case 'multiple-gems-unsupported': return _('Multiple data paths require packet classification');
+ 	case 'apply-failed': return _('Failed to apply mapping');
+diff --git a/luci-app-pon/po/zh_Hans/pon.po b/luci-app-pon/po/zh_Hans/pon.po
+index dd6062e..e8e0fd9 100644
+--- a/luci-app-pon/po/zh_Hans/pon.po
++++ b/luci-app-pon/po/zh_Hans/pon.po
+@@ -941,3 +941,9 @@ msgstr "Alloc-ID 等待超时"
+ 
+ msgid "Seconds a data path may wait for PLOAM to assign its Alloc-ID before it is reported as failed. The ONU keeps waiting afterwards; 0 disables the timeout."
+ msgstr "数据通道等待 PLOAM 分配 Alloc-ID 的秒数，超过后报告失败。之后 ONU 仍会继续等待；0 表示不超时。"
++
++msgid "Mapping changed; awaiting OLT provisioning"
++msgstr "业务通道已变化，等待运营商配置"
++
++msgid "Mapping status unavailable"
++msgstr "暂未读到业务通道状态"

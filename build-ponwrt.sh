@@ -58,13 +58,36 @@ EXTRA_PACKAGES=(
   "CONFIG_PACKAGE_iperf3=y"
   "CONFIG_PACKAGE_curl=y"                    # 更新检查需要（支持代理）
   "CONFIG_PACKAGE_jsonfilter=y"
+  "CONFIG_PACKAGE_coreutils=y"                 # Use exact matching-base DAE helpers
+  "CONFIG_PACKAGE_coreutils-timeout=y"
+  "CONFIG_PACKAGE_flock=y"
+  "CONFIG_PACKAGE_librt=y"                     # DAE LuCI userspace helpers share this exact base ABI
   "CONFIG_PACKAGE_ca-bundle=y"
   "CONFIG_PACKAGE_luci-app-ponwrt-update=y"   # 后端包，界面集成进备份/升级页
+  "CONFIG_PACKAGE_omcproxy=y"                 # native IGMPv3 / MLDv2 proxy
+  "CONFIG_PACKAGE_ponwrt-vlan-probe=y"         # native PADI-only diagnostic
   "CONFIG_CCACHE_DIR=\"$HOME/ponwrt-ccache\""
 )
 while IFS= read -r pkg || [[ -n "$pkg" ]]; do
+  # Reuse the exact already-vetted IPTV/OpenSSL userspace APKs during
+  # image assembly rather than selecting a conflicting locally built version.
+  if [[ "${PONWRT_DAE_KERNEL_TEST:-0}" == 1 ]] && jq -e --arg name "$pkg" '.packages[]|select(.name==$name)' "$REPO_DIR/tools/iptv/inputs.json" >/dev/null; then
+    continue
+  fi
+  # Official signed light-service APKs are staged separately, not compiled from older recipes.
+  if jq -e --arg name "$pkg" '.packages[]|select(.name==$name)' "$REPO_DIR/tools/light-services/inputs.json" >/dev/null; then continue; fi
   EXTRA_PACKAGES+=("CONFIG_PACKAGE_${pkg}=y")
 done < "$REPO_DIR/public-packages.txt"
+if [[ "${PONWRT_LUCKY_ONLY:-0}" == 1 ]]; then
+  # The independent Lucky feed-only workflow remains functional.
+  for pkg in lucky luci-app-lucky luci-i18n-lucky-zh-cn; do EXTRA_PACKAGES+=("CONFIG_PACKAGE_${pkg}=y"); done
+fi
+# Both SoCs share the same reviewed kernel features; DAE userspace is staged separately.
+mapfile -t dae_config < "$REPO_DIR/tools/dae-kernel/config.fragment"
+EXTRA_PACKAGES+=("${dae_config[@]}")
+# Optional functions require matching driver modules in each SoC build.
+mapfile -t local_config < "$REPO_DIR/tools/local-services/kernel-packages.fragment"
+EXTRA_PACKAGES+=("${local_config[@]}")
 
 exec > >(tee -a "$LOG") 2>&1
 say() { printf '\n==> %s\n' "$*"; }
@@ -164,6 +187,8 @@ git -C package/luci-theme-aurora remote add origin "$AURORA_FEED"
 git -C package/luci-theme-aurora fetch --depth=1 origin "$AURORA_PIN"
 git -C package/luci-theme-aurora checkout --detach FETCH_HEAD
 python3 "$REPO_DIR/tools/source-lock.py" verify "$REPO_DIR/sources.lock.json" "$SRC_DIR" > "$DIAG_DIR/sources-resolved.json"
+python3 "$REPO_DIR/tools/release-v1/pon-userspace/apply.py" "$SRC_DIR/feeds/pon_userspace"
+./scripts/feeds update -i pon_userspace
 python3 "$REPO_DIR/tools/lucky/source.py" "$REPO_DIR/lucky-feed.json" feeds/lucky
 
 # HG5380A/HG5580A require paged BOSA, gated to AN7581 in the pinned feed.
@@ -182,6 +207,17 @@ cp -a "$REPO_DIR/package/luci-app-ponwrt-update/." "$PKG/"
 mkdir -p "$PKG/root"
 cp -a "$REPO_DIR/overlay/." "$PKG/root/"
 chmod +x "$PKG/root/usr/bin/ponwrt-update-check"
+# The official empty BTF capability package contains no daemon or blob.
+printf '%s  %s\n' "$(jq -er .vmlinux_btf_builtin_recipe_sha256 "$REPO_DIR/tools/dae-kernel/inputs.json")" "$REPO_DIR/package/vmlinux-btf-builtin/Makefile" | sha256sum -c -
+mkdir -p package/vmlinux-btf-builtin
+cp "$REPO_DIR/package/vmlinux-btf-builtin/Makefile" package/vmlinux-btf-builtin/
+python3 "$REPO_DIR/tools/iptv-ui/verify-source.py" "$REPO_DIR/tools/iptv-ui/upstream.json" "$SRC_DIR/feeds/pon_userspace/luci-app-iptv"
+# Source-only derivative of the pinned IPTV app; never install upstream's
+# unreviewed boot script alongside it.
+mkdir -p package/ponwrt-iptv-ui
+cp -a "$REPO_DIR/package/ponwrt-iptv-ui/Makefile" "$REPO_DIR/package/ponwrt-iptv-ui/LICENSE" "$REPO_DIR/package/ponwrt-iptv-ui/htdocs" "$REPO_DIR/package/ponwrt-iptv-ui/root" "$REPO_DIR/package/ponwrt-iptv-ui/po" package/ponwrt-iptv-ui/
+mkdir -p package/ponwrt-vlan-probe
+cp "$REPO_DIR/package/ponwrt-vlan-probe/Makefile" "$REPO_DIR/tools/vlan-probe/probe.c" package/ponwrt-vlan-probe/
 git diff --exit-code -- package/Makefile
 ./scripts/feeds install -a 2>&1 | tee "$DIAG_DIR/feeds-install.log"
 
@@ -214,7 +250,7 @@ if [[ "${PONWRT_APK_PROXY_TEST_ONLY:-0}" == 1 || "${PONWRT_APK_PROXY_ENABLED:-0}
   # The pinned APK recipe/source is checked in prepare.py. Future upstream
   # changes fail closed instead of silently dropping the proxy backend.
   python3 "$REPO_DIR/tools/apk-proxy/prepare.py" "$REPO_DIR" "$SRC_DIR"
-  for pkg in apk-openssl bash ruby ruby-yaml unzip; do EXTRA_PACKAGES+=("CONFIG_PACKAGE_${pkg}=y"); done
+  for pkg in apk-openssl; do EXTRA_PACKAGES+=("CONFIG_PACKAGE_${pkg}=y"); done
 fi
 say "[4/7] 生成 .config 并叠加定制项"
 python3 "$REPO_DIR/tools/prepare-config.py" "configs/${SOC}.config" .config "$SOC" "$DEV" "${EXTRA_PACKAGES[@]}"
@@ -225,7 +261,7 @@ grep -q 'config PACKAGE_luci-app-ponwrt-update' tmp/.config-package.in \
 
 echo "---- 定制项确认 ----"
 for line in "${EXTRA_PACKAGES[@]}"; do
-  if grep -Fxq "$line" .config; then echo "  OK   $line"; else echo "  MISS $line"; exit 1; fi
+  if grep -Fxq "$line" .config || { [[ "$line" == *=n ]] && grep -Fxq "# ${line%=n} is not set" .config; }; then echo "  OK   $line"; else echo "  MISS $line"; exit 1; fi
 done
 SELECTED="$(grep -Ec '^CONFIG_TARGET_DEVICE_.*_DEVICE_.*=y$' .config || true)"
 if [[ "$DEV" == all ]]; then
@@ -336,10 +372,13 @@ fi
 say "[6/7] 编译（-j${NJOBS}）"
 cp "$REPO_DIR/tools/99-ponwrt-service-defaults" files/etc/uci-defaults/
 build_world
+# This fails closed on missing final config, DWARF/BTF or mismatched kernel.
+python3 "$REPO_DIR/tools/dae-kernel/prove-kernel.py" "$SRC_DIR" "$SOC" "$DIAG_DIR/dae-kernel" "$REPO_DIR/tools/dae-kernel/inputs.json"
 touch "$DIAG_DIR/compile.ok"
 
 if [[ "$DEV" == all ]]; then
-  python3 "$REPO_DIR/tools/export-imagebuilder.py" "$SRC_DIR" "$HOME/base" "$SOC" "$PIN"
+  python3 "$REPO_DIR/tools/release-v1/native-components/provenance.py" collect "$SRC_DIR" "$DIAG_DIR/native-components.json" "$SOC"
+  python3 "$REPO_DIR/tools/export-imagebuilder.py" "$SRC_DIR" "$HOME/base" "$SOC" "$PIN" "$DIAG_DIR/dae-kernel" "$DIAG_DIR/native-components.json"
   say "Image Builder 基础产物已导出"
   exit 0
 fi
@@ -356,5 +395,9 @@ manifest=("$OUT_DIR"/*.manifest)
 while IFS= read -r pkg || [[ -n "$pkg" ]]; do
   grep -q "^$pkg " "${manifest[0]}" || { echo "镜像缺少 $pkg"; exit 1; }
 done < "$REPO_DIR/public-packages.txt"
+if [[ "${PONWRT_LUCKY_ONLY:-0}" == 1 ]]; then
+  # The independent Lucky feed-only workflow remains functional.
+  for pkg in lucky luci-app-lucky luci-i18n-lucky-zh-cn; do EXTRA_PACKAGES+=("CONFIG_PACKAGE_${pkg}=y"); done
+fi
 ls -lh "$OUT_DIR"
 say "完成"

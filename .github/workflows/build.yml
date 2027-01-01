@@ -30,6 +30,10 @@ on:
         required: true
         default: '4'
         type: string
+      release_notes:
+        description: '可选：本次 Release 的功能改进及修复说明，与固件公告共用（UTF-8 文本）'
+        default: ''
+        type: string
       make_release:
         description: '完整构建校验通过后发布 Release（首次诊断请关闭）'
         default: false
@@ -149,7 +153,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/base
-          key: ib-v2-${{ runner.os }}-${{ runner.arch }}-${{ matrix.soc }}-${{ inputs.pin_commit }}-${{ hashFiles('sources.lock.json', 'lucky-feed.json', 'tools/lucky/source.py', 'build-ponwrt.sh', 'public-packages.txt', 'excluded-packages.txt', 'package/**', 'tools/prepare-config.py', 'tools/source-lock.py', 'tools/99-ponwrt-service-defaults', 'tools/build-lib.sh', 'tools/export-imagebuilder.py', 'tools/apk-proxy/backend.inc', 'tools/apk-proxy/prepare.py', 'tools/apk-proxy/test-inputs.json') }}
+          key: ib-v2-${{ runner.os }}-${{ runner.arch }}-${{ matrix.soc }}-${{ inputs.pin_commit }}-${{ hashFiles('sources.lock.json', 'lucky-feed.json', 'tools/lucky/source.py', 'build-ponwrt.sh', 'public-packages.txt', 'excluded-packages.txt', 'package/**', 'tools/prepare-config.py', 'tools/source-lock.py', 'tools/99-ponwrt-service-defaults', 'tools/build-lib.sh', 'tools/export-imagebuilder.py', 'tools/apk-proxy/backend.inc', 'tools/apk-proxy/prepare.py', 'tools/apk-proxy/test-inputs.json', 'tools/dae-kernel/**', 'tools/release-v1/pon-userspace/**', 'tools/release-v1/native-components/**', 'tools/vlan-probe/**') }}
 
       - name: 导入指定运行的 Image Builder
         if: steps.bundle.outputs.cache-hit != 'true' && inputs.base_run != ''
@@ -457,6 +461,7 @@ jobs:
           RETRY_RUN: ${{ inputs.retry_run }}
           RETRY_MATRIX: ${{ needs.plan.outputs.matrix }}
           PIN: ${{ inputs.pin_commit }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
         run: |
           args=()
           if [[ -n "$RETRY_RUN" ]]; then
@@ -477,7 +482,17 @@ jobs:
             cmp tools/luci-unmanaged-addresses.patch "$dir/luci-unmanaged-addresses.patch"
           done
           python3 tools/apk-proxy/verify-production-release.py "$PWD" published "$EXPECTED_MATRIX" source-runs.json qa-summary.json
-          python3 tools/prepare-release.py published release "$UPSTREAM_TIME" "${args[@]}"
+          if [[ -n "$RELEASE_NOTES" ]]; then
+            printf '%s\n' "$RELEASE_NOTES" > release-notes.md
+          else
+            printf '全部机型升级固件。\n\n上游提交 [%s](https://github.com/pbs05/ponwrt/commit/%s)\n\n上游提交时间 %s\n\n构建记录 [#%s](https://github.com/%s/actions/runs/%s)\n' \
+              "$PIN" "$PIN" "$UPSTREAM_TIME" "$SOURCE_RUN" "$GITHUB_REPOSITORY" "$SOURCE_RUN" > release-notes.md
+            printf '\n包含独立签名 Lucky APK 软件源（核心 3.5.0-r2、LuCI 3.0.0-r31、中文翻译）、LuCI unmanaged / ZeroTier 接口状态及缓存修复、两页共享明文 APK 代理、默认关闭的 OpenClash 0.48.002 与 Mihomo v1.19.36、可选额外 APK 恢复和在线 UBI 容量预检；移除 nlbwmon / luci-app-nlbwmon，加入固定官方源码的 Airoha NPU/SoC 只读状态监控（中文，禁止直接寄存器/PLL 写操作）。修复公开 LuCI 资源权限导致的 HTTP 403，每机型从最终镜像提取 rootfs、实际 ARM64 uhttpd 验证版本化 JS 下载 HTTP 200，并通过签名恢复 QA；修复保留配置升级时 LAN 地址、掩码、DHCP 池及 LuCI 主题/语言被初始化脚本重置的问题，真正首次安装或清空配置升级仍采用默认 10.0.0.1/24、DHCP 100–249、Aurora/简体中文。每机型验证全新安装和两种保留配置归档路径；详细校验见 firmware-qa-summary.json。除已实机验证的 Nokia MD 外，其余为镜像和模拟验证。升级前检查实际存储容量，尤其动态 NAND 机型。\n' >> release-notes.md
+            if [[ -n "$RETRY_RUN" ]]; then
+              printf '\n原始构建 [#%s](https://github.com/%s/actions/runs/%s)\n' "$RETRY_RUN" "$GITHUB_REPOSITORY" "$RETRY_RUN" >> release-notes.md
+            fi
+          fi
+          python3 tools/prepare-release.py published release "$UPSTREAM_TIME" --notes-file release-notes.md "${args[@]}"
           cp qa-summary.json release/firmware-qa-summary.json
           (cd release; sha256sum firmware-qa-summary.json >> sha256sums)
           python3 -c 'import json,os; c=json.load(open("release/version.json")); e=json.loads(os.environ["EXPECTED_MATRIX"])["include"]; assert c["commit"] == os.environ["PIN"]; assert {(d["soc"],d["device"]) for d in e} == {(d["target"],d["device"]) for d in c["devices"].values()}'
@@ -486,12 +501,6 @@ jobs:
           sha256sum -c sha256sums
           TAG=$(python3 -c 'import json; print(json.load(open("version.json"))["version"])')
           TITLE=$(python3 -c 'import json; print("PonWrt " + json.load(open("version.json"))["display_version"] + " (UTC+8)")')
-          printf '全部机型升级固件。\n\n上游提交 [%s](https://github.com/pbs05/ponwrt/commit/%s)\n\n上游提交时间 %s\n\n构建记录 [#%s](https://github.com/%s/actions/runs/%s)\n' \
-            "$PIN" "$PIN" "$UPSTREAM_TIME" "$SOURCE_RUN" "$GITHUB_REPOSITORY" "$SOURCE_RUN" > ../release-notes.md
-          printf '\n包含独立签名 Lucky APK 软件源（核心 3.5.0-r2、LuCI 3.0.0-r31、中文翻译）、LuCI unmanaged / ZeroTier 接口状态及缓存修复、两页共享明文 APK 代理、默认关闭的 OpenClash 0.48.002 与 Mihomo v1.19.36、可选额外 APK 恢复和在线 UBI 容量预检；移除 nlbwmon / luci-app-nlbwmon，加入固定官方源码的 Airoha NPU/SoC 只读状态监控（中文，禁止直接寄存器/PLL 写操作）。修复公开 LuCI 资源权限导致的 HTTP 403，每机型从最终镜像提取 rootfs、实际 ARM64 uhttpd 验证版本化 JS 下载 HTTP 200，并通过签名恢复 QA；修复保留配置升级时 LAN 地址、掩码、DHCP 池及 LuCI 主题/语言被初始化脚本重置的问题，真正首次安装或清空配置升级仍采用默认 10.0.0.1/24、DHCP 100–249、Aurora/简体中文。每机型验证全新安装和两种保留配置归档路径；详细校验见 firmware-qa-summary.json。除已实机验证的 Nokia MD 外，其余为镜像和模拟验证。升级前检查实际存储容量，尤其动态 NAND 机型。\n' >> ../release-notes.md
-          if [[ -n "$RETRY_RUN" ]]; then
-            printf '\n原始构建 [#%s](https://github.com/%s/actions/runs/%s)\n' "$RETRY_RUN" "$GITHUB_REPOSITORY" "$RETRY_RUN" >> ../release-notes.md
-          fi
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --draft --target "$SOURCE_SHA" --title "$TITLE" --notes-file ../release-notes.md
           fi

@@ -1,0 +1,10 @@
+local M=dofile("package/ponwrt-iptv-ui/root/usr/lib/lua/luci/ponwrt_iptv_playlist.lua")
+assert(M.channel('udp://@[ff3e::1234]:12345')=='udp/[ff3e:0:0:0:0:0:0:1234]:12345')
+assert(M.channel('rtp://[FF3E:0:0:0:0:0::1234]:12345')=='rtp/[ff3e:0:0:0:0:0:0:1234]:12345')
+for _,x in ipairs{'udp://@[ff02::1]:1234','udp://@[ff0f::1]:1234','udp://@[2001:db8::1]:1234','udp://@[ff3e:::1]:1234','udp://@[ff3e::1%lan1]:1234','udp://@[ff3e::1]:0','udp://@[ff3e::1]:65536','udp://@[ff3e::1]:0001','udp://@[ff3e::1]:1234?x=1'} do assert(not M.channel(x),x) end
+local p=M.parse('#EXTM3U\n#EXTINF:-1,IPv4\nudp://239.4.5.6:12345\n#EXTINF:-1,IPv6\nudp://@[ff3e::1234]:12345\n')
+assert(#p==2)
+local relay=M.export(p,'http://10.0.0.1:4022')
+assert(relay:find('http://10.0.0.1:4022/udp/[ff3e:0:0:0:0:0:0:1234]:12345',1,true))
+local direct=M.export(p,nil);assert(M.parse(direct)[2].channel==p[2].channel)
+print('PASS IPv6 relay/direct playlist canonical URI and hostile input checks')

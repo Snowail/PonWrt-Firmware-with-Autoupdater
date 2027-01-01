@@ -1,0 +1,7 @@
+#!/bin/sh /etc/rc.common
+# Reconcile journal before native firewall starts; no route changes here.
+START=18
+boot() {
+ /usr/libexec/ponwrt-multiwan-engine managed-boot >/dev/null 2>&1
+}
+start() { boot; }

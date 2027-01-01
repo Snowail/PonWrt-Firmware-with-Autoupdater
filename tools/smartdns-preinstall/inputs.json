@@ -1,0 +1,71 @@
+{
+  "schema": 1,
+  "pin": "c2dec6dfb81255ba739eec13f186573318316fb8",
+  "public_key_sha256": "e4c8d058e46468b06c6bfedc858f0d90ddb36e00a42bbfe30b4e79569fe4121b",
+  "repositories": {
+    "packages": {
+      "url": "https://downloads.immortalwrt.org/snapshots/packages/aarch64_cortex-a53/packages",
+      "index_sha256": "4bd83fc28c34d3946177aff75ebb695b3ca7f4a1e6bf5d4e05f679f860fe8959"
+    },
+    "luci": {
+      "url": "https://downloads.immortalwrt.org/snapshots/packages/aarch64_cortex-a53/luci",
+      "index_sha256": "0dfa5e6687a5aad46f6206e920c281aaf296085c0ca47d70bef8488acbd8c32b"
+    }
+  },
+  "packages": [
+    {
+      "name": "smartdns",
+      "version": "48.5-r1",
+      "arch": "aarch64_cortex-a53",
+      "repository": "packages",
+      "size": 259245,
+      "index_hash": "ca50b00ee1c87b2130f18c419dfa14cb3eaad2b32edd6b00b545b64d813e0461",
+      "sha256": "b9c8c7dc980a86c2bc04e1c8807c23b25a6c0edc18bbd76b7254d4bb3f5de232",
+      "depends": [
+        "libc",
+        "libopenssl3"
+      ],
+      "file": "smartdns-48.5-r1.apk"
+    },
+    {
+      "name": "luci-app-smartdns",
+      "version": "1.2025.47.2-r1",
+      "arch": "noarch",
+      "repository": "luci",
+      "size": 11149,
+      "index_hash": "2fa40719e6359ef76441711da7494fd109ccc85fae96088c5dbf05362ef41725",
+      "sha256": "ecac125784b83b7ade6625ac66d7921a7c3561bdf164cf82d552a70164bf17b2",
+      "depends": [
+        "libc",
+        "smartdns"
+      ],
+      "file": "luci-app-smartdns-1.2025.47.2-r1.apk"
+    },
+    {
+      "name": "luci-i18n-smartdns-zh-cn",
+      "version": "26.349.10252~5ee584a",
+      "arch": "noarch",
+      "repository": "luci",
+      "size": 7072,
+      "index_hash": "a204381c5506de580e4ebc67225560349fd9b65ce4a968c57cbacd07b789d6ad",
+      "sha256": "eddb59dfe921a6bca5529ee96501888e477daf26a44ef9524903382918d4d1f7",
+      "depends": [
+        "libc",
+        "luci-app-smartdns"
+      ],
+      "file": "luci-i18n-smartdns-zh-cn-26.349.10252~5ee584a.apk"
+    }
+  ],
+  "native_payload": {
+    "etc/config/smartdns": "2154e5670096b6f0190acbc8da3b95963b2a90bdc56b3c5fbf00e52ce652793b",
+    "etc/init.d/smartdns": "15a4ae23ca26f672f3b89f7a98376bc17df42212153c2778682669b5786598e9",
+    "usr/sbin/smartdns": "abe3869b247a860da892b5cd12ebbfac74772b0a3ae6cd5c520961b5d347a611",
+    "usr/share/luci/menu.d/luci-app-smartdns.json": "20947b4d6b983af152569bd29566370b1f5bdee1c044d59268cd60bc4c045b32",
+    "usr/share/rpcd/acl.d/luci-app-smartdns.json": "5093fc3e119f2ff4c143cbf50ee8cb90e3b9f2c0515f1e15e871fccfa6ac1d3d",
+    "www/luci-static/resources/view/smartdns/smartdns.js": "e787fb4f081bde49f9bb0a9d0c48f6994617e47617e6d63410807a705d9a2fc3",
+    "www/luci-static/resources/view/smartdns/log.js": "994c6ccce8c935559bc1b41f9ef5e919ab514c5a7db8bcbc4f2ebccf547b9f40",
+    "usr/libexec/smartdns-call": "63fd184a79615f2a6ae83e04c02b371164aaac848adb9fdc548119afc8204a5f",
+    "usr/lib/lua/luci/i18n/smartdns.zh-cn.lmo": "bd24f489355adfd210d30931e3ad2a276f074ea1fa807ab5fa3024570217701f"
+  },
+  "neutral_config_sha256": "59a84647070ebb78b07c8641857f64ac94749d6dea22cafedce7abf3a78714d2"
+}

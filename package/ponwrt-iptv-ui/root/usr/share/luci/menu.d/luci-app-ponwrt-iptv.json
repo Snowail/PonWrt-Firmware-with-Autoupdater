@@ -1,0 +1,58 @@
+{
+  "admin/network/iptv": {
+    "title": "IPTV",
+    "order": 86,
+    "action": {
+      "type": "firstchild"
+    },
+    "depends": {
+      "fs": {
+        "/www/luci-static/resources/view/iptv/config.js": "file"
+      }
+    }
+  },
+  "admin/network/iptv/config": {
+    "title": "IPTV 配置",
+    "order": 10,
+    "action": {
+      "type": "view",
+      "path": "iptv/config"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-ponwrt-iptv"
+      ],
+      "fs": {
+        "/www/luci-static/resources/view/iptv/config.js": "file"
+      }
+    }
+  },
+  "admin/network/iptv/channels": {
+    "title": "频道",
+    "order": 15,
+    "action": {
+      "type": "view",
+      "path": "iptv/channels"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-ponwrt-iptv-channels"
+      ],
+      "fs": {
+        "/www/luci-static/resources/view/iptv/channels.js": "file"
+      }
+    }
+  },
+  "admin/services/udpxy": {
+    "action": {
+      "type": "alias",
+      "path": "admin/network/iptv/config"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-ponwrt-iptv"
+      ]
+    },
+    "firstchild_ineligible": true
+  }
+}

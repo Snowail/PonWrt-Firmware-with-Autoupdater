@@ -1,0 +1,29 @@
+[
+  {
+    "name": "mpegts.js",
+    "version": "1.8.2",
+    "upstream": "https://github.com/xqq/mpegts.js",
+    "license": "Apache-2.0",
+    "archive": "https://registry.npmjs.org/mpegts.js/-/mpegts.js-1.8.2.tgz",
+    "archive_sha256": "fc0632083671b7a5ee03fd80e479bdf9f20f41015b957969aaf86703fb1c7bc0",
+    "archive_integrity": "sha512-cZYMa5muASH55wrS6JK5IGkUqnCA96c0f+WdnW91jIK9s/N6NzjmTQDJNYg9A5u/G2Q5nj2b3w1Zwzze/9guxA==",
+    "files": {
+      "mpegts.js": "bda31748736a69cb610c2edf4623e633f1f4f47b5bda83668c8d287e51b0c3a8",
+      "mpegts-LICENSE.txt": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd",
+      "mpegts-NOTICE.txt": "dc4d5273f129801a2575dcb2649d5ad2ca06be1334c9be2a8f7929118e0e8668"
+    }
+  },
+  {
+    "name": "hls.js",
+    "version": "1.7.5",
+    "upstream": "https://github.com/video-dev/hls.js",
+    "license": "Apache-2.0",
+    "archive": "https://registry.npmjs.org/hls.js/-/hls.js-1.7.5.tgz",
+    "archive_sha256": "abcddc768851c45d70afb3edade9b3e5a2307e2d8380232446b0d51073e1a14e",
+    "archive_integrity": "sha512-QeE7+eC4fQ5LoeUbfg86tf6M5Nr9LMPMtRCRN42SsKM7AAKGjNULFFlWfKlNZDtBbFBmwQ8VM/pKIcx7TvNE5g==",
+    "files": {
+      "hls.js": "99a4302fc2142d36c221ab34a88a0804efe1f4670b4420da8e2a712f4f77d85a",
+      "hls-LICENSE.txt": "ca8773cf798c7ed997d4dd7c8e23c348699f8d5b7462636694cc14de6cda12db"
+    }
+  }
+]

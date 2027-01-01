@@ -1,0 +1,34 @@
+#!/bin/sh
+# Consume the first-install nomination delivered by the bootloader.
+# The random HMAC key stays exclusively on the assistant. Only the transcript
+# bearer proof reaches the device; no secret or credential is persisted.
+set -eu
+umask 077
+fail() { exit 1; }
+[ "$(cat /etc/ponwrt-setup.state 2>/dev/null)" = pending ] || fail
+[ "$(cat /tmp/sysinfo/board_name)" = "nokia,xg-040g-md-ubi" ] || fail
+prop=/sys/firmware/devicetree/base/chosen/ponwrt,install-handoff
+[ -r "$prop" ] && [ "$(wc -c < "$prop")" = 358 ] || fail
+capsule="$(tr -d '\000' < "$prop")"
+[ "${#capsule}" = 357 ] || fail
+# split fixed-width fields, never evaluate contents.
+set -f
+IFS=:
+set -- $capsule
+unset IFS
+[ "$#" = 6 ] || fail
+hex() { [ "${#1}" = "$2" ] && case "$1" in *[!0-9a-f]*) return 1;; *) return 0;; esac; }
+hex "$1" 64 && hex "$2" 32 && hex "$3" 64 && hex "$4" 64 && hex "$5" 64 && hex "$6" 64 || fail
+token="$1"
+# Do not re-nominate an existing receipt; writer itself also refuses conflicts.
+[ ! -e /etc/ponwrt-calibration/migration-receipt.json ] && [ ! -L /etc/ponwrt-calibration/migration-receipt.json ] || fail
+# Derive the writer's fixed 32-character nonce from the proof, not a new secret.
+nonce="$(printf '%s' "$token" | cut -c1-32)"
+printf '%s\n' "$nonce" "$2" "$3" "$4" "$5" "$6" | /usr/sbin/ponwrt-migration-receipt >/dev/null || fail
+# Read-only status in tmpfs, never a persistent secret.
+proof=/tmp/ponwrt-install-proof
+stage="$(mktemp /tmp/.ponwrt-install-proof.XXXXXX)"
+trap 'rm -f "$stage"' EXIT
+printf '%s\n' "$token" > "$stage"
+chmod 600 "$stage"
+mv -f "$stage" "$proof"

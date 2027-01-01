@@ -1,0 +1,18 @@
+#!/bin/sh /etc/rc.common
+START=99
+boot() {
+ case "$(cat /etc/ponwrt-setup.state 2>/dev/null)" in
+ pending) ;;
+ complete|skipped)
+  local side=/etc/ponwrt-calibration/install-proof-v2
+  if [ -e "$side" ] && /usr/bin/lua5.1 /usr/libexec/ponwrt-migration-stat.lua side "$side"; then
+   rm -f "$side"; sync
+  fi
+  return 0;;
+ *) return 0;;
+ esac
+ [ -r /sys/firmware/devicetree/base/chosen/ponwrt,install-handoff-v2 ] ||
+ [ -e /etc/ponwrt-calibration/install-proof-v2 ] || return 0
+ /usr/libexec/ponwrt-durable-handoff >/dev/null 2>&1 || :
+}
+start() { boot; }

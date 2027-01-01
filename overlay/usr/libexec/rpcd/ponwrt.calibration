@@ -1,0 +1,13 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+umask 077
+case "$1:$2" in
+ list:) exec /usr/bin/lua5.1 /usr/libexec/ponwrt-calibration.lua list;;
+ call:modelBackup|call:modelStart|call:modelDownload|call:modelChunk|call:modelPreview|call:modelCommit|call:legacyStart|call:legacyDownload|call:legacyChunk|call:legacyPreview|call:legacyCommit|call:status|call:backup|call:register|call:start|call:download|call:chunk|call:preview|call:commit)
+   # Interlock with upstream board helpers, including legacy SSH scripts.
+   mkdir /tmp/airoha-pon-data.lock 2>/dev/null || { echo '{"ok":false,"error":"busy"}'; exit 0; }
+   trap 'rmdir /tmp/airoha-pon-data.lock' EXIT
+   /usr/bin/lua5.1 /usr/libexec/ponwrt-calibration.lua "$2"
+   ;;
+ *) exit 1;;
+esac

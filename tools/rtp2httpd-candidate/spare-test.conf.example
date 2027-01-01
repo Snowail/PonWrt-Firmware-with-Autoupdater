@@ -1,0 +1,19 @@
+# Temporary isolated bench only. No config changes, no actual IPTV, no PON.
+[global]
+verbosity = 1
+workers = 1
+maxclients = 4
+buffer-pool-max-size = 4096
+upstream-interface-multicast = br-lan
+upstream-interface-http = br-lan
+udpxy = yes
+hdhomerun = no
+dlna-dms = no
+dlna-dmc = no
+video-snapshot = no
+[bind]
+10.0.0.1 14022
+[services]
+#EXTM3U
+#EXTINF:-1,SyntheticHTTP
+http://10.0.0.254:18080/stream.ts

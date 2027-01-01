@@ -1,0 +1,4 @@
+{
+ "admin/ponwrt/basic/system/security/tls":{"title":"HTTPS 与证书","order":30,"action":{"type":"view","path":"ponwrt/basic/system/tls"},"depends":{"acl":["luci-app-ponwrt-tls"],"fs":{"/usr/libexec/rpcd/ponwrt.tls":"executable"}}},
+ "admin/system/admin/tls":{"title":"HTTPS 与证书","order":50,"action":{"type":"view","path":"ponwrt/basic/system/tls"},"depends":{"acl":["luci-app-ponwrt-tls"],"fs":{"/usr/libexec/rpcd/ponwrt.tls":"executable"}}}
+}

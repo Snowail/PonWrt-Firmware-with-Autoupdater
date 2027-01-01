@@ -1,0 +1,17 @@
+{
+  "upstream": "https://github.com/pbs05/openwrt-pon-userspace",
+  "commit": "cce9d756742487b378749c606b30e13ee9b0f093",
+  "package": "luci-app-iptv",
+  "version": "0.1.0-r1",
+  "license": "Apache-2.0",
+  "files": {
+    "Makefile": "af984194d70efbaa8f0cdf8db9916a3946b0457c4b1168ef13fca06e364b7914",
+    "htdocs/luci-static/resources/view/iptv/config.js": "0577eaf4b913a6b7593279b6847e4f87d572be7cc731a096408caad82bc54b92",
+    "po/zh_Hans/iptv.po": "6970f1478aafd9983a72c5dce6ebd9b4f7380f2711fc37b1b04a7d4b1724beb6",
+    "root/etc/config/iptv": "c1e8fcdbeae6fef7be43e9b8a7b339cc7deb2b5b0e0be8093f14fb39823d49f1",
+    "root/etc/init.d/iptv": "97efb0ba68ab395696e0e606756676e68c15accaf7cb479e74c3cceb77d4d68b",
+    "root/usr/libexec/iptv-apply": "4698bb73b7d7c5401fe9eaaa90a574bff71d930c58a8ad07f311370fd9e1e460",
+    "root/usr/share/luci/menu.d/luci-app-iptv.json": "ed85629a475f7c6d500c290562b2fce42c7065c71e1b426999b1260adeaa0201",
+    "root/usr/share/rpcd/acl.d/luci-app-iptv.json": "d1824dc0c6e014786b271a338e1cad7684839872632dbf1cd7d8bdda8425c153"
+  }
+}

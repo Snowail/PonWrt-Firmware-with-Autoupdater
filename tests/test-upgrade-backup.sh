@@ -7,7 +7,7 @@ TMP_TEST=$(mktemp -d)
 trap 'rm -rf "$TMP_TEST"' EXIT
 mkdir -p "$TMP_TEST/etc" "$TMP_TEST/lib/upgrade/keep.d" "$TMP_TEST/lib/apk/packages" "$TMP_TEST/restored"
 cp "$ROOT/overlay/lib/upgrade/keep.d/ponwrt-update" "$TMP_TEST/lib/upgrade/keep.d/"
-printf 'http://10.0.0.5:7897\n' > "$TMP_TEST/etc/ponwrt-update.proxy"
+printf 'http://192.0.2.10:7897\n' > "$TMP_TEST/etc/ponwrt-update.proxy"
 printf 'monthly\n' > "$TMP_TEST/etc/ponwrt-update.interval"
 printf 'old image identity\n' > "$TMP_TEST/etc/ponwrt-version"
 printf 'old result\n' > "$TMP_TEST/etc/ponwrt-update.state"

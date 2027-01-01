@@ -1,0 +1,490 @@
+{
+  "schema": "graphite-v0.9.2-release-preparation-v1",
+  "targets": {
+    "an7581": {
+      "btf_sha256": "3b0e567358f960f3a956ed1e4291c79d324433912048e6b7253cb85df6e0014e",
+      "config_sha256": "d34b08db79408520b3ad218be781e6c007a1752f5ab230a8e3ab72f16f3b84d0",
+      "feed_pins": {
+        "luci": "df794c7f69361641195a4b336634d1b1c918099c",
+        "lucky": "6a45642e369c70d8eb4ecb7aba092e2787d42dfb",
+        "packages": "48f609040f2e4beb16c1aa62af6a6aaafd2eb6cd",
+        "pon_drivers": "2f248394e62648800ef8d03ded623eb6d6059597",
+        "pon_userspace": "cce9d756742487b378749c606b30e13ee9b0f093",
+        "routing": "4b9891b9136259f93294a424507ed24c5e8c1cbd",
+        "telephony": "9bcb6d71db03377ff49ccb099be763add9a5b059",
+        "video": "e7c09fa7d264039622f8cfab25e6a1eee651c3ea"
+      },
+      "ib_sha256": "3b93e3fbd91f944b05c64163846fbc0c2b217de5007b0a640aa57a83acf93bbe",
+      "kernel_abi": "6.18.67~a7ba5e8c1427561d4cc57a3e3f936705-r2",
+      "kernel_image_sha256": "b9e146067968c69ed8a6e72e2b25c2c10090579d24935cbc49e5acafd554b609",
+      "kmods_count": 132,
+      "module_symvers_sha256": "bc6003e212273d8828a4e7e57bb75ce7b75b0c29404273470821fa60cd38880a",
+      "native_profiles": {
+        "fiberhome_an4475-g2": {
+          "compression": "gzip",
+          "decompressed_sha256": "b9e146067968c69ed8a6e72e2b25c2c10090579d24935cbc49e5acafd554b609",
+          "dtb_bytes": 39084,
+          "dtb_compatible": [
+            "fiberhome,an4475-g2",
+            "airoha,an7581",
+            "airoha,en7581"
+          ],
+          "dtb_filename": "image-an7581-fiberhome-an4475-g2.dtb",
+          "dtb_model": "FiberHome AN4475-G2",
+          "dtb_sha256": "7ff789bbedf84ed08dce4741ea3b365fac6a10caea1a17a96b437ac138165782",
+          "dtb_source_sha256": "88e2278896371bb9454e5cc298e1bdd80fe073580559e75c9674bbe14bca9a2f",
+          "kernel_intermediate_bytes": 7230109,
+          "kernel_intermediate_filename": "fiberhome_an4475-g2-uImage.itb",
+          "kernel_intermediate_sha256": "310ec906d8de016136e72312f3b93085b9175994886019ad4053cb3ad0d48015",
+          "name": "fiberhome_an4475-g2",
+          "native_compile_log_sha256": "f7c131c27efd58793a60f9ba99c331264b825bb3730587cf72b55c1fe408b305",
+          "native_dryrun_log_sha256": "6045ce232536d6edffea2979944269ea8621dcdf8a9088a905b7004543d15cdc"
+        },
+        "fiberhome_hg5382a": {
+          "compression": "gzip",
+          "decompressed_sha256": "b9e146067968c69ed8a6e72e2b25c2c10090579d24935cbc49e5acafd554b609",
+          "dtb_bytes": 28537,
+          "dtb_compatible": [
+            "fiberhome,hg5382a",
+            "airoha,an7581",
+            "airoha,en7581"
+          ],
+          "dtb_filename": "image-an7581-fiberhome-hg5382a.dtb",
+          "dtb_model": "FiberHome HG5382A",
+          "dtb_sha256": "44cd221846a380f7fd31d40e86a7ef2eb4b76d92f9abe4c85d102c2b2e5e0077",
+          "dtb_source_sha256": "906b4c9907775ac8e4adb30353da6bc082f027afbd0a727dfd918364d30afb75",
+          "kernel_intermediate_bytes": 7230109,
+          "kernel_intermediate_filename": "fiberhome_hg5382a-uImage.itb",
+          "kernel_intermediate_sha256": "310ec906d8de016136e72312f3b93085b9175994886019ad4053cb3ad0d48015",
+          "name": "fiberhome_hg5382a",
+          "native_compile_log_sha256": "f7c131c27efd58793a60f9ba99c331264b825bb3730587cf72b55c1fe408b305",
+          "native_dryrun_log_sha256": "b98a1861e3f8cf1a9d25a72a958b6fcb5c2ad80b74e5ebec51775a73986cb0f2"
+        },
+        "fiberhome_hg5385f-ct": {
+          "compression": "gzip",
+          "decompressed_sha256": "b9e146067968c69ed8a6e72e2b25c2c10090579d24935cbc49e5acafd554b609",
+          "dtb_bytes": 31808,
+          "dtb_compatible": [
+            "fiberhome,hg5385f-ct",
+            "airoha,an7581",
+            "airoha,en7581"
+          ],
+          "dtb_filename": "image-an7581-fiberhome-hg5385f-ct.dtb",
+          "dtb_model": "FiberHome HG5385F CT",
+          "dtb_sha256": "98a9e47ea09a8a88e42f4713d7b8867873bef439ca5663d994853e6db125aebd",
+          "dtb_source_sha256": "06ea2771fd767f9e0752417f7981781134e72b0dd1f603f31bb561db2df7def7",
+          "kernel_intermediate_bytes": 7230109,
+          "kernel_intermediate_filename": "fiberhome_hg5385f-ct-uImage.itb",
+          "kernel_intermediate_sha256": "310ec906d8de016136e72312f3b93085b9175994886019ad4053cb3ad0d48015",
+          "name": "fiberhome_hg5385f-ct",
+          "native_compile_log_sha256": "f7c131c27efd58793a60f9ba99c331264b825bb3730587cf72b55c1fe408b305",
+          "native_dryrun_log_sha256": "0cd03567269e25963b0b9a93d1eb139350f7fc372f3f864a84d1f7000a4d5cc9"
+        },
+        "fiberhome_hg5385f-ct-usb-sfp": {
+          "compression": "gzip",
+          "decompressed_sha256": "b9e146067968c69ed8a6e72e2b25c2c10090579d24935cbc49e5acafd554b609",
+          "dtb_bytes": 32642,
+          "dtb_compatible": [
+            "fiberhome,hg5385f-ct",
+            "airoha,an7581",
+            "airoha,en7581"
+          ],
+          "dtb_filename": "image-an7581-fiberhome-hg5385f-ct-usb-sfp.dtb",
+          "dtb_model": "FiberHome HG5385F CT",
+          "dtb_sha256": "23c449b1f0f09c43afa4223fbafb78d867c81bf182a9d5e5dada9db6bfc76d66",
+          "dtb_source_sha256": "e84d6a1a082d08efd6f8fcf57a80c9307e5a9d0bda5674850a4fd962bfcc2e3c",
+          "kernel_intermediate_bytes": 7230109,
+          "kernel_intermediate_filename": "fiberhome_hg5385f-ct-usb-sfp-uImage.itb",
+          "kernel_intermediate_sha256": "310ec906d8de016136e72312f3b93085b9175994886019ad4053cb3ad0d48015",
+          "name": "fiberhome_hg5385f-ct-usb-sfp",
+          "native_compile_log_sha256": "f7c131c27efd58793a60f9ba99c331264b825bb3730587cf72b55c1fe408b305",
+          "native_dryrun_log_sha256": "1807d5ac1c3714de7d8f69e9a2a8bacffafcf887892dc5cc22f07d0661b6841e"
+        },
+        "fiberhome_hg5585f-ct": {
+          "compression": "gzip",
+          "decompressed_sha256": "b9e146067968c69ed8a6e72e2b25c2c10090579d24935cbc49e5acafd554b609",
+          "dtb_bytes": 31808,
+          "dtb_compatible": [
+            "fiberhome,hg5585f-ct",
+            "airoha,an7581",
+            "airoha,en7581"
+          ],
+          "dtb_filename": "image-an7581-fiberhome-hg5585f-ct.dtb",
+          "dtb_model": "FiberHome HG5585F CT",
+          "dtb_sha256": "cb74e4898521fc42b464f7c1c64cd5cbb406934356b953112739e3fb19785483",
+          "dtb_source_sha256": "2bbac5eab2b5de3537fe53f85b60504958da8fec008bf2fd6b6e98ad2576eea5",
+          "kernel_intermediate_bytes": 7230109,
+          "kernel_intermediate_filename": "fiberhome_hg5585f-ct-uImage.itb",
+          "kernel_intermediate_sha256": "310ec906d8de016136e72312f3b93085b9175994886019ad4053cb3ad0d48015",
+          "name": "fiberhome_hg5585f-ct",
+          "native_compile_log_sha256": "f7c131c27efd58793a60f9ba99c331264b825bb3730587cf72b55c1fe408b305",
+          "native_dryrun_log_sha256": "9bc778a1d8134394cf7d89aa4b9aa54d1daca5626b29b57eee333ae7d055494c"
+        },
+        "fiberhome_hg5585f-ct-usb-sfp": {
+          "compression": "gzip",
+          "decompressed_sha256": "b9e146067968c69ed8a6e72e2b25c2c10090579d24935cbc49e5acafd554b609",
+          "dtb_bytes": 32642,
+          "dtb_compatible": [
+            "fiberhome,hg5585f-ct",
+            "airoha,an7581",
+            "airoha,en7581"
+          ],
+          "dtb_filename": "image-an7581-fiberhome-hg5585f-ct-usb-sfp.dtb",
+          "dtb_model": "FiberHome HG5585F CT",
+          "dtb_sha256": "7b402ad514831ce6bd6ff39498d2f40f3fb4df5ad57ed2c2c63c978b1a98c235",
+          "dtb_source_sha256": "c1b90d6412d575d1e178798a3e65eecbdab6f359d64cbcbed80f09794a00f6d7",
+          "kernel_intermediate_bytes": 7230109,
+          "kernel_intermediate_filename": "fiberhome_hg5585f-ct-usb-sfp-uImage.itb",
+          "kernel_intermediate_sha256": "310ec906d8de016136e72312f3b93085b9175994886019ad4053cb3ad0d48015",
+          "name": "fiberhome_hg5585f-ct-usb-sfp",
+          "native_compile_log_sha256": "f7c131c27efd58793a60f9ba99c331264b825bb3730587cf72b55c1fe408b305",
+          "native_dryrun_log_sha256": "cd7a42888d982da2e02d28fd3a3fb22adeba5bdadec8a017820dc5fa8b442320"
+        },
+        "fiberhome_hg5585f-cu": {
+          "compression": "gzip",
+          "decompressed_sha256": "b9e146067968c69ed8a6e72e2b25c2c10090579d24935cbc49e5acafd554b609",
+          "dtb_bytes": 31423,
+          "dtb_compatible": [
+            "fiberhome,hg5585f-cu",
+            "airoha,an7581",
+            "airoha,en7581"
+          ],
+          "dtb_filename": "image-an7581-fiberhome-hg5585f-cu.dtb",
+          "dtb_model": "FiberHome HG5585F CU",
+          "dtb_sha256": "445295d9cb8577407e18fd489797c4d24b6a97d96c8eabd38dec5c8e8d16fed5",
+          "dtb_source_sha256": "0e614398444383c9b9e2e02d299c22cb5a152b65f02c1df3d8b42fe320cda773",
+          "kernel_intermediate_bytes": 7230109,
+          "kernel_intermediate_filename": "fiberhome_hg5585f-cu-uImage.itb",
+          "kernel_intermediate_sha256": "310ec906d8de016136e72312f3b93085b9175994886019ad4053cb3ad0d48015",
+          "name": "fiberhome_hg5585f-cu",
+          "native_compile_log_sha256": "f7c131c27efd58793a60f9ba99c331264b825bb3730587cf72b55c1fe408b305",
+          "native_dryrun_log_sha256": "73fe17bda78335e534cc2b2ccdd54f9f24fdd8db62c0374d1964f6533606354a"
+        },
+        "fiberhome_hg5585f-cu-usb-sfp": {
+          "compression": "gzip",
+          "decompressed_sha256": "b9e146067968c69ed8a6e72e2b25c2c10090579d24935cbc49e5acafd554b609",
+          "dtb_bytes": 32300,
+          "dtb_compatible": [
+            "fiberhome,hg5585f-cu",
+            "airoha,an7581",
+            "airoha,en7581"
+          ],
+          "dtb_filename": "image-an7581-fiberhome-hg5585f-cu-usb-sfp.dtb",
+          "dtb_model": "FiberHome HG5585F CU",
+          "dtb_sha256": "475f0a95889d5db3d6a77325f64edbdceb2675170867935d2f916e8dad3b3cf6",
+          "dtb_source_sha256": "f8d2e2f2976931834ca0e12f924c06945c1183ead1ab2f1d3eccea5b1a0c3b86",
+          "kernel_intermediate_bytes": 7230109,
+          "kernel_intermediate_filename": "fiberhome_hg5585f-cu-usb-sfp-uImage.itb",
+          "kernel_intermediate_sha256": "310ec906d8de016136e72312f3b93085b9175994886019ad4053cb3ad0d48015",
+          "name": "fiberhome_hg5585f-cu-usb-sfp",
+          "native_compile_log_sha256": "f7c131c27efd58793a60f9ba99c331264b825bb3730587cf72b55c1fe408b305",
+          "native_dryrun_log_sha256": "26b052389cba1d72e1f8b3cf058a27221d63a722be1af29be876d89e66835af6"
+        },
+        "gemtek_xg2010g": {
+          "compression": "gzip",
+          "decompressed_sha256": "b9e146067968c69ed8a6e72e2b25c2c10090579d24935cbc49e5acafd554b609",
+          "dtb_bytes": 30716,
+          "dtb_compatible": [
+            "gemtek,xg2010g",
+            "airoha,an7581",
+            "airoha,en7581"
+          ],
+          "dtb_filename": "image-an7581-gemtek-xg2010g.dtb",
+          "dtb_model": "Gemtek XG2010G",
+          "dtb_sha256": "6ce77645d3463c71e0481693086df50be66094e46336536e3e9f479c4144e117",
+          "dtb_source_sha256": "35701f10a887c39649a1d5c693bc98e8915e3721f1f76abeaccfe313897b7439",
+          "kernel_intermediate_bytes": 7230109,
+          "kernel_intermediate_filename": "gemtek_xg2010g-kernel.bin",
+          "kernel_intermediate_sha256": "310ec906d8de016136e72312f3b93085b9175994886019ad4053cb3ad0d48015",
+          "name": "gemtek_xg2010g",
+          "native_compile_log_sha256": "f7c131c27efd58793a60f9ba99c331264b825bb3730587cf72b55c1fe408b305",
+          "native_dryrun_log_sha256": "e0e6aac047542fd5dd69bbe82fc89bfe7eb19660dd2cec3b30a213fcbc8b1f0f"
+        },
+        "nokia_xg-040g-md-ubi": {
+          "compression": "gzip",
+          "decompressed_sha256": "b9e146067968c69ed8a6e72e2b25c2c10090579d24935cbc49e5acafd554b609",
+          "dtb_bytes": 30825,
+          "dtb_compatible": [
+            "nokia,xg-040g-md-ubi",
+            "airoha,an7581",
+            "airoha,en7581"
+          ],
+          "dtb_filename": "image-an7581-nokia_xg-040g-md-ubi.dtb",
+          "dtb_model": "Nokia XG-040G-MD (UBI)",
+          "dtb_sha256": "a0f4eb91cbb14450ffcb6441476b70b6290502b948f1eaf8d8eeeba0abd77d21",
+          "dtb_source_sha256": "414e000560ceb4ef9f4dd948ef409dbba38965a3a3050095b468fb51c00f8b8d",
+          "kernel_intermediate_bytes": 7230109,
+          "kernel_intermediate_filename": "nokia_xg-040g-md-ubi-uImage.itb",
+          "kernel_intermediate_sha256": "310ec906d8de016136e72312f3b93085b9175994886019ad4053cb3ad0d48015",
+          "name": "nokia_xg-040g-md-ubi",
+          "native_compile_log_sha256": "f7c131c27efd58793a60f9ba99c331264b825bb3730587cf72b55c1fe408b305",
+          "native_dryrun_log_sha256": "098f8e037786ade7360e5bc5f31c43f19563b19b528df1d84735d72cbbe7d226"
+        },
+        "nokia_xg-040g-md-ubi-usb-sfp": {
+          "compression": "gzip",
+          "decompressed_sha256": "b9e146067968c69ed8a6e72e2b25c2c10090579d24935cbc49e5acafd554b609",
+          "dtb_bytes": 31519,
+          "dtb_compatible": [
+            "nokia,xg-040g-md-ubi",
+            "airoha,an7581",
+            "airoha,en7581"
+          ],
+          "dtb_filename": "image-an7581-nokia_xg-040g-md-ubi-usb-sfp.dtb",
+          "dtb_model": "Nokia XG-040G-MD (UBI)",
+          "dtb_sha256": "83a33c5e4ee2058c3aa66b5a7f95db6a8ffdc3602dfcee401aa7004106f66042",
+          "dtb_source_sha256": "a805477b9d56216523daab66ada12870bb352257653975b7f5de6e3537f9b0f5",
+          "kernel_intermediate_bytes": 7230109,
+          "kernel_intermediate_filename": "nokia_xg-040g-md-ubi-usb-sfp-uImage.itb",
+          "kernel_intermediate_sha256": "310ec906d8de016136e72312f3b93085b9175994886019ad4053cb3ad0d48015",
+          "name": "nokia_xg-040g-md-ubi-usb-sfp",
+          "native_compile_log_sha256": "f7c131c27efd58793a60f9ba99c331264b825bb3730587cf72b55c1fe408b305",
+          "native_dryrun_log_sha256": "eb605de72301c0ba9c1abe12702fb9262f6e0cbe46c03ce586c5ba96b691cf49"
+        },
+        "nokia_xg-040g-tf-ubi": {
+          "compression": "gzip",
+          "decompressed_sha256": "b9e146067968c69ed8a6e72e2b25c2c10090579d24935cbc49e5acafd554b609",
+          "dtb_bytes": 29849,
+          "dtb_compatible": [
+            "nokia,xg-040g-tf-ubi",
+            "airoha,an7581",
+            "airoha,en7581"
+          ],
+          "dtb_filename": "image-an7581-nokia_xg-040g-tf-ubi.dtb",
+          "dtb_model": "Nokia XG-040G-TF (UBI)",
+          "dtb_sha256": "3686bdc9308140b18753f5d705d8f47b2188539ade891c98c6053028563a9e34",
+          "dtb_source_sha256": "a3094c7d231c9b20f7a21e34d02c7a0bb8b3c646c65858c9400971720f36c783",
+          "kernel_intermediate_bytes": 7230109,
+          "kernel_intermediate_filename": "nokia_xg-040g-tf-ubi-uImage.itb",
+          "kernel_intermediate_sha256": "310ec906d8de016136e72312f3b93085b9175994886019ad4053cb3ad0d48015",
+          "name": "nokia_xg-040g-tf-ubi",
+          "native_compile_log_sha256": "f7c131c27efd58793a60f9ba99c331264b825bb3730587cf72b55c1fe408b305",
+          "native_dryrun_log_sha256": "fddd22bde6a567c9e8b9aa83f5420a86541443f8fb9b53989f7c0dbce91c20fc"
+        },
+        "unionman_ung00a": {
+          "compression": "gzip",
+          "decompressed_sha256": "b9e146067968c69ed8a6e72e2b25c2c10090579d24935cbc49e5acafd554b609",
+          "dtb_bytes": 29579,
+          "dtb_compatible": [
+            "unionman,ung00a",
+            "airoha,an7581",
+            "airoha,en7581"
+          ],
+          "dtb_filename": "image-an7581-unionman-ung00a.dtb",
+          "dtb_model": "Unionman UNG00A",
+          "dtb_sha256": "8bd5b01e279755025662274f0ad2484c8bca8045b717bca1096c04f23fbd67f3",
+          "dtb_source_sha256": "4a55b51adbbdf58c4484c13eed251ed4f9b8999cfd0ed6cb6688ed7d5da584b2",
+          "kernel_intermediate_bytes": 7230109,
+          "kernel_intermediate_filename": "unionman_ung00a-uImage.itb",
+          "kernel_intermediate_sha256": "310ec906d8de016136e72312f3b93085b9175994886019ad4053cb3ad0d48015",
+          "name": "unionman_ung00a",
+          "native_compile_log_sha256": "f7c131c27efd58793a60f9ba99c331264b825bb3730587cf72b55c1fe408b305",
+          "native_dryrun_log_sha256": "c288ddba644cfb2aa0de4b2ad5e52041f6b248853145c96bfea4a0bed021af25"
+        },
+        "znxt_zn504xg-d": {
+          "compression": "gzip",
+          "decompressed_sha256": "b9e146067968c69ed8a6e72e2b25c2c10090579d24935cbc49e5acafd554b609",
+          "dtb_bytes": 30091,
+          "dtb_compatible": [
+            "znxt,zn504xg-d",
+            "airoha,an7581",
+            "airoha,en7581"
+          ],
+          "dtb_filename": "image-an7581-znxt-zn504xg-d.dtb",
+          "dtb_model": "ZNXT ZN504XG-D",
+          "dtb_sha256": "c80c6281d1273ad203f8899e254d20561a3aa228b39776c5e0bb2207ccc8ad74",
+          "dtb_source_sha256": "6a886966fe85de889cffb49121e9e3cfaa139b3247e595a73d078e44eb42e863",
+          "kernel_intermediate_bytes": 7230109,
+          "kernel_intermediate_filename": "znxt_zn504xg-d-kernel.bin",
+          "kernel_intermediate_sha256": "310ec906d8de016136e72312f3b93085b9175994886019ad4053cb3ad0d48015",
+          "name": "znxt_zn504xg-d",
+          "native_compile_log_sha256": "f7c131c27efd58793a60f9ba99c331264b825bb3730587cf72b55c1fe408b305",
+          "native_dryrun_log_sha256": "83d4a03e07cc937b489abecbc14244455621dd47dfc376bc3f5bfb2e0c005ba2"
+        },
+        "znxt_zn515xg-d": {
+          "compression": "gzip",
+          "decompressed_sha256": "b9e146067968c69ed8a6e72e2b25c2c10090579d24935cbc49e5acafd554b609",
+          "dtb_bytes": 32596,
+          "dtb_compatible": [
+            "znxt,zn515xg-d",
+            "airoha,an7581",
+            "airoha,en7581"
+          ],
+          "dtb_filename": "image-an7581-znxt-zn515xg-d.dtb",
+          "dtb_model": "ZNXT ZN515XG-D",
+          "dtb_sha256": "e1bb8ba0c1067e1de6fbe556e809cccf0540e1e90df6817d13c891d87dab1a14",
+          "dtb_source_sha256": "12e2ed732842a3765face6eea044eccad931f5637f0a4602283db9decd23ba30",
+          "kernel_intermediate_bytes": 7230109,
+          "kernel_intermediate_filename": "znxt_zn515xg-d-kernel.bin",
+          "kernel_intermediate_sha256": "310ec906d8de016136e72312f3b93085b9175994886019ad4053cb3ad0d48015",
+          "name": "znxt_zn515xg-d",
+          "native_compile_log_sha256": "45a9bad68a9c9b27b4ad078bed56a5c7aa68adb464fbd52c20811f9bd28c9ceb",
+          "native_dryrun_log_sha256": "3373da7c73ff3e370c20ea8fade78506f78e55b6a10c56d6e9b3566d07c274de"
+        }
+      },
+      "packages_count": 356,
+      "proof_sha256": "bf618b63a3f02939cea7264a25c4cf882b1c8a567d6450ff184a1ca2a033c4ad",
+      "rust_host_recipe_diff_sha256": "21c58c5fc9d960bf3b224b269723ad5d601f437aeb324a8b36bea77ed1a15a8a",
+      "rust_source_sha256": "b99ce16cdf0ecfc761b585ac84d131b46733465a02f8ecd0ff2de9713c62ee09",
+      "soc": "an7581"
+    },
+    "an7583": {
+      "btf_sha256": "c92ac5ba58d207cba04a55cce85d1ff850bd6d3dc91ec4425b67e5e8f84f465f",
+      "config_sha256": "635999c182ff364ebfd7defb7c8c181abcc1d3cd1ff0c9e6874df1ad44e35f54",
+      "feed_pins": {
+        "luci": "df794c7f69361641195a4b336634d1b1c918099c",
+        "lucky": "6a45642e369c70d8eb4ecb7aba092e2787d42dfb",
+        "packages": "48f609040f2e4beb16c1aa62af6a6aaafd2eb6cd",
+        "pon_drivers": "2f248394e62648800ef8d03ded623eb6d6059597",
+        "pon_userspace": "cce9d756742487b378749c606b30e13ee9b0f093",
+        "routing": "4b9891b9136259f93294a424507ed24c5e8c1cbd",
+        "telephony": "9bcb6d71db03377ff49ccb099be763add9a5b059",
+        "video": "e7c09fa7d264039622f8cfab25e6a1eee651c3ea"
+      },
+      "ib_sha256": "46c9f5adc1e34ded1761da45efb5d57ae217b47f5070051a372d92e8ba135c99",
+      "kernel_abi": "6.18.67~16385a62b0a7ce9e9ac0faa64e1155b0-r2",
+      "kernel_image_sha256": "f9318151cce650a76abaf2df0de9ca80812c13c222a254bde17cb4e366b6ee0d",
+      "kmods_count": 123,
+      "module_symvers_sha256": "72384be2ecff994318cfbab38983d62205c0c9ec583cd32ad54c904c058b678f",
+      "native_boot_inputs": {
+        "an7583-bl2.bin": {
+          "bytes": 118300,
+          "sha256": "bd290faf7b3e11237554045104093850c7c78f62355f9f268b98f693a443648b"
+        },
+        "an7583-bl31.lzma": {
+          "bytes": 54932,
+          "sha256": "79ccbef6bed97c662b639225486592cbfe22b9c09514903de48084ee42a626f3"
+        },
+        "an7583_nokia_xg-040g-mf-u-boot.dtb": {
+          "bytes": 13888,
+          "sha256": "ea41680a302d98f44c4e27f131810f85454fc8cff9112b97516c874cd03051ab"
+        },
+        "an7583_nokia_xg-040g-mf-u-boot.lzma": {
+          "bytes": 271139,
+          "sha256": "cf78dab250fe743bd5c685bdcf9e572b8cec18b13036363fb5f2f171cf492ea7"
+        }
+      },
+      "native_paged_bosa_packaging_overlay": {
+        "added_native_package": {
+          "arch": "aarch64_cortex-a53",
+          "bytes": 7789,
+          "depends": [
+            "kernel=6.18.67~16385a62b0a7ce9e9ac0faa64e1155b0-r2",
+            "kmod-airoha-pon-frontend"
+          ],
+          "filename": "kmod-airoha-paged-bosa-6.18.67-r12.apk",
+          "provides": [
+            "kmod-airoha-paged-bosa-any"
+          ],
+          "sha256": "d36c49058e7e5f58a7e8c0d4184973fd84209465ecebb3b24eede49e14ab0036",
+          "version": "6.18.67-r12"
+        },
+        "after_sha256": "5d14f6747203bb843cc9658b08e852419eb881a1d128bcf8b2d149bb40fe1c39",
+        "before_sha256": "d6f1e77efa3c96edf0d7b4ab4846f7158930ae91b7d41af91a66ce9d2ce1db5e",
+        "compiled_native_module_bytes": 863312,
+        "compiled_native_module_sha256": "c0ef06ceb7b8505e43ef8a8b56494914b4be08d765f0521515ec27910d61ab67",
+        "compiled_native_module_vermagic": "6.18.67 SMP mod_unload aarch64",
+        "diff_sha256": "ec7d7bb7bb206a95ee1cbfb35daa08f69c74edb6e63679ee237466c834c2ce71",
+        "existing_package_archive_bytes_changed_adb_equal": [],
+        "path": "airoha-pon-frontends/Makefile",
+        "pin": "2f248394e62648800ef8d03ded623eb6d6059597",
+        "rationale": "Native AN7583 FiberHome profile declares paged-BOSA as required and its DTB matches driver; pinned packaging mistakenly gates already-compiled standard I2C dependency to AN7581. One target condition correction only.",
+        "unchanged_abi": "6.18.67~16385a62b0a7ce9e9ac0faa64e1155b0-r2",
+        "unchanged_btf_sha256": "c92ac5ba58d207cba04a55cce85d1ff850bd6d3dc91ec4425b67e5e8f84f465f",
+        "unchanged_image_sha256": "f9318151cce650a76abaf2df0de9ca80812c13c222a254bde17cb4e366b6ee0d",
+        "unchanged_module_symvers_sha256": "72384be2ecff994318cfbab38983d62205c0c9ec583cd32ad54c904c058b678f"
+      },
+      "native_profiles": {
+        "fiberhome_hg5380a-ubi": {
+          "compression": "gzip",
+          "decompressed_sha256": "f9318151cce650a76abaf2df0de9ca80812c13c222a254bde17cb4e366b6ee0d",
+          "dtb_bytes": 26775,
+          "dtb_compatible": [
+            "fiberhome,hg5380a-ubi",
+            "airoha,an7583"
+          ],
+          "dtb_filename": "image-an7583-fiberhome-hg5380a-ubi.dtb",
+          "dtb_model": "FiberHome HG5380A (UBI)",
+          "dtb_sha256": "61bc932e7e2b11fb0f0812c9c720a128d6b7683d8206924792de905d2f88ac88",
+          "dtb_source_sha256": "a4f56e93c8cbc36b3c656e1569b256670978b05f3a89358df3b0f0b5cdc8c584",
+          "kernel_intermediate_bytes": 7396263,
+          "kernel_intermediate_filename": "fiberhome_hg5380a-ubi-uImage.itb",
+          "kernel_intermediate_sha256": "e0471b1a7dd82bf8d6807ec687cc1d3f61e91c8ce2441c045978fc591077172b",
+          "name": "fiberhome_hg5380a-ubi",
+          "native_compile_log_sha256": "362e327ba900dddf8843a38a82ef86949aa79e6244ef43f2f1880d59c3bae3d2",
+          "native_dryrun_log_sha256": "68514588155dae70491915af6013f4019098c7d90a04e053b07fc7b663ad8f5f"
+        },
+        "fiberhome_hg5580a-ubi": {
+          "compression": "gzip",
+          "decompressed_sha256": "f9318151cce650a76abaf2df0de9ca80812c13c222a254bde17cb4e366b6ee0d",
+          "dtb_bytes": 26869,
+          "dtb_compatible": [
+            "fiberhome,hg5580a-ubi",
+            "airoha,an7583"
+          ],
+          "dtb_filename": "image-an7583-fiberhome-hg5580a-ubi.dtb",
+          "dtb_model": "FiberHome HG5580A (UBI)",
+          "dtb_sha256": "72cd32ad9a8bfb02d1ddf7b96f402f54519b4c5ee713f750903362b26a91a82d",
+          "dtb_source_sha256": "0761e9006e8e0d038a74afc82a1584a8660021b36e6f6f79a48cc6e675c2bf35",
+          "kernel_intermediate_bytes": 7396263,
+          "kernel_intermediate_filename": "fiberhome_hg5580a-ubi-uImage.itb",
+          "kernel_intermediate_sha256": "e0471b1a7dd82bf8d6807ec687cc1d3f61e91c8ce2441c045978fc591077172b",
+          "name": "fiberhome_hg5580a-ubi",
+          "native_compile_log_sha256": "0cadba9caa54a59125cfba05ef6577228a271b5ac1e781a11ff9c2d8de5ea204",
+          "native_dryrun_log_sha256": "d052a657ad9fbe5eea8b75684a4848fec6b93847c9ff6f37dd5aaf7abaa4ae7f"
+        },
+        "nokia_xg-040g-mf": {
+          "compression": "fit-lzma",
+          "decompressed_sha256": "f9318151cce650a76abaf2df0de9ca80812c13c222a254bde17cb4e366b6ee0d",
+          "dtb_bytes": 31357,
+          "dtb_compatible": [
+            "nokia,xg-040g-mf",
+            "airoha,an7583",
+            "airoha,en7583"
+          ],
+          "dtb_filename": "image-an7583-nokia_xg-040g-mf.dtb",
+          "dtb_model": "Nokia XG-040G-MF",
+          "dtb_sha256": "45ce04528554353e3dc91f0d88a368703f870a2878cceda75fc0d49779bde11c",
+          "dtb_source_sha256": "16aa0f26043fad53666b9beb2795df902537f3d0a96673185428ea23d41298c8",
+          "kernel_intermediate_bytes": 5569436,
+          "kernel_intermediate_filename": "nokia_xg-040g-mf-uImage.itb",
+          "kernel_intermediate_sha256": "87ae83f2fb884bc068291ecabdb79aade2e52cdd87c26781206ebdd23c2e14b3",
+          "name": "nokia_xg-040g-mf",
+          "native_compile_log_sha256": "77e6d2e11e9903e1126955894cfa193b26789031ea7bf54c905f26d8245ea168",
+          "native_dryrun_log_sha256": "6a45b9c7d86551f889310e9e0ad04abbe13c295828043b56b514ad4ec6c409a5"
+        },
+        "nokia_xg-040g-mf-ubi": {
+          "compression": "gzip",
+          "decompressed_sha256": "f9318151cce650a76abaf2df0de9ca80812c13c222a254bde17cb4e366b6ee0d",
+          "dtb_bytes": 30321,
+          "dtb_compatible": [
+            "nokia,xg-040g-mf-ubi",
+            "airoha,an7583",
+            "airoha,en7583"
+          ],
+          "dtb_filename": "image-an7583-nokia_xg-040g-mf-ubi.dtb",
+          "dtb_model": "Nokia XG-040G-MF (UBI)",
+          "dtb_sha256": "fcf6a8b4ed410376026a4dc087074fe3f3db10ba26e2582698db59ce9075a523",
+          "dtb_source_sha256": "258fc5fbd609a537159297b45bb2aef9df0a2bc318e1d31a014d44437c1d0037",
+          "kernel_intermediate_bytes": 7396263,
+          "kernel_intermediate_filename": "nokia_xg-040g-mf-ubi-uImage.itb",
+          "kernel_intermediate_sha256": "e0471b1a7dd82bf8d6807ec687cc1d3f61e91c8ce2441c045978fc591077172b",
+          "name": "nokia_xg-040g-mf-ubi",
+          "native_compile_log_sha256": "1ac3ffeaae55fdae0bfd74157eea1454adce63cf7ac781dac2858f012e5428ce",
+          "native_dryrun_log_sha256": "35a34365283f801af155815bc1ec0ed0d87da4aa8a37eaf607c36e856d05c49a"
+        }
+      },
+      "packages_count": 346,
+      "proof_sha256": "19d1c66a671b4bdca38b6de1de5529b06ebf30904956cd80607c61a2839fdf06",
+      "rust_host_recipe_diff_sha256": "21c58c5fc9d960bf3b224b269723ad5d601f437aeb324a8b36bea77ed1a15a8a",
+      "rust_source_sha256": "b99ce16cdf0ecfc761b585ac84d131b46733465a02f8ecd0ff2de9713c62ee09",
+      "soc": "an7583"
+    }
+  },
+  "upstream": "https://github.com/pbs05/ponwrt",
+  "upstream_pin": "c2dec6dfb81255ba739eec13f186573318316fb8",
+  "userland_source_inventory": {
+    "algorithm": "SHA-256 of NUL-delimited git ls-tree -rz records (mode, type, blob ID, path), excluding *.md and the subsequently added docs/assets/graphite-v092 and tools/release-v092 directories",
+    "file_count": 650,
+    "sha256": "ea3a48dcc596cf4faf08047dcb7cdae22739789f8cea4baa576b7bbfc1eb90b7"
+  }
+}

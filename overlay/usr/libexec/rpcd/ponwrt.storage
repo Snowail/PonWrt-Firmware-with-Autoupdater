@@ -1,0 +1,101 @@
+#!/usr/bin/lua5.1
+-- SPDX-License-Identifier: MIT
+-- Fixed, read-only USB inventory. Kernel device identity, not marketing strings
+-- or /dev/sd* guesses, establishes transport and mount identity.
+local J, F = require('luci.jsonc'), require('nixio.fs')
+local function emit(t) print(J.stringify(t)) end
+if arg[1]=='list' then print('{"inventory":{}}'); return end
+if arg[1]~='call' or arg[2]~='inventory' then os.exit(1) end
+local raw=io.read(257) or ''
+-- HTTP ubus adds a session field to the already-authorized transport request.
+-- rpcd checks ACLs before invoking this process. Never use it as authorization,
+-- and accept no caller-controlled inventory path, device or command arguments.
+local ok,q=pcall(J.parse,raw)
+if #raw>256 or not raw:match('^%s*{.*}%s*$') or not ok or type(q)~='table' then emit({ok=false,error='invalid'});return end
+for k,v in pairs(q) do
+ if k~='ubus_rpc_session' or type(v)~='string' or #v~=32 or not v:match('^[0-9a-fA-F]+$') then emit({ok=false,error='invalid'});return end
+end
+local function read(p,limit)
+ local f=io.open(p,'r');if not f then return nil end
+ local s=f:read(limit+1);f:close();if not s or #s>limit then return nil end
+ return (s:gsub('%s+$',''))
+end
+local function number(s)
+ if s and s:match('^%d+$') and #s<=16 then return tonumber(s) end
+end
+local function decode(s)
+ -- Kernel mountinfo escapes space/tab/newline/backslash as octal.
+ return (s:gsub('\\(%d%d%d)',function(n)
+   if n=='040' then return ' ' elseif n=='011' then return '\t' elseif n=='012' then return '\n' elseif n=='134' then return '\\' end
+   return '\\'..n
+ end))
+end
+local function node_identity(node)
+ if not node or node.type~='blk' or type(node.rdev)~='number' or node.rdev<0 or node.rdev>9007199254740991 then return nil end
+ -- Linux userspace dev_t encoding, verified against the sysfs major:minor.
+ local major=math.floor(node.rdev/256)%4096+math.floor(node.rdev/17592186044416)*4096
+ local minor=node.rdev%256+math.floor(node.rdev/1048576)%16777216*256
+ return string.format('%d:%d',major,minor)
+end
+local function collect()
+ local out={ok=true,complete=true,mounts_complete=true,devices={},targets={}}
+ local bydev,seen={},0
+ local iter=F.dir('/sys/class/block')
+ if not iter then return {ok=false,error='sysfs-unavailable'} end
+ for n in iter do
+  if n~='.' and n~='..' then
+   seen=seen+1;if seen>128 then out.complete=false;break end
+   if #n<=64 and n:match('^[%w][%w_.-]*$') then
+    local base='/sys/class/block/'..n
+    local path=F.realpath(base)
+    if path and path:match('^/sys/devices/') and path:match('/usb%d+/') and path:match('/block/') then
+     local minor=read(base..'/dev',32)
+     local node=F.stat('/dev/'..n)
+     if minor and minor:match('^%d+:%d+$') and node_identity(node)==minor and not bydev[minor] then
+      local usb_port
+      for part in path:gmatch('[^/]+') do
+       if part:match('^%d+%-%d+[%.%d]*$') then usb_port=part end
+      end
+      local d={dev='/dev/'..n,identity=minor,partition=number(read(base..'/partition',32)),usb_port=usb_port,mounts={}}
+      local sectors=number(read(base..'/size',32))
+      if sectors and sectors<=17592186044415 then d.size=sectors*512 end
+      local ro=read(base..'/ro',8)
+      if ro=='1' or ro=='0' then d.readonly=ro=='1' end
+      bydev[minor]=d;out.devices[#out.devices+1]=d
+     else out.complete=false end
+    end
+   end
+  end
+ end
+ local f=io.open('/proc/self/mountinfo','r')
+ if not f then out.mounts_complete=false;return out end
+ local lines,bytes=0,0
+ while true do
+  local l,err=f:read('*l')
+  if not l then if err then out.mounts_complete=false end;break end
+  lines=lines+1;bytes=bytes+#l+1
+  if lines>2048 or bytes>512*1024 or #l>8192 then out.mounts_complete=false;break end
+  local dev,root,target,opts,tail=l:match('^%d+ %d+ (%d+:%d+) (%S+) (%S+) (%S+) (.+)$')
+  if dev then
+   local t=decode(target)
+   if t=='/mnt' or t:match('^/mnt/') then
+    if #out.targets>=256 or #t>512 then out.mounts_complete=false
+    else out.targets[#out.targets+1]={target=t,identity=dev} end
+   end
+  end
+  if not dev then out.mounts_complete=false
+  elseif bydev[dev] then
+   local d=bydev[dev]
+   local fstype=tail:match(' %- (%S+) %S+ %S+$') or tail:match('^%- (%S+) %S+ %S+$')
+   if #d.mounts>=32 or #target>512 or #root>512 or not fstype then out.mounts_complete=false
+   else
+    d.mounts[#d.mounts+1]={target=decode(target),root=decode(root),fstype=fstype,readonly=(','..opts..','):find(',ro,',1,true)~=nil}
+   end
+  end
+ end
+ f:close()
+ table.sort(out.devices,function(a,b)return a.dev<b.dev end)
+ return out
+end
+local success,res=pcall(collect)
+emit(success and res or {ok=false,error='unavailable'})

@@ -1,0 +1,202 @@
+#!/usr/bin/lua5.1
+-- SPDX-License-Identifier: MIT
+-- Read-only physical port / guest template evidence. Never configure a switch,
+-- inspect remote management credentials or accept caller-defined commands.
+local J,F=require('luci.jsonc'),require('nixio.fs')
+local function emit(x) print(J.stringify(x)) end
+if arg[1]=='list' then print('{"status":{}}');return end
+if arg[1]~='call' or arg[2]~='status' then os.exit(1) end
+local raw=io.read(257) or ''
+local good,q=pcall(J.parse,raw)
+if #raw>256 or not raw:match('^%s*{.*}%s*$') or not good or not require('luci.ponwrt_rpc').clean(q,{}) then emit({ok=false,error='invalid'});return end
+local SW=require('luci.ponwrt_switch')
+local G='br-pw-guest'
+local function read(path,limit)
+ local f=io.open(path,'r');if not f then return nil end
+ local s=f:read(limit+1);f:close();if s and #s<=limit then return s end
+end
+local function readjson(cmd,limit,verdicts)
+ local p=io.popen('/usr/bin/timeout 3 '..cmd,'r');if not p then return nil end
+ local s=p:read(limit+1);p:close()
+ if not s or #s>limit then return nil end
+ -- luci.jsonc represents JSON null as absent. nft's exact verdict key is
+ -- printed with null, so preserve that key before native parsing. Escaped
+ -- quote sequences inside JSON strings do not match this literal key.
+ if verdicts then s=s:gsub('"accept"%s*:%s*null','"accept":true'):gsub('"drop"%s*:%s*null','"drop":true') end
+ local ok,v=pcall(J.parse,s);if ok and type(v)=='table' then return v end
+end
+local function br(name)
+ local b='/sys/class/net/'..name
+ if F.stat(b..'/bridge','type')~='dir' then return {present=false,members={}} end
+ local t={present=true,members={}}
+ local f=F.readfile(b..'/bridge/vlan_filtering')
+ if f then f=f:match('^%s*([01])%s*$') end
+ t.vlan=f
+ local it=F.dir(b..'/brif');if not it then return nil end
+ for n in it do
+  if #n>15 or not n:match('^[%w_-]+$') or #t.members>=16 then return nil end
+  t.members[#t.members+1]=n
+ end
+ table.sort(t.members)
+ return t
+end
+local function member(t,n)for _,v in ipairs(t or {}) do if v==n then return true end end return false end
+local function flags(v)if type(v)~='table' then return false end;return member(v,'PVID') and member(v,'Egress Untagged') end
+local function firewall_ready(table_)
+ if type(table_)~='table' or type(table_.nftables)~='table' then return false end
+ local wanted={input=true,forward=true,input_guest_pw=true,forward_guest_pw=true}
+ local chains,rules={},{}
+ for _,row in ipairs(table_.nftables) do
+  local c,r=row.chain,row.rule
+  if c and c.family=='inet' and c.table=='fw4' and wanted[c.name] then chains[c.name]=c end
+  if r and r.family=='inet' and r.table=='fw4' and wanted[r.chain] then rules[r.chain]=rules[r.chain] or {};rules[r.chain][#rules[r.chain]+1]=r end
+ end
+ if not chains.input or chains.input.policy~='drop' or not chains.forward or chains.forward.policy~='drop' or not chains.input_guest_pw or not chains.forward_guest_pw then return false end
+ local function target(r)
+  for _,e in ipairs(r.expr or {}) do
+   if type(e.jump)=='table' then return e.jump.target end
+   if type(e['goto'])=='table' then return e['goto'].target end
+  end
+ end
+ local function iface(r)
+  for _,e in ipairs(r.expr or {}) do
+   local m=e.match;local l=m and m.left and m.left.meta
+   if l and l.key=='iifname' and m.op=='==' then
+    if m.right=='br-pw-guest.30' then return true end
+    if type(m.right)=='table' and type(m.right.set)=='table' and #m.right.set==1 and m.right.set[1]=='br-pw-guest.30' then return true end
+   end
+  end
+  return false
+ end
+ for _,n in ipairs({'input','forward'}) do
+  local match=false
+  for _,r in ipairs(rules[n] or {}) do if target(r)==n..'_guest_pw' and iface(r) then match=true end end
+  if not match then return false end
+ end
+ local input=rules.input_guest_pw or {}
+ if #input<5 or target(input[#input])~='reject_from_guest_pw' then return false end
+ local expected={['!fw4: PonWrt guest DNS']=true,['!fw4: PonWrt guest DHCPv4']=true,['!fw4: PonWrt guest DHCPv6']=true,['!fw4: PonWrt guest IPv6 neighbor discovery']=true}
+ local seen={}
+ for k=1,#input-1 do
+  local r=input[k];local comment=r.comment;local accept=false
+  for _,e in ipairs(r.expr or {}) do
+   if e.comment then comment=e.comment end
+   if e.accept~=nil then accept=true end
+  end
+  if not expected[comment] or not accept or target(r) then return false end
+  seen[comment]=true
+ end
+ for k in pairs(expected) do if not seen[k] then return false end end
+ local forward=rules.forward_guest_pw or {}
+ if #forward<2 or target(forward[#forward])~='reject_to_guest_pw' then return false end
+ for i=1,#forward-1 do if target(forward[i])~='accept_to_wan' then return false end end
+ return true
+end
+-- The guest-only boundary runs at priority -5 before global fw4 rule
+-- includes. Prove the two hooks and exact ordered verdicts are installed.
+local function guard_ready(table_)
+ if type(table_)~='table' or type(table_.nftables)~='table' then return false end
+ local function same_value(a,b)
+  if type(a)~=type(b) then return false end
+  if type(a)~='table' then return a==b end
+  if type(a.set)~='table' or type(b.set)~='table' or #a.set~=#b.set then return false end
+  for _,v in ipairs(a.set) do if not member(b.set,v) then return false end end
+  return true
+ end
+ local function match(spec,e)
+  local m=e and e.match;local l=m and m.left and m.left[spec[1]]
+  if type(l)~='table' or m.op~=(spec[4] or '==') or not same_value(m.right,spec[3]) then return false end
+  if spec[1]=='payload' then return l.protocol==spec[2][1] and l.field==spec[2][2] end
+  return l.key==spec[2]
+ end
+ local function check(name,hook,want)
+  local c,rules=nil,{}
+  for _,row in ipairs(table_.nftables) do
+   if row.chain and row.chain.family=='inet' and row.chain.table=='fw4' and row.chain.name==name then c=row.chain end
+   if row.rule and row.rule.family=='inet' and row.rule.table=='fw4' and row.rule.chain==name then rules[#rules+1]=row.rule end
+  end
+  if not c or c.type~='filter' or c.hook~=hook or c.prio~=-5 or c.policy~='accept' or #rules~=#want then return false end
+  for i,r in ipairs(rules) do
+   local w=want[i];local es=r.expr or {};local pre=w[3]
+   if #es~=#pre+1 or r.comment~='!ponwrt: guest '..w[1] then return false end
+   for j,k in ipairs(pre) do if not match(k,es[j]) then return false end end
+   local verdict=es[#es]
+   if w[2]=='jump' then if type(verdict.jump)~='table' or verdict.jump.target~='accept_to_wan' then return false end
+   elseif verdict[w[2]]~=true then return false end
+  end
+  return true
+ end
+ local function meta(k,v) return {'meta',k,v} end
+ local function pl(p,k,v) return {'payload',{p,k},v} end
+ local ii=meta('iifname','br-pw-guest.30')
+ local oi=meta('oifname','br-pw-guest.30')
+ return check('pw_guest_guard_input','input',{
+   {'DNS','accept',{ii,meta('l4proto',{set={'tcp','udp'}}),pl('th','dport',53)}},
+   {'DHCPv4','accept',{ii,meta('nfproto','ipv4'),pl('udp','sport',68),pl('udp','dport',67)}},
+   {'DHCPv6','accept',{ii,meta('nfproto','ipv6'),pl('udp','sport',546),pl('udp','dport',547)}},
+   {'NDP','accept',{ii,pl('icmpv6','type',{set={'nd-router-solicit','nd-neighbor-solicit','nd-neighbor-advert'}})}},
+   {'input boundary','drop',{ii}}})
+   and check('pw_guest_guard_forward','forward',{
+   {'WAN only','jump',{ii}},
+   {'forward boundary','drop',{ii}},
+   {'trusted LAN boundary','drop',{oi,meta('iifname','br-lan')}},
+   {'ZeroTier boundary','drop',{oi,meta('iifname','zt*')}},
+   {'ingress boundary','drop',{oi,{'ct','state',{set={'established','related'}},'!='}}}})
+end
+local function running(name)
+ local r=readjson("/bin/ubus call service list '{\"name\":\""..name.."\"}' 2>/dev/null",256*1024)
+ local s=r and r[name]
+ if type(s)~='table' or type(s.instances)~='table' then return false end
+ for _,i in pairs(s.instances) do if type(i)=='table' and i.running==true then return true end end
+ return false
+end
+local function collect()
+ local s=read('/etc/board.json',128*1024);local board=s and J.parse(s)
+ local ports,verified=SW.inventory(board,F)
+ local lan,guest=br('br-lan'),br(G)
+ local routes=readjson('/sbin/ip -j -4 route show table all 2>/dev/null',512*1024)
+ local inet=readjson('/bin/ubus call network.interface dump 2>/dev/null',512*1024)
+ local vlan=readjson('/usr/sbin/bridge -j vlan show 2>/dev/null',512*1024)
+ local out={ok=true,legacyIncludesAbsent=not F.stat('/var/etc/openclash.include') and not F.stat('/var/etc/LUCKY.include') and not F.readlink('/var/etc/openclash.include') and not F.readlink('/var/etc/LUCKY.include'),complete=verified and lan~=nil and guest~=nil and routes~=nil and inet~=nil and vlan~=nil,ports={},lan=lan,guest=guest,used4={},interfaces={},access={}}
+ -- Board inventory is authoritative about physical role and identity.
+ for _,p in ipairs(ports) do
+  if p.role=='lan' then out.ports[#out.ports+1]={name=p.name,ifindex=p.ifindex,carrier=p.carrier,admin=p.admin,lan=lan and member(lan.members,p.name) or false,guest=guest and member(guest.members,p.name) or false} end
+ end
+ -- Return only local IPv4 destinations/networks required for overlap gates.
+ -- No raw interface replies, PPP credentials, routes' gateways or WAN secrets.
+ local seen={}
+ local function add(v)
+  if type(v)~='string' or #v>22 or not v:match('^%d+%.%d+%.%d+%.%d+/?%d*$') then return end
+  if not seen[v] then if #out.used4>=512 then out.complete=false;return end;seen[v]=true;out.used4[#out.used4+1]=v end
+ end
+ for _,r in ipairs(routes or {}) do
+  if r.dst and r.dst~='default' and r.dst~='0.0.0.0/0' then add(r.dst) end
+ end
+ for _,i in ipairs(inet and inet.interface or {}) do
+  if type(i.interface)=='string' and #i.interface<=32 and i.interface:match('^[%w_-]+$') and #out.interfaces<64 then
+   local x={name=i.interface,up=i.up==true,device=i.l3_device or i.device,ipv4={}}
+   if type(x.device)~='string' or #x.device>64 or not x.device:match('^[%w_.:-]+$') then x.device=nil end
+   for _,a in ipairs(i['ipv4-address'] or {}) do
+    if type(a.address)=='string' and type(a.mask)=='number' and a.mask>=0 and a.mask<=32 and #x.ipv4<16 then
+     local addr=a.address..'/'..a.mask;add(addr);x.ipv4[#x.ipv4+1]=addr
+    end
+   end
+   out.interfaces[#out.interfaces+1]=x
+  else out.complete=false end
+ end
+ if guest and guest.present then
+  local nft=readjson('/usr/sbin/nft -j list table inet fw4 2>/dev/null',2*1024*1024,true)
+  out.firewallLegacy=firewall_ready(nft)
+  out.firewall=out.firewallLegacy and guard_ready(nft)
+  out.dns=running('dnsmasq');out.dhcp6=running('odhcpd')
+ end
+ -- Require exact live access membership when a guest wire is already assigned.
+ for _,v in ipairs(vlan or {}) do
+  local n=v.ifname or v.dev;local rows=v.vlans
+  if type(n)=='string' and guest and member(guest.members,n) then
+   out.access[n]=type(rows)=='table' and #rows==1 and rows[1].vlan==30 and flags(rows[1].flags) or false
+  end
+ end
+ return out
+end
+local ok,v=pcall(collect);emit(ok and v or {ok=false,error='inventory'})

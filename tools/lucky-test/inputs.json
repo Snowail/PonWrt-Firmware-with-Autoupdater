@@ -1,0 +1,18 @@
+{
+  "files": {
+    "usr/lib/lua/luci/lucky_core.lua": {
+      "original": "0806c6fa787bfcbacf72c8982e38994980add3cb6e388b835a950375b6d7a4d3",
+      "patched": "7b2f7a606f47de50ba640952452adb7dc9fd1b6f1a1f3370b2615bf46c99fbd5",
+      "mode": "0644"
+    },
+    "usr/libexec/lucky-watchdog": {
+      "original": "aa79be9f67b5c6e950086153ec9a19f1ab77b1473bf12ffee9ddef217e6a4584",
+      "patched": "9541fd2da2d8c3ec4dfe853b87dc1599dca4b42cb91492f0e01ba3407f3acea2",
+      "mode": "0755"
+    }
+  },
+  "packages": [
+    "luci-app-lucky-3.0.0-r31.apk",
+    "lucky-3.5.0-r2.apk"
+  ]
+}

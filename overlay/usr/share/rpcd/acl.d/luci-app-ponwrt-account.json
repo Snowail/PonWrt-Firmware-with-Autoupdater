@@ -1,0 +1,7 @@
+{
+  "luci-app-ponwrt-account": {
+    "description": "PonWrt own authenticated account only",
+    "read": {"ubus":{"ponwrt.account":["status"]}},
+    "write": {"ubus":{"ponwrt.account":["alias","password"]}}
+  }
+}

@@ -1,0 +1,11 @@
+#!/bin/sh
+# Run initial migration once; durable retry stays enabled on later boots.
+if [ -r /sys/firmware/devicetree/base/chosen/ponwrt,install-handoff-v2 ] ||
+   [ -e /etc/ponwrt-calibration/install-proof-v2 ]; then
+ /etc/init.d/ponwrt-migration enable || exit 1
+ sync
+ /usr/libexec/ponwrt-durable-handoff >/dev/null 2>&1 || :
+elif [ -r /sys/firmware/devicetree/base/chosen/ponwrt,install-handoff ]; then
+ /usr/libexec/ponwrt-migration-handoff >/dev/null 2>&1 || :
+fi
+exit 0

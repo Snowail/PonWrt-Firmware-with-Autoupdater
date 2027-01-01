@@ -1,0 +1,2 @@
+config share 'smb'
+	option autostart '0'

@@ -1,0 +1,1277 @@
+{
+  "schema": 1,
+  "scope": "维护者记录：仅外部公开订阅索引。仓库许可证不表示节目版权许可；本地线路验证状态仅在此记录，不显示在固件界面。",
+  "records": [
+    {
+      "id": "catalog-bj-cu-relay",
+      "title": "北京联通 · 组播转播模板",
+      "region": "北京",
+      "isp": "联通",
+      "delivery": "local_proxy",
+      "url": "https://raw.githubusercontent.com/hex-ci/IPTV/main/beijing-unicom.m3u",
+      "reference": "https://github.com/hex-ci/IPTV/blob/7ea7c66bfaa505864ab8a84b72375a7a4a51dd11/beijing-unicom.m3u",
+      "repo": "hex-ci/IPTV",
+      "license": "MIT",
+      "source_commit": "7ea7c66bfaa505864ab8a84b72375a7a4a51dd11",
+      "observed_rows": 189,
+      "source_reviewed_at": "2026-12-29",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-bj-cu",
+      "title": "北京联通 · 原生组播",
+      "region": "北京",
+      "isp": "联通",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/qwerttvv/Beijing-IPTV/master/IPTV-Unicom-Multicast.m3u",
+      "reference": "https://github.com/qwerttvv/Beijing-IPTV/blob/e34cdab48b3d65a293ffd8ed6b4dbfb10d439ba3/IPTV-Unicom-Multicast.m3u",
+      "repo": "qwerttvv/Beijing-IPTV",
+      "license": "CC0-1.0",
+      "source_commit": "e34cdab48b3d65a293ffd8ed6b4dbfb10d439ba3",
+      "observed_rows": 135,
+      "source_reviewed_at": "2026-12-29",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-bj-cm",
+      "title": "北京移动 · 原生组播",
+      "region": "北京",
+      "isp": "移动",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/qwerttvv/Beijing-IPTV/master/IPTV-Mobile-Multicast.m3u",
+      "reference": "https://github.com/qwerttvv/Beijing-IPTV/blob/e34cdab48b3d65a293ffd8ed6b4dbfb10d439ba3/IPTV-Mobile-Multicast.m3u",
+      "repo": "qwerttvv/Beijing-IPTV",
+      "license": "CC0-1.0",
+      "source_commit": "e34cdab48b3d65a293ffd8ed6b4dbfb10d439ba3",
+      "observed_rows": 135,
+      "source_reviewed_at": "2026-12-29",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-cq-cu-relay",
+      "title": "重庆联通 · 组播转播模板",
+      "region": "重庆",
+      "isp": "联通",
+      "delivery": "local_proxy",
+      "url": "https://raw.githubusercontent.com/1715173329/CQCU-IPTV/master/cqcu-multicast-udpxy.m3u",
+      "reference": "https://github.com/1715173329/CQCU-IPTV/blob/a68829c1693467a8fede5147a2810c8e3b227997/cqcu-multicast-udpxy.m3u",
+      "repo": "1715173329/CQCU-IPTV",
+      "license": "CC-BY-SA-4.0",
+      "source_commit": "a68829c1693467a8fede5147a2810c8e3b227997",
+      "observed_rows": 153,
+      "source_reviewed_at": "2026-12-29",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-cq-cu",
+      "title": "重庆联通 · 原生组播",
+      "region": "重庆",
+      "isp": "联通",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/1715173329/CQCU-IPTV/master/cqcu-multicast.m3u",
+      "reference": "https://github.com/1715173329/CQCU-IPTV/blob/a68829c1693467a8fede5147a2810c8e3b227997/cqcu-multicast.m3u",
+      "repo": "1715173329/CQCU-IPTV",
+      "license": "CC-BY-SA-4.0",
+      "source_commit": "a68829c1693467a8fede5147a2810c8e3b227997",
+      "observed_rows": 153,
+      "source_reviewed_at": "2026-12-29",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "jsyd",
+      "title": "江苏移动 · 单播",
+      "region": "江苏",
+      "isp": "移动",
+      "delivery": "carrier_ott_hls",
+      "url": "https://raw.githubusercontent.com/cicivi/jsyd-iptv/main/m3u/iptv.m3u8",
+      "reference": "https://github.com/cicivi/jsyd-iptv/blob/4fd270b0b25ae9d0d577b5a8b807c780181ce4c5/m3u/iptv.m3u8",
+      "repo": "cicivi/jsyd-iptv",
+      "license": "GPL-2.0",
+      "source_commit": "4fd270b0b25ae9d0d577b5a8b807c780181ce4c5",
+      "observed_rows": 210,
+      "source_reviewed_at": "2026-12-29",
+      "local_verification": {
+        "status": "sample_playback_verified",
+        "note": "江苏移动用户线路，部分频道实测播放成功；并非全部频道验证。"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-tj-cu-1",
+      "title": "天津联通 · 组播转播模板 1",
+      "region": "天津",
+      "isp": "联通",
+      "delivery": "local_proxy",
+      "url": "https://raw.githubusercontent.com/hex-ci/IPTV/main/tianjin-unicom-1.m3u",
+      "reference": "https://github.com/hex-ci/IPTV/blob/7ea7c66bfaa505864ab8a84b72375a7a4a51dd11/tianjin-unicom-1.m3u",
+      "repo": "hex-ci/IPTV",
+      "license": "MIT",
+      "source_commit": "7ea7c66bfaa505864ab8a84b72375a7a4a51dd11",
+      "observed_rows": 131,
+      "source_reviewed_at": "2026-12-29",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-tj-cu-2",
+      "title": "天津联通 · 组播转播模板 2",
+      "region": "天津",
+      "isp": "联通",
+      "delivery": "local_proxy",
+      "url": "https://raw.githubusercontent.com/hex-ci/IPTV/main/tianjin-unicom-2.m3u",
+      "reference": "https://github.com/hex-ci/IPTV/blob/7ea7c66bfaa505864ab8a84b72375a7a4a51dd11/tianjin-unicom-2.m3u",
+      "repo": "hex-ci/IPTV",
+      "license": "MIT",
+      "source_commit": "7ea7c66bfaa505864ab8a84b72375a7a4a51dd11",
+      "observed_rows": 131,
+      "source_reviewed_at": "2026-12-29",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-bj-ct",
+      "title": "北京电信 · 原生组播",
+      "region": "北京",
+      "isp": "电信",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/OpenGG/bj-telecom-iptv/master/docs/iptv-multicast.m3u",
+      "reference": "https://github.com/OpenGG/bj-telecom-iptv/blob/9b0b521397804f8e868f785243399778859ac637/docs/iptv-multicast.m3u",
+      "repo": "OpenGG/bj-telecom-iptv",
+      "license": "GPL-3.0",
+      "source_commit": "9b0b521397804f8e868f785243399778859ac637",
+      "source_updated": "2020-01-30",
+      "observed_rows": 148,
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-sc-cd-ct",
+      "title": "四川成都电信 · 原生组播",
+      "region": "四川",
+      "isp": "电信",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/buildyuan/iptv/main/dx.txt",
+      "reference": "https://github.com/buildyuan/iptv/blob/d024e86d083726ac47aa2a5043847fb8802e5d63/dx.txt",
+      "repo": "buildyuan/iptv",
+      "license": "MIT",
+      "source_commit": "d024e86d083726ac47aa2a5043847fb8802e5d63",
+      "source_updated": "2026-12-23",
+      "format": "genre_txt",
+      "observed_rows": 243,
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-gd-gz-ct",
+      "title": "广州电信 · 原生组播",
+      "region": "广东",
+      "isp": "电信",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/Tzwcard/ChinaTelecom-GuangdongIPTV-RTP-List/master/GuangdongIPTV_rtp_all.m3u",
+      "reference": "https://github.com/Tzwcard/ChinaTelecom-GuangdongIPTV-RTP-List/blob/210162243bd5cf78677795f790deff4787968d8e/GuangdongIPTV_rtp_all.m3u",
+      "repo": "Tzwcard/ChinaTelecom-GuangdongIPTV-RTP-List",
+      "license": null,
+      "source_commit": "210162243bd5cf78677795f790deff4787968d8e",
+      "observed_rows": 400,
+      "source_sha256": "cbb33163159d6458a80a7111427b069605b6fe57d5eee5328a17003fcaeb7ac9",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-js-ct-sumingyd",
+      "title": "江苏电信 · 原生组播（山东 IPTV 项目）",
+      "region": "江苏",
+      "isp": "电信",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/sumingyd/Telecom-Shandong-IPTV-List/main/Telecom-Jiangsu-Multicast.m3u",
+      "reference": "https://github.com/sumingyd/Telecom-Shandong-IPTV-List/blob/7b1ac31203fbbf35f5fd067c1c29bd71a5b2562c/Telecom-Jiangsu-Multicast.m3u",
+      "repo": "sumingyd/Telecom-Shandong-IPTV-List",
+      "license": null,
+      "source_commit": "7b1ac31203fbbf35f5fd067c1c29bd71a5b2562c",
+      "observed_rows": 215,
+      "source_sha256": "d2b8ce4ba3e2e0d7f1c2b936dd0d772b4169a093fc3ddee4729dd3cd7859b3b8",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-tj-cm-chilinha",
+      "title": "天津移动 · 原生组播（chilinha）",
+      "region": "天津",
+      "isp": "移动",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/chilinha/tv/main/mobile.m3u",
+      "reference": "https://github.com/chilinha/tv/blob/fa883dc5f6c8893d89b3b746d3f6ac2f1e60869b/mobile.m3u",
+      "repo": "chilinha/tv",
+      "license": null,
+      "source_commit": "fa883dc5f6c8893d89b3b746d3f6ac2f1e60869b",
+      "observed_rows": 152,
+      "source_sha256": "c1fcd16c890209fdad2a35de91b9a704d66fe46b146aca2b8af299c9e5e313cf",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-tj-cu-chilinha",
+      "title": "天津联通 · 原生组播（chilinha）",
+      "region": "天津",
+      "isp": "联通",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/chilinha/tv/main/unicom.m3u",
+      "reference": "https://github.com/chilinha/tv/blob/fa883dc5f6c8893d89b3b746d3f6ac2f1e60869b/unicom.m3u",
+      "repo": "chilinha/tv",
+      "license": null,
+      "source_commit": "fa883dc5f6c8893d89b3b746d3f6ac2f1e60869b",
+      "observed_rows": 131,
+      "source_sha256": "ed6bdf043961b3d59846a2603378468e8de418d753645043e3f5c5e8bedca055",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-ln-cu-whoiscareful",
+      "title": "辽宁联通 · 原生组播（whoiscareful）",
+      "region": "辽宁",
+      "isp": "联通",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/whoiscareful/iptv/main/IPTV.m3u",
+      "reference": "https://github.com/whoiscareful/iptv/blob/8791608f5db701ff0ca43215accb1013e1857a65/IPTV.m3u",
+      "repo": "whoiscareful/iptv",
+      "license": "Apache-2.0",
+      "source_commit": "8791608f5db701ff0ca43215accb1013e1857a65",
+      "observed_rows": 148,
+      "source_sha256": "85fcf40d9a7e17cef4a0089d4c0247493cb8a246d32f787ff24907a4f5ae498e",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。 来源说明限个人、非商业使用。"
+    },
+    {
+      "id": "catalog-xy-sh-cm",
+      "title": "上海移动 · 原生组播（XYUU）",
+      "region": "上海",
+      "isp": "移动",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E4%B8%8A%E6%B5%B7%E7%A7%BB%E5%8A%A8.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E4%B8%8A%E6%B5%B7%E7%A7%BB%E5%8A%A8.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 168,
+      "format": "dual_m3u_header",
+      "source_sha256": "1577344ca803484687570f8d73d79bfe5bb377a15dc2a1adcad0dbd6441c52ca",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-sh-cu",
+      "title": "上海联通 · 原生组播（XYUU）",
+      "region": "上海",
+      "isp": "联通",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E4%B8%8A%E6%B5%B7%E8%81%94%E9%80%9A.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E4%B8%8A%E6%B5%B7%E8%81%94%E9%80%9A.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 129,
+      "format": "dual_m3u_header",
+      "source_sha256": "e807a51da3bc6597188b88a5c772bfb797a36c04ed2a60ac8daaac9dae741656",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-yn-ct",
+      "title": "云南电信 · 原生组播（XYUU）",
+      "region": "云南",
+      "isp": "电信",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E4%BA%91%E5%8D%97%E7%94%B5%E4%BF%A1.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E4%BA%91%E5%8D%97%E7%94%B5%E4%BF%A1.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 175,
+      "format": "dual_m3u_header",
+      "source_sha256": "ac780e48ce316513fd7e47837b5077fc8e0ac2c3be1e3817efbf3190f799c544",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-yn-cu",
+      "title": "云南联通 · 原生组播（XYUU）",
+      "region": "云南",
+      "isp": "联通",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E4%BA%91%E5%8D%97%E8%81%94%E9%80%9A.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E4%BA%91%E5%8D%97%E8%81%94%E9%80%9A.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 12,
+      "format": "dual_m3u_header",
+      "source_sha256": "a6fb37074d8b203760834db51075f7042c9be2db6d08cb847227c160cba4ecf1",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-nm-cu",
+      "title": "内蒙古联通 · 原生组播（XYUU）",
+      "region": "内蒙古",
+      "isp": "联通",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E5%86%85%E8%92%99%E5%8F%A4%E8%81%94%E9%80%9A.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E5%86%85%E8%92%99%E5%8F%A4%E8%81%94%E9%80%9A.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 195,
+      "format": "dual_m3u_header",
+      "source_sha256": "a015b4e2d0a764accc3146b6a42a19666ffd79848db2e9122125e7d70e96da97",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-jl-cu",
+      "title": "吉林联通 · 原生组播（XYUU）",
+      "region": "吉林",
+      "isp": "联通",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E5%90%89%E6%9E%97%E8%81%94%E9%80%9A.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E5%90%89%E6%9E%97%E8%81%94%E9%80%9A.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 87,
+      "format": "dual_m3u_header",
+      "source_sha256": "53a31909e7071729580d877f711e751ce627d14fb5b99bac7b6d8adba4881ab8",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-sc-ct",
+      "title": "四川电信 · 原生组播（XYUU）",
+      "region": "四川",
+      "isp": "电信",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E5%9B%9B%E5%B7%9D%E7%94%B5%E4%BF%A1.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E5%9B%9B%E5%B7%9D%E7%94%B5%E4%BF%A1.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 413,
+      "format": "dual_m3u_header",
+      "source_sha256": "80218d3d06ccbca1f06a71004da931d8323c2dc0cfbdb9f0f64052e6b4cd92ec",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-sc-cm",
+      "title": "四川移动 · 原生组播（XYUU）",
+      "region": "四川",
+      "isp": "移动",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E5%9B%9B%E5%B7%9D%E7%A7%BB%E5%8A%A8.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E5%9B%9B%E5%B7%9D%E7%A7%BB%E5%8A%A8.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 261,
+      "format": "dual_m3u_header",
+      "source_sha256": "505b06ddf9bf8199b053f1873af3c55d3390b4d9b7ee901904f3783f0e59cebc",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-sc-cu",
+      "title": "四川联通 · 原生组播（XYUU）",
+      "region": "四川",
+      "isp": "联通",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E5%9B%9B%E5%B7%9D%E8%81%94%E9%80%9A.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E5%9B%9B%E5%B7%9D%E8%81%94%E9%80%9A.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 95,
+      "format": "dual_m3u_header",
+      "source_sha256": "4ee63099854a1a46d7eb207d1008623bbe09b51c19775110491ee676f6a5bcdb",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-tj-ct",
+      "title": "天津电信 · 原生组播（XYUU）",
+      "region": "天津",
+      "isp": "电信",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E5%A4%A9%E6%B4%A5%E7%94%B5%E4%BF%A1.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E5%A4%A9%E6%B4%A5%E7%94%B5%E4%BF%A1.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 164,
+      "format": "dual_m3u_header",
+      "source_sha256": "65b487579375507b704d6c55076098be08136591768c59b28a7f12140ccb0283",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-tj-cm",
+      "title": "天津移动 · 原生组播（XYUU）",
+      "region": "天津",
+      "isp": "移动",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E5%A4%A9%E6%B4%A5%E7%A7%BB%E5%8A%A8.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E5%A4%A9%E6%B4%A5%E7%A7%BB%E5%8A%A8.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 91,
+      "format": "dual_m3u_header",
+      "source_sha256": "3f144373a1fa4b7f46ad963da5a89ad1bb0584045546a47978263ccc00a75303",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-nx-cu",
+      "title": "宁夏联通 · 原生组播（XYUU）",
+      "region": "宁夏",
+      "isp": "联通",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E5%AE%81%E5%A4%8F%E8%81%94%E9%80%9A.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E5%AE%81%E5%A4%8F%E8%81%94%E9%80%9A.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 73,
+      "format": "dual_m3u_header",
+      "source_sha256": "e31d57eab3a940e0523fc7252d44f1bd5bb10dd0fdcafaec383a89eae296a76d",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-sd-cm",
+      "title": "山东移动 · 原生组播（XYUU）",
+      "region": "山东",
+      "isp": "移动",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E5%B1%B1%E4%B8%9C%E7%A7%BB%E5%8A%A8.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E5%B1%B1%E4%B8%9C%E7%A7%BB%E5%8A%A8.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 36,
+      "format": "dual_m3u_header",
+      "source_sha256": "5f9f40dae84f1c4fafdace5dea4f4bac12150a4bc80ea62e30e08516691ac172",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-sd-cu",
+      "title": "山东联通 · 原生组播（XYUU）",
+      "region": "山东",
+      "isp": "联通",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E5%B1%B1%E4%B8%9C%E8%81%94%E9%80%9A.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E5%B1%B1%E4%B8%9C%E8%81%94%E9%80%9A.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 148,
+      "format": "dual_m3u_header",
+      "source_sha256": "5941a9744139305e139ac32f50443fdc16390cecbef546122f80aa2f6d766c7a",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-sx-ct",
+      "title": "山西电信 · 原生组播（XYUU）",
+      "region": "山西",
+      "isp": "电信",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E5%B1%B1%E8%A5%BF%E7%94%B5%E4%BF%A1.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E5%B1%B1%E8%A5%BF%E7%94%B5%E4%BF%A1.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 117,
+      "format": "dual_m3u_header",
+      "source_sha256": "cfc4e03a2eab5fddb1cd2bfa53fcfb232ccab8702e06e4973c5e2ba48f40ba07",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-sx-cu",
+      "title": "山西联通 · 原生组播（XYUU）",
+      "region": "山西",
+      "isp": "联通",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E5%B1%B1%E8%A5%BF%E8%81%94%E9%80%9A.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E5%B1%B1%E8%A5%BF%E8%81%94%E9%80%9A.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 192,
+      "format": "dual_m3u_header",
+      "source_sha256": "ce10e7b58ea155e7a056cf86ec73c377164d2860c791e3b6e56587a0c35b73ad",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-gd-cu",
+      "title": "广东联通 · 原生组播（XYUU）",
+      "region": "广东",
+      "isp": "联通",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E5%B9%BF%E4%B8%9C%E8%81%94%E9%80%9A.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E5%B9%BF%E4%B8%9C%E8%81%94%E9%80%9A.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 123,
+      "format": "dual_m3u_header",
+      "source_sha256": "c32464bcec7b4cd8f95e2b00a9e9a9153cf3e953c46ffc39dab0866c14aab145",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-js-ct",
+      "title": "江苏电信 · 原生组播（XYUU）",
+      "region": "江苏",
+      "isp": "电信",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E6%B1%9F%E8%8B%8F%E7%94%B5%E4%BF%A1.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E6%B1%9F%E8%8B%8F%E7%94%B5%E4%BF%A1.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 103,
+      "format": "dual_m3u_header",
+      "source_sha256": "851eb215b48bee723b52202a5dbc0bf0088dc723444d1555decbe2ae12e2ea82",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-jx-ct",
+      "title": "江西电信 · 原生组播（XYUU）",
+      "region": "江西",
+      "isp": "电信",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E6%B1%9F%E8%A5%BF%E7%94%B5%E4%BF%A1.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E6%B1%9F%E8%A5%BF%E7%94%B5%E4%BF%A1.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 186,
+      "format": "dual_m3u_header",
+      "source_sha256": "899b77cd449afe18c0a14f15a5b1f4defc0fc7b57188e2bfecb331711cc1f837",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-he-ct",
+      "title": "河北电信 · 原生组播（XYUU）",
+      "region": "河北",
+      "isp": "电信",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E6%B2%B3%E5%8C%97%E7%94%B5%E4%BF%A1.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E6%B2%B3%E5%8C%97%E7%94%B5%E4%BF%A1.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 237,
+      "format": "dual_m3u_header",
+      "source_sha256": "09fc876bfdb355ccaee688ebc0620323ea399c09669049a61fd4a26695c7ad80",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-he-cm",
+      "title": "河北移动 · 原生组播（XYUU）",
+      "region": "河北",
+      "isp": "移动",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E6%B2%B3%E5%8C%97%E7%A7%BB%E5%8A%A8.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E6%B2%B3%E5%8C%97%E7%A7%BB%E5%8A%A8.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 277,
+      "format": "dual_m3u_header",
+      "source_sha256": "c4d9d1955ea32c18f5db72fff48879421bd759340eeb3d39682abd3a4463d55e",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-he-cu",
+      "title": "河北联通 · 原生组播（XYUU）",
+      "region": "河北",
+      "isp": "联通",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E6%B2%B3%E5%8C%97%E8%81%94%E9%80%9A.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E6%B2%B3%E5%8C%97%E8%81%94%E9%80%9A.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 334,
+      "format": "dual_m3u_header",
+      "source_sha256": "360e858e1cf14fe496585325f466e6cb30c05f1ac90035dd15001af257c05252",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-ha-ct",
+      "title": "河南电信 · 原生组播（XYUU）",
+      "region": "河南",
+      "isp": "电信",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E6%B2%B3%E5%8D%97%E7%94%B5%E4%BF%A1.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E6%B2%B3%E5%8D%97%E7%94%B5%E4%BF%A1.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 248,
+      "format": "dual_m3u_header",
+      "source_sha256": "101f0a65d19f3603bca9d647a7b23297381e090a48357191caa1e94adc4f9a7b",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-ha-cm",
+      "title": "河南移动 · 原生组播（XYUU）",
+      "region": "河南",
+      "isp": "移动",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E6%B2%B3%E5%8D%97%E7%A7%BB%E5%8A%A8.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E6%B2%B3%E5%8D%97%E7%A7%BB%E5%8A%A8.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 183,
+      "format": "dual_m3u_header",
+      "source_sha256": "24e79e30568cae85f3c2319c1bd1e3898f819fe36ba62bb4a9efab5a57f1b49b",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-ha-cu",
+      "title": "河南联通 · 原生组播（XYUU）",
+      "region": "河南",
+      "isp": "联通",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E6%B2%B3%E5%8D%97%E8%81%94%E9%80%9A.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E6%B2%B3%E5%8D%97%E8%81%94%E9%80%9A.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 379,
+      "format": "dual_m3u_header",
+      "source_sha256": "29d0aacec9b5636d7a836595b9f033f251ca97f8fe9da01db3555553e8cc267d",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-zj-ct",
+      "title": "浙江电信 · 原生组播（XYUU）",
+      "region": "浙江",
+      "isp": "电信",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E6%B5%99%E6%B1%9F%E7%94%B5%E4%BF%A1.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E6%B5%99%E6%B1%9F%E7%94%B5%E4%BF%A1.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 237,
+      "format": "dual_m3u_header",
+      "source_sha256": "6524257a990c91cf5ef7fd58d729a5a2cd344d98dfe2e0f525d5b48c77da374d",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-zj-cu",
+      "title": "浙江联通 · 原生组播（XYUU）",
+      "region": "浙江",
+      "isp": "联通",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E6%B5%99%E6%B1%9F%E8%81%94%E9%80%9A.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E6%B5%99%E6%B1%9F%E8%81%94%E9%80%9A.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 54,
+      "format": "dual_m3u_header",
+      "source_sha256": "7b87930ef561e41dc1813817558572504f051572b62ef2c75f3d6607956154da",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-hi-ct",
+      "title": "海南电信 · 原生组播（XYUU）",
+      "region": "海南",
+      "isp": "电信",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E6%B5%B7%E5%8D%97%E7%94%B5%E4%BF%A1.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E6%B5%B7%E5%8D%97%E7%94%B5%E4%BF%A1.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 230,
+      "format": "dual_m3u_header",
+      "source_sha256": "cab83f1cd62bbec01ad53c1106f24ad58ca188bf5cdded8066b846bc5dbddb47",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-hi-cm",
+      "title": "海南移动 · 原生组播（XYUU）",
+      "region": "海南",
+      "isp": "移动",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E6%B5%B7%E5%8D%97%E7%A7%BB%E5%8A%A8.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E6%B5%B7%E5%8D%97%E7%A7%BB%E5%8A%A8.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 106,
+      "format": "dual_m3u_header",
+      "source_sha256": "7d8d6e4e4728296a6954c3d93a741021150467c01078efb94c19518e7ce24b49",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-hi-cu",
+      "title": "海南联通 · 原生组播（XYUU）",
+      "region": "海南",
+      "isp": "联通",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E6%B5%B7%E5%8D%97%E8%81%94%E9%80%9A.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E6%B5%B7%E5%8D%97%E8%81%94%E9%80%9A.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 105,
+      "format": "dual_m3u_header",
+      "source_sha256": "13093ff03b565419333d40ce57fc68e450eb90e60fef62b43feb7b92bd386997",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-hb-ct",
+      "title": "湖北电信 · 原生组播（XYUU）",
+      "region": "湖北",
+      "isp": "电信",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E6%B9%96%E5%8C%97%E7%94%B5%E4%BF%A1.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E6%B9%96%E5%8C%97%E7%94%B5%E4%BF%A1.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 271,
+      "format": "dual_m3u_header",
+      "source_sha256": "8550953ac6c2161796d98983ca1152d8e7a1d6e22024160c3ec3762fd1a83cb8",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-hb-cu",
+      "title": "湖北联通 · 原生组播（XYUU）",
+      "region": "湖北",
+      "isp": "联通",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E6%B9%96%E5%8C%97%E8%81%94%E9%80%9A.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E6%B9%96%E5%8C%97%E8%81%94%E9%80%9A.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 117,
+      "format": "dual_m3u_header",
+      "source_sha256": "e0d37913c41c12ba207673e8965733577e0f36429314ea0ac96b5e201b54bf23",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-hn-cm",
+      "title": "湖南移动 · 原生组播（XYUU）",
+      "region": "湖南",
+      "isp": "移动",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E6%B9%96%E5%8D%97%E7%A7%BB%E5%8A%A8.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E6%B9%96%E5%8D%97%E7%A7%BB%E5%8A%A8.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 151,
+      "format": "dual_m3u_header",
+      "source_sha256": "112b56af73c4b5f40c4a6906e83baf7c8dc9448325af781afd5df73c977dddd4",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-hn-cu",
+      "title": "湖南联通 · 原生组播（XYUU）",
+      "region": "湖南",
+      "isp": "联通",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E6%B9%96%E5%8D%97%E8%81%94%E9%80%9A.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E6%B9%96%E5%8D%97%E8%81%94%E9%80%9A.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 84,
+      "format": "dual_m3u_header",
+      "source_sha256": "7d99b1b444699db95a9bd2f6ba891df81fa74592effd3ffc5659c346bc82f610",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-gs-cu",
+      "title": "甘肃联通 · 原生组播（XYUU）",
+      "region": "甘肃",
+      "isp": "联通",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E7%94%98%E8%82%83%E8%81%94%E9%80%9A.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E7%94%98%E8%82%83%E8%81%94%E9%80%9A.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 130,
+      "format": "dual_m3u_header",
+      "source_sha256": "98a550267c86c0b21b002ff007ea18522355799d8b8e2ce3dcc735ac995e7951",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-fj-cu",
+      "title": "福建联通 · 原生组播（XYUU）",
+      "region": "福建",
+      "isp": "联通",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E7%A6%8F%E5%BB%BA%E8%81%94%E9%80%9A.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E7%A6%8F%E5%BB%BA%E8%81%94%E9%80%9A.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 110,
+      "format": "dual_m3u_header",
+      "source_sha256": "2f7ddbdab6dd95933d6757f5aa521617280d8d455c672fe81ff1268182415331",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-xz-ct",
+      "title": "西藏电信 · 原生组播（XYUU）",
+      "region": "西藏",
+      "isp": "电信",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E8%A5%BF%E8%97%8F%E7%94%B5%E4%BF%A1.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E8%A5%BF%E8%97%8F%E7%94%B5%E4%BF%A1.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 56,
+      "format": "dual_m3u_header",
+      "source_sha256": "bcdee5a481185493dd434344d200e5bb8a093358143befa141c32ead5c05fa94",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-gz-cm",
+      "title": "贵州移动 · 原生组播（XYUU）",
+      "region": "贵州",
+      "isp": "移动",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E8%B4%B5%E5%B7%9E%E7%A7%BB%E5%8A%A8.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E8%B4%B5%E5%B7%9E%E7%A7%BB%E5%8A%A8.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 164,
+      "format": "dual_m3u_header",
+      "source_sha256": "9cbc2a659f01d001d0a4009cb580aff16a39f1bec8a6df5ef0f1ef51006af72f",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-gz-cu",
+      "title": "贵州联通 · 原生组播（XYUU）",
+      "region": "贵州",
+      "isp": "联通",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E8%B4%B5%E5%B7%9E%E8%81%94%E9%80%9A.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E8%B4%B5%E5%B7%9E%E8%81%94%E9%80%9A.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 146,
+      "format": "dual_m3u_header",
+      "source_sha256": "bb54a47ba111dd286e007e1a07b14e334c1b8708b14315ae5b1b7c7136c6f936",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-ln-cm",
+      "title": "辽宁移动 · 原生组播（XYUU）",
+      "region": "辽宁",
+      "isp": "移动",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E8%BE%BD%E5%AE%81%E7%A7%BB%E5%8A%A8.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E8%BE%BD%E5%AE%81%E7%A7%BB%E5%8A%A8.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 103,
+      "format": "dual_m3u_header",
+      "source_sha256": "162874537a29963df9ac2f1f0d2680b7ae61fd8f8bf79d75e101e2ccc4e6a6db",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-ln-cu",
+      "title": "辽宁联通 · 原生组播（XYUU）",
+      "region": "辽宁",
+      "isp": "联通",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E8%BE%BD%E5%AE%81%E8%81%94%E9%80%9A.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E8%BE%BD%E5%AE%81%E8%81%94%E9%80%9A.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 157,
+      "format": "dual_m3u_header",
+      "source_sha256": "7f5fffedc42a44f87ffef2bb9ed60c6208e54815000258a96d96f3e0227a884f",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-cq-ct",
+      "title": "重庆电信 · 原生组播（XYUU）",
+      "region": "重庆",
+      "isp": "电信",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E9%87%8D%E5%BA%86%E7%94%B5%E4%BF%A1.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E9%87%8D%E5%BA%86%E7%94%B5%E4%BF%A1.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 193,
+      "format": "dual_m3u_header",
+      "source_sha256": "8996a3178dbd8c6a063bf422ca45a85e795ba14613454c70be263b1914d5d63f",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-cq-cm",
+      "title": "重庆移动 · 原生组播（XYUU）",
+      "region": "重庆",
+      "isp": "移动",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E9%87%8D%E5%BA%86%E7%A7%BB%E5%8A%A8.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E9%87%8D%E5%BA%86%E7%A7%BB%E5%8A%A8.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 122,
+      "format": "dual_m3u_header",
+      "source_sha256": "b9765025af326a75ab7302ebc13929e29f8c42b90d6319d6082822c1ceafbc14",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-sn-cm",
+      "title": "陕西移动 · 原生组播（XYUU）",
+      "region": "陕西",
+      "isp": "移动",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E9%99%95%E8%A5%BF%E7%A7%BB%E5%8A%A8.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E9%99%95%E8%A5%BF%E7%A7%BB%E5%8A%A8.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 73,
+      "format": "dual_m3u_header",
+      "source_sha256": "a3d868cd94a67061d89eb5f6201d348599447df916a08e0ef19d48ae56426f80",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-qh-ct",
+      "title": "青海电信 · 原生组播（XYUU）",
+      "region": "青海",
+      "isp": "电信",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E9%9D%92%E6%B5%B7%E7%94%B5%E4%BF%A1.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E9%9D%92%E6%B5%B7%E7%94%B5%E4%BF%A1.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 263,
+      "format": "dual_m3u_header",
+      "source_sha256": "c8d994dd483d0801f533c703d46d53155651bf72ed807ea1682d55b0a5332c6a",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-qh-cu",
+      "title": "青海联通 · 原生组播（XYUU）",
+      "region": "青海",
+      "isp": "联通",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E9%9D%92%E6%B5%B7%E8%81%94%E9%80%9A.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E9%9D%92%E6%B5%B7%E8%81%94%E9%80%9A.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 263,
+      "format": "dual_m3u_header",
+      "source_sha256": "fe8c4ba2bbf30922203d6e5929c58994843640efd8275ed0fe2fbb7e81c943ab",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-hl-cm",
+      "title": "黑龙江移动 · 原生组播（XYUU）",
+      "region": "黑龙江",
+      "isp": "移动",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E9%BB%91%E9%BE%99%E6%B1%9F%E7%A7%BB%E5%8A%A8.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E9%BB%91%E9%BE%99%E6%B1%9F%E7%A7%BB%E5%8A%A8.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 64,
+      "format": "dual_m3u_header",
+      "source_sha256": "bb5bc351d20e68f59b6640e8933c8f5d1130689b4f71673f641ca16176427112",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-hl-cu",
+      "title": "黑龙江联通 · 原生组播（XYUU）",
+      "region": "黑龙江",
+      "isp": "联通",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E9%BB%91%E9%BE%99%E6%B1%9F%E8%81%94%E9%80%9A.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E9%BB%91%E9%BE%99%E6%B1%9F%E8%81%94%E9%80%9A.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 176,
+      "format": "dual_m3u_header",
+      "source_sha256": "082fccbc1829b45a1d65645ff0a5c5a2d8c6c399ceb264ade7477f28be169c69",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    },
+    {
+      "id": "catalog-xy-ah-cm",
+      "title": "安徽移动 · 原生组播（XYUU）",
+      "region": "安徽",
+      "isp": "移动",
+      "delivery": "multicast",
+      "url": "https://raw.githubusercontent.com/XYUU/IPTV/main/m3u/%E5%AE%89%E5%BE%BD%E7%A7%BB%E5%8A%A8.m3u",
+      "reference": "https://github.com/XYUU/IPTV/blob/d000e2066791714899b1e6a3a1084c1d9084ed03/m3u/%E5%AE%89%E5%BE%BD%E7%A7%BB%E5%8A%A8.m3u",
+      "repo": "XYUU/IPTV",
+      "license": "GPL-3.0",
+      "source_commit": "d000e2066791714899b1e6a3a1084c1d9084ed03",
+      "observed_rows": 5,
+      "format": "dual_m3u_header",
+      "source_sha256": "d0a11e7037850b1181276e6bfa7bec821decea708d7b119c78674310e3e14e4b",
+      "source_reviewed_at": "2026-12-30",
+      "local_verification": {
+        "status": "pending"
+      },
+      "scope": "指向发布者公开提供的本地运营商订阅；仅索引引用，不镜像清单或节目。"
+    }
+  ],
+  "excluded_region_review": [
+    {
+      "region": "广西",
+      "candidate": "XYUU/IPTV 广西电信",
+      "reason": "215 条中有非标准端点，严格解析前检查未通过。"
+    },
+    {
+      "region": "新疆",
+      "candidate": "XYUU/IPTV 新疆电信",
+      "reason": "798 条超过现有 500 条清单上限。"
+    }
+  ]
+}

@@ -1,0 +1,355 @@
+--- a/drivers/net/ethernet/airoha/airoha_eth.h
++++ b/drivers/net/ethernet/airoha/airoha_eth.h
+@@ -819,6 +819,36 @@
+ 	u8 peer_mac[ETH_ALEN], local_mac[ETH_ALEN];
+ };
+ 
++enum airoha_pon_diag_stage {
++	AIROHA_PON_DIAG_PREP_SEEN,
++	AIROHA_PON_DIAG_PREP_BASE,
++	AIROHA_PON_DIAG_PREP_MAC_PORT,
++	AIROHA_PON_DIAG_PREP_KEYS,
++	AIROHA_PON_DIAG_PREP_MASK,
++	AIROHA_PON_DIAG_PREP_UP_BEARER,
++	AIROHA_PON_DIAG_PREP_UP_SESSION,
++	AIROHA_PON_DIAG_PREP_UP_GEM,
++	AIROHA_PON_DIAG_PREP_UP_CHANNEL,
++	AIROHA_PON_DIAG_PREP_UP_MAC,
++	AIROHA_PON_DIAG_PREP_UP_VLAN,
++	AIROHA_PON_DIAG_PREP_DOWN_PATH,
++	AIROHA_PON_DIAG_PREP_DOWN_VLAN,
++	AIROHA_PON_DIAG_PREP_IN_IF,
++	AIROHA_PON_DIAG_PREP_PATH_CHANGED,
++	AIROHA_PON_DIAG_PREP_OK,
++	AIROHA_PON_DIAG_BIND_SEEN,
++	AIROHA_PON_DIAG_BIND_NO_TEMPLATE,
++	AIROHA_PON_DIAG_BIND_COMMON,
++	AIROHA_PON_DIAG_BIND_INGRESS,
++	AIROHA_PON_DIAG_BIND_CFG,
++	AIROHA_PON_DIAG_BIND_RX_SHAPE,
++	AIROHA_PON_DIAG_BIND_RX_TUPLE,
++	AIROHA_PON_DIAG_BIND_NOT_UNIQUE_NEW,
++	AIROHA_PON_DIAG_BIND_COMMIT_FAIL,
++	AIROHA_PON_DIAG_BIND_OK,
++	AIROHA_PON_DIAG_MAX
++};
++
+ struct airoha_acnt_pon_fixture {
+ 	bool allow, armed, invalidated;
+ 	struct airoha_acnt_pon_target target;
+@@ -826,6 +856,7 @@
+ 	u64 baseline_bytes[AIROHA_MAX_NUM_QDMA][2];
+ 	u64 baseline_packets[AIROHA_MAX_NUM_QDMA][2];
+ 	atomic64_t binds[2];
++	atomic64_t diag[2][AIROHA_PON_DIAG_MAX];
+ };
+ 
+ struct airoha_eth {
+--- a/drivers/net/ethernet/airoha/airoha_ppe.c
++++ b/drivers/net/ethernet/airoha/airoha_ppe.c
+@@ -1541,6 +1541,26 @@
+ 	return 0;
+ }
+ 
++static u8 airoha_pon_diag_dir(struct airoha_acnt_pon_fixture *f,
++                                            const struct airoha_foe_entry *h)
++{
++	if (!smp_load_acquire(&f->armed) || READ_ONCE(f->invalidated) ||
++            FIELD_GET(AIROHA_FOE_IB1_BIND_PACKET_TYPE, h->ib1) !=
++                PPE_PKT_TYPE_IPV4_HNAPT ||
++            !!(h->ib1 & AIROHA_FOE_IB1_BIND_UDP) !=
++                (f->target.proto == IPPROTO_UDP))
++		return 0;
++	return airoha_acnt_pon_dir(&f->target, &f->path,
++                                  &h->ipv4.orig_tuple, &h->ipv4.new_tuple);
++}
++
++static void airoha_pon_diag_note(struct airoha_acnt_pon_fixture *f, u8 dir,
++                                  enum airoha_pon_diag_stage stage)
++{
++	if (dir == 1 || dir == 2)
++		atomic64_inc(&f->diag[dir - 1][stage]);
++}
++
+ static bool airoha_acnt_pon_rx_tuple(struct sk_buff *skb,
+ 				     const struct airoha_acnt_pon_fixture *f,
+ 				     const struct airoha_foe_ipv4_tuple *orig,
+@@ -1613,20 +1633,31 @@
+ 	struct airoha_acnt_pon_fixture *f = &eth->acnt_pon;
+ 	struct airoha_gdm_dev *ingress;
+ 	unsigned int i;
++	u8 diag_dir = airoha_pon_diag_dir(f, &e->data);
++
++	airoha_pon_diag_note(f, diag_dir, AIROHA_PON_DIAG_BIND_SEEN);
+ 
+ 	if (!smp_load_acquire(&f->armed) || READ_ONCE(f->invalidated) ||
+ 	    !e->acnt_pon_dir || rx_wlan || rcu_access_pointer(eth->npu) ||
+-	    !skb->dev || e->data.ipv4.l2.meter)
+-		return false;
++	    !skb->dev || e->data.ipv4.l2.meter) {
++		airoha_pon_diag_note(f, diag_dir, !e->acnt_pon_dir ?
++			AIROHA_PON_DIAG_BIND_NO_TEMPLATE : AIROHA_PON_DIAG_BIND_COMMON);
++		return false;
++	}
+ 	ingress = netdev_priv(skb->dev);
+-	if (!airoha_is_valid_gdm_dev(eth, ingress))
+-		return false;
++	if (!airoha_is_valid_gdm_dev(eth, ingress)) {
++		airoha_pon_diag_note(f, diag_dir, AIROHA_PON_DIAG_BIND_INGRESS);
++		return false;
++	}
+ 	if (e->acnt_pon_dir == 1) {
+ 		if (ingress->port->id != 4 || ingress->nbq ||
+-		    !airoha_is_lan_gdm_dev(ingress))
++		    !airoha_is_lan_gdm_dev(ingress)) {
++			airoha_pon_diag_note(f, diag_dir, AIROHA_PON_DIAG_BIND_INGRESS);
+ 			return false;
++		}
+ 	} else if (ingress->port->id != 2 ||
+ 		   !test_bit(AIROHA_DEV_F_PON, &ingress->flags)) {
++		airoha_pon_diag_note(f, diag_dir, AIROHA_PON_DIAG_BIND_INGRESS);
+ 		return false;
+ 	}
+ 	for (i = 0; i < ARRAY_SIZE(eth->qdma); i++) {
+@@ -1634,11 +1665,19 @@
+ 
+ 		if (READ_ONCE(q->acnt_fault) ||
+ 		    airoha_qdma_rr(q, REG_QDMA_ACNT_CFG) !=
+-			(QDMA_ACNT_EN | QDMA_ACNT_CPU_RX_EN))
++			(QDMA_ACNT_EN | QDMA_ACNT_CPU_RX_EN)) {
++			airoha_pon_diag_note(f, diag_dir, AIROHA_PON_DIAG_BIND_CFG);
+ 			return false;
+-	}
+-	return airoha_acnt_pon_rx_tuple(skb, f, &e->data.ipv4.orig_tuple,
+-				       e->acnt_pon_dir == 2, pon_rx, gem);
++		}
++	}
++	if (!airoha_acnt_pon_rx_tuple(skb, f, &e->data.ipv4.orig_tuple,
++				       e->acnt_pon_dir == 2, pon_rx, gem)) {
++		airoha_pon_diag_note(f, diag_dir,
++			(skb_is_nonlinear(skb) || skb_is_gso(skb)) ?
++			AIROHA_PON_DIAG_BIND_RX_SHAPE : AIROHA_PON_DIAG_BIND_RX_TUPLE);
++		return false;
++	}
++	return true;
+ }
+ 
+ static void airoha_ppe_foe_insert_entry(struct airoha_ppe *ppe,
+@@ -1712,6 +1751,12 @@
+ 		e->data.ib1 &= ~AIROHA_FOE_IB1_BIND_STATE;
+ 		e->data.ib1 |= FIELD_PREP(AIROHA_FOE_IB1_BIND_STATE,
+ 					 AIROHA_FOE_STATE_BIND);
++		if (unlikely(smp_load_acquire(&ppe->eth->acnt_pon.armed) &&
++			     acnt_matches != 1)) {
++			struct airoha_acnt_pon_fixture *f = &ppe->eth->acnt_pon;
++			airoha_pon_diag_note(f, airoha_pon_diag_dir(f, &e->data),
++					     AIROHA_PON_DIAG_BIND_NOT_UNIQUE_NEW);
++		}
+ 		if (unlikely(acnt_matches == 1 &&
+ 			     airoha_acnt_pon_bind(ppe->eth, e, skb, rx_wlan,
+ 						  pon_rx, gem))) {
+@@ -1720,8 +1765,14 @@
+ 
+ 			u32p_replace_bits(&e->data.ipv4.l2.meter, slot,
+ 					  AIROHA_FOE_ACNT_GRP3);
+-			if (!airoha_ppe_foe_commit_entry(ppe, &e->data, hash, rx_wlan))
++			if (!airoha_ppe_foe_commit_entry(ppe, &e->data, hash, rx_wlan)) {
+ 				atomic64_inc(&ppe->eth->acnt_pon.binds[e->acnt_pon_dir - 1]);
++				airoha_pon_diag_note(&ppe->eth->acnt_pon, e->acnt_pon_dir,
++						     AIROHA_PON_DIAG_BIND_OK);
++			} else {
++				airoha_pon_diag_note(&ppe->eth->acnt_pon, e->acnt_pon_dir,
++						     AIROHA_PON_DIAG_BIND_COMMIT_FAIL);
++			}
+ 			e->data.ipv4.l2.meter = saved;
+ 		} else {
+ 			airoha_ppe_foe_commit_entry(ppe, &e->data, hash, rx_wlan);
+@@ -2710,7 +2761,9 @@
+ 	struct airoha_gdm_dev *dev;
+ 	const u8 *dst;
+ 	u32 ib1 = h->ib1, ib2 = h->ipv4.ib2;
+-	u8 dir;
++	u8 dir, diag_dir = airoha_pon_diag_dir(f, h);
++
++	airoha_pon_diag_note(f, diag_dir, AIROHA_PON_DIAG_PREP_SEEN);
+ 
+ 	if (!smp_load_acquire(&f->armed) || READ_ONCE(f->invalidated) ||
+ 	    !e->egress_dev || rule->is_bridge ||
+@@ -2718,8 +2771,10 @@
+ 	    FIELD_GET(AIROHA_FOE_IB1_BIND_PACKET_TYPE, ib1) != PPE_PKT_TYPE_IPV4_HNAPT ||
+ 	    !(ib1 & AIROHA_FOE_IB1_BIND_TTL) ||
+ 	    !(ib2 & AIROHA_FOE_IB2_PSE_QOS) ||
+-	    (ib2 & AIROHA_FOE_IB2_MULTICAST) || mac->meter)
++	    (ib2 & AIROHA_FOE_IB2_MULTICAST) || mac->meter) {
++		airoha_pon_diag_note(f, diag_dir, AIROHA_PON_DIAG_PREP_BASE);
+ 		return;
++	}
+ 	dir = airoha_acnt_pon_dir(&f->target, &f->path,
+ 				  &h->ipv4.orig_tuple, &h->ipv4.new_tuple);
+ 	if (!dir)
+@@ -2728,14 +2783,18 @@
+ 	if (mac->common.dest_mac_hi != get_unaligned_be32(dst) ||
+ 	    mac->common.dest_mac_lo != get_unaligned_be16(dst + 4) ||
+ 	    FIELD_GET(AIROHA_FOE_IB2_PSE_PORT, ib2) !=
+-		(dir == 1 ? FE_PSE_PORT_GDM2 : FE_PSE_PORT_GDM4))
++		(dir == 1 ? FE_PSE_PORT_GDM2 : FE_PSE_PORT_GDM4)) {
++		airoha_pon_diag_note(f, diag_dir, AIROHA_PON_DIAG_PREP_MAC_PORT);
+ 		return;
++	}
+ 
+ 	if (!flow_rule_match_key(rule, FLOW_DISSECTOR_KEY_IPV4_ADDRS) ||
+ 	    !flow_rule_match_key(rule, FLOW_DISSECTOR_KEY_PORTS) ||
+ 	    !flow_rule_match_key(rule, FLOW_DISSECTOR_KEY_META) ||
+-	    flow_rule_match_key(rule, FLOW_DISSECTOR_KEY_CVLAN))
++	    flow_rule_match_key(rule, FLOW_DISSECTOR_KEY_CVLAN)) {
++		airoha_pon_diag_note(f, diag_dir, AIROHA_PON_DIAG_PREP_KEYS);
+ 		return;
++	}
+ 	flow_rule_match_ipv4_addrs(rule, &addr);
+ 	flow_rule_match_ports(rule, &ports);
+ 	flow_rule_match_meta(rule, &meta);
+@@ -2743,41 +2802,66 @@
+ 	    addr.mask->dst != htonl(U32_MAX) ||
+ 	    ports.mask->src != htons(U16_MAX) ||
+ 	    ports.mask->dst != htons(U16_MAX) ||
+-	    (u32)meta.mask->ingress_ifindex != U32_MAX)
++	    (u32)meta.mask->ingress_ifindex != U32_MAX) {
++		airoha_pon_diag_note(f, diag_dir, AIROHA_PON_DIAG_PREP_MASK);
+ 		return;
++	}
+ 
+ 	if (dir == 1) {
+ 		if (e->egress_dev->port->id != 2 ||
+-		    !test_bit(AIROHA_DEV_F_PON, &e->egress_dev->flags) ||
+-		    !(ib1 & AIROHA_FOE_IB1_BIND_PPPOE) ||
++		    !test_bit(AIROHA_DEV_F_PON, &e->egress_dev->flags)) {
++			airoha_pon_diag_note(f, diag_dir, AIROHA_PON_DIAG_PREP_UP_BEARER);
++			return;
++		}
++		if (!(ib1 & AIROHA_FOE_IB1_BIND_PPPOE) ||
+ 		    FIELD_GET(AIROHA_FOE_IB1_BIND_VLAN_LAYER, ib1) != 1 ||
+ 		    mac->common.vlan1 != f->path.vlan ||
+-		    mac->pppoe_id != f->path.sid ||
+-		    mac->common.etype != f->path.gem ||
+-		    FIELD_GET(AIROHA_FOE_CHANNEL, h->ipv4.data) != f->path.tcont ||
+-		    FIELD_GET(AIROHA_FOE_IB2_NBQ, ib2) != f->path.tcont ||
+-		    mac->common.src_mac_hi != get_unaligned_be32(f->path.local_mac) ||
+-		    mac->src_mac_lo != get_unaligned_be16(f->path.local_mac + 4) ||
+-		    flow_rule_match_key(rule, FLOW_DISSECTOR_KEY_VLAN))
++		    mac->pppoe_id != f->path.sid) {
++			airoha_pon_diag_note(f, diag_dir, AIROHA_PON_DIAG_PREP_UP_SESSION);
+ 			return;
++		}
++		if (mac->common.etype != f->path.gem) {
++			airoha_pon_diag_note(f, diag_dir, AIROHA_PON_DIAG_PREP_UP_GEM);
++			return;
++		}
++		if (FIELD_GET(AIROHA_FOE_CHANNEL, h->ipv4.data) != f->path.tcont ||
++		    FIELD_GET(AIROHA_FOE_IB2_NBQ, ib2) != f->path.tcont) {
++			airoha_pon_diag_note(f, diag_dir, AIROHA_PON_DIAG_PREP_UP_CHANNEL);
++			return;
++		}
++		if (mac->common.src_mac_hi != get_unaligned_be32(f->path.local_mac) ||
++		    mac->src_mac_lo != get_unaligned_be16(f->path.local_mac + 4)) {
++			airoha_pon_diag_note(f, diag_dir, AIROHA_PON_DIAG_PREP_UP_MAC);
++			return;
++		}
++		if (flow_rule_match_key(rule, FLOW_DISSECTOR_KEY_VLAN)) {
++			airoha_pon_diag_note(f, diag_dir, AIROHA_PON_DIAG_PREP_UP_VLAN);
++			return;
++		}
+ 	} else {
+ 		if (e->egress_dev->port->id != 4 || e->egress_dev->nbq ||
+ 		    !airoha_is_lan_gdm_dev(e->egress_dev) ||
+ 		    (ib1 & (AIROHA_FOE_IB1_BIND_PPPOE |
+ 			    AIROHA_FOE_IB1_BIND_VLAN_LAYER)) ||
+-		    !flow_rule_match_key(rule, FLOW_DISSECTOR_KEY_VLAN))
++		    !flow_rule_match_key(rule, FLOW_DISSECTOR_KEY_VLAN)) {
++			airoha_pon_diag_note(f, diag_dir, AIROHA_PON_DIAG_PREP_DOWN_PATH);
+ 			return;
++		}
+ 		flow_rule_match_vlan(rule, &vlan);
+ 		if (vlan.key->vlan_id != f->path.vlan ||
+ 		    vlan.mask->vlan_id != VLAN_VID_MASK ||
+ 		    vlan.key->vlan_tpid != htons(ETH_P_8021Q) ||
+-		    vlan.mask->vlan_tpid != htons(U16_MAX))
++		    vlan.mask->vlan_tpid != htons(U16_MAX)) {
++			airoha_pon_diag_note(f, diag_dir, AIROHA_PON_DIAG_PREP_DOWN_VLAN);
+ 			return;
++		}
+ 	}
+ 
+ 	in = dev_get_by_index(&init_net, meta.key->ingress_ifindex);
+-	if (!in)
++	if (!in) {
++		airoha_pon_diag_note(f, diag_dir, AIROHA_PON_DIAG_PREP_IN_IF);
+ 		return;
++	}
+ 	dev = netdev_priv(in);
+ 	if (!airoha_is_valid_gdm_dev(eth, dev) ||
+ 	    (dir == 1 ? (dev->port->id != 4 || dev->nbq ||
+@@ -2785,6 +2869,7 @@
+ 			(dev->port->id != 2 || in->ifindex != f->path.pon_ifindex ||
+ 			 !test_bit(AIROHA_DEV_F_PON, &dev->flags)))) {
+ 		dev_put(in);
++		airoha_pon_diag_note(f, diag_dir, AIROHA_PON_DIAG_PREP_IN_IF);
+ 		return;
+ 	}
+ 	dev_put(in);
+@@ -2794,9 +2879,11 @@
+ 	if (airoha_acnt_pon_path(eth, &f->target, &check) ||
+ 	    memcmp(&check, &f->path, sizeof(check))) {
+ 		WRITE_ONCE(f->invalidated, true);
++		airoha_pon_diag_note(f, diag_dir, AIROHA_PON_DIAG_PREP_PATH_CHANGED);
+ 		return;
+ 	}
+ 	e->acnt_pon_dir = dir;
++	airoha_pon_diag_note(f, diag_dir, AIROHA_PON_DIAG_PREP_OK);
+ }
+ 
+ static int airoha_ppe_flow_offload_replace(struct airoha_eth *eth,
+--- a/drivers/net/ethernet/airoha/airoha_ppe_debugfs.c
++++ b/drivers/net/ethernet/airoha/airoha_ppe_debugfs.c
+@@ -339,6 +339,42 @@
+ 		seq_printf(m, "PON path ifindex=%d ppp=%d vlan=%u sid=%u gem=%u tcont=%u\n",
+ 			   f->path.pon_ifindex, f->path.ppp_ifindex, f->path.vlan,
+ 			   f->path.sid, f->path.gem, f->path.tcont);
++		{
++			static const char * const names[AIROHA_PON_DIAG_MAX] = {
++				[AIROHA_PON_DIAG_PREP_SEEN] = "prep_seen",
++				[AIROHA_PON_DIAG_PREP_BASE] = "prep_base",
++				[AIROHA_PON_DIAG_PREP_MAC_PORT] = "prep_mac_port",
++				[AIROHA_PON_DIAG_PREP_KEYS] = "prep_keys",
++				[AIROHA_PON_DIAG_PREP_MASK] = "prep_mask",
++				[AIROHA_PON_DIAG_PREP_UP_BEARER] = "prep_up_bearer",
++				[AIROHA_PON_DIAG_PREP_UP_SESSION] = "prep_up_session",
++				[AIROHA_PON_DIAG_PREP_UP_GEM] = "prep_up_gem",
++				[AIROHA_PON_DIAG_PREP_UP_CHANNEL] = "prep_up_channel",
++				[AIROHA_PON_DIAG_PREP_UP_MAC] = "prep_up_mac",
++				[AIROHA_PON_DIAG_PREP_UP_VLAN] = "prep_up_vlan",
++				[AIROHA_PON_DIAG_PREP_DOWN_PATH] = "prep_down_path",
++				[AIROHA_PON_DIAG_PREP_DOWN_VLAN] = "prep_down_vlan",
++				[AIROHA_PON_DIAG_PREP_IN_IF] = "prep_in_if",
++				[AIROHA_PON_DIAG_PREP_PATH_CHANGED] = "prep_path_changed",
++				[AIROHA_PON_DIAG_PREP_OK] = "prep_ok",
++				[AIROHA_PON_DIAG_BIND_SEEN] = "bind_seen",
++				[AIROHA_PON_DIAG_BIND_NO_TEMPLATE] = "bind_no_template",
++				[AIROHA_PON_DIAG_BIND_COMMON] = "bind_common",
++				[AIROHA_PON_DIAG_BIND_INGRESS] = "bind_ingress",
++				[AIROHA_PON_DIAG_BIND_CFG] = "bind_cfg",
++				[AIROHA_PON_DIAG_BIND_RX_SHAPE] = "bind_rx_shape",
++				[AIROHA_PON_DIAG_BIND_RX_TUPLE] = "bind_rx_tuple",
++				[AIROHA_PON_DIAG_BIND_NOT_UNIQUE_NEW] = "bind_not_unique_new",
++				[AIROHA_PON_DIAG_BIND_COMMIT_FAIL] = "bind_commit_fail",
++				[AIROHA_PON_DIAG_BIND_OK] = "bind_ok",
++			};
++			unsigned int stage;
++			for (dir = 0; dir < 2; dir++)
++				for (stage = 0; stage < AIROHA_PON_DIAG_MAX; stage++)
++					seq_printf(m, "PON diagnostic %s %s=%lld\n",
++						   dir ? "down" : "up", names[stage],
++						   atomic64_read(&f->diag[dir][stage]));
++		}
+ 		for (engine = 0; engine < ARRAY_SIZE(ppe->eth->qdma); engine++)
+ 			for (dir = 0; dir < 2; dir++)
+ 				seq_printf(m, "baseline qdma%u slot=%u bytes=%llu packets=%llu\n",

@@ -1,0 +1,24 @@
+From: OpenONU <openonu@users.noreply.github.com>
+Subject: [PATCH] net: phy: mediatek: use polling for the AN7581 GPHY
+
+Graphite's 6.18.67 tree backports mainline 2e229771 (AN7581 interrupts).
+OpenONU reports a stuck link-change interrupt after link flap on AN7581
+with mt7530-mmio. Remove the AN7581 callbacks so phylib polls link status.
+Leave AN7583 and MediaTek PHY IDs unchanged. Candidate for standalone
+link-flap A/B qualification, rather than a default for all devices yet.
+
+Origin: OpenONU/OpenONU 703f3e5f55f3718d6a0c6c49ad064aa5f113b5b5
+Original patch blob: 77310dd78d8e2f447263921368adb1a481de2d46
+Original patch signed off by: OpenONU <openonu@users.noreply.github.com>
+---
+--- a/drivers/net/phy/mediatek/mtk-ge-soc.c
++++ b/drivers/net/phy/mediatek/mtk-ge-soc.c
+@@ -1508,8 +1508,6 @@
+ 	{
+ 		PHY_ID_MATCH_EXACT(MTK_GPHY_ID_AN7581),
+ 		.name		= "Airoha AN7581 PHY",
+-		.config_intr	= genphy_no_config_intr,
+-		.handle_interrupt = genphy_handle_interrupt_no_ack,
+ 		.probe		= an7581_phy_probe,
+ 		.led_blink_set	= mt798x_phy_led_blink_set,
+ 		.led_brightness_set = mt798x_phy_led_brightness_set,

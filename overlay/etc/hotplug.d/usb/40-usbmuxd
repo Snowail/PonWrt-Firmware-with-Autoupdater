@@ -1,0 +1,7 @@
+#!/bin/sh
+# Selective iOS USB trust; no USB reset or network change.
+case "$ACTION:$DEVTYPE" in
+    add:usb_device|add:usb_interface|remove:usb_device|remove:usb_interface)
+        /usr/libexec/ponwrt-iphone-tether event "$ACTION" "$DEVPATH" "$PRODUCT" >/dev/null 2>&1 || :
+        ;;
+esac

@@ -1,0 +1,159 @@
+Subject: [PATCH] net: airoha: default-off L2B learned key observation
+
+No forwarding changes; reuse existing locked SRAM snapshot/read path.
+Only create raw debugfs file on explicit experimental DT opt-in.
+
+---
+--- a/drivers/net/ethernet/airoha/airoha_eth.h
++++ b/drivers/net/ethernet/airoha/airoha_eth.h
+@@ -906,6 +906,9 @@
+ u32 airoha_ppe_get_total_num_entries(struct airoha_ppe *ppe);
+ struct airoha_foe_entry *airoha_ppe_foe_get_entry(struct airoha_ppe *ppe,
+ 						  u32 hash);
++int airoha_ppe_foe_read_l2b(struct airoha_ppe *ppe, u32 hash,
++			     struct airoha_foe_entry *snapshot,
++			     u64 *generation, u8 *owner);
+ void airoha_ppe_foe_entry_get_stats(struct airoha_ppe *ppe, u32 hash,
+ 				    struct airoha_foe_stats64 *stats);
+ 
+--- a/drivers/net/ethernet/airoha/airoha_ppe.c
++++ b/drivers/net/ethernet/airoha/airoha_ppe.c
+@@ -955,6 +955,50 @@
+ 	spin_unlock_bh(&ppe_lock);
+ 
+ 	return hwe;
++}
++
++/*
++ * Lab observer: reuse the existing SRAM read/latch operation while the
++ * update lock is held. Never bind/clear/reset a slot, change NPU memory
++ * layout or read a consuming stats counter. DRAM hardware can still
++ * change a learned entry; a stable IB1 is only an observation guard, not
++ * a guarantee of atomicity against hardware. Run on a quiet lab board.
++ */
++int airoha_ppe_foe_read_l2b(struct airoha_ppe *ppe, u32 hash,
++			     struct airoha_foe_entry *snapshot,
++			     u64 *generation, u8 *owner)
++{
++	struct airoha_foe_entry *hwe;
++	u32 ib1, state;
++	int ret = -ENODEV;
++
++	spin_lock_bh(&ppe_lock);
++	if (!READ_ONCE(ppe->hw_initialized) || !ppe->foe || !ppe->slots ||
++	    hash >= airoha_ppe_get_total_num_entries(ppe))
++		goto out;
++	hwe = airoha_ppe_foe_get_entry_locked(ppe, hash);
++	if (!hwe)
++		goto out;
++
++	ib1 = READ_ONCE(hwe->ib1);
++	state = FIELD_GET(AIROHA_FOE_IB1_BIND_STATE, ib1);
++	ret = -ENOENT;
++	if (!state ||
++	    FIELD_GET(AIROHA_FOE_IB1_BIND_PACKET_TYPE, ib1) != PPE_PKT_TYPE_BRIDGE)
++		goto out;
++
++	dma_rmb();
++	memcpy(snapshot, hwe, sizeof(*snapshot));
++	dma_rmb();
++	ret = -EAGAIN;
++	if (snapshot->ib1 != ib1 || READ_ONCE(hwe->ib1) != ib1)
++		goto out;
++	*generation = ppe->slots[hash].generation;
++	*owner = ppe->slots[hash].owner;
++	ret = 0;
++out:
++	spin_unlock_bh(&ppe_lock);
++	return ret;
+ }
+ 
+ static bool airoha_ppe_foe_compare_entry(struct airoha_flow_table_entry *e,
+--- a/drivers/net/ethernet/airoha/airoha_ppe_debugfs.c
++++ b/drivers/net/ethernet/airoha/airoha_ppe_debugfs.c
+@@ -4,6 +4,7 @@
+  * Author: Lorenzo Bianconi <lorenzo@kernel.org>
+  */
+ 
++#include <linux/of.h>
+ #include "airoha_regs.h"
+ #include "airoha_eth.h"
+ 
+@@ -309,6 +310,62 @@
+ 	.write = airoha_ppe_debugfs_bind_rate_write,
+ };
+ 
++static int airoha_ppe_debugfs_l2b_learned_show(struct seq_file *m, void *private)
++{
++	struct airoha_ppe *ppe = m->private;
++	struct airoha_foe_entry snapshot;
++	u32 num = airoha_ppe_get_total_num_entries(ppe);
++	u32 i, j, failed = 0, unstable = 0, shown = 0;
++
++	seq_printf(m, "schema: graphite-l2b-learned-v1 soc=%04x words=%zu initialized=%u\n",
++		   ppe->eth->soc->version,
++		   sizeof(snapshot) / sizeof(u32),
++		   READ_ONCE(ppe->hw_initialized));
++	seq_puts(m, "observational only; layout/key interpretation not hardware matching proof\n");
++	if (!READ_ONCE(ppe->hw_initialized))
++		return 0;
++
++	for (i = 0; i < num; i++) {
++		u64 generation;
++		u8 owner;
++		int err;
++
++		err = airoha_ppe_foe_read_l2b(ppe, i, &snapshot,
++						 &generation, &owner);
++		if (err) {
++			if (err == -EAGAIN)
++				unstable++;
++			else if (err != -ENOENT)
++				failed++;
++			continue;
++		}
++		shown++;
++		seq_printf(m, "slot=%05x state=%u type=%u owner=%u generation=%llu",
++			   i, (u32)FIELD_GET(AIROHA_FOE_IB1_BIND_STATE, snapshot.ib1),
++			   (u32)FIELD_GET(AIROHA_FOE_IB1_BIND_PACKET_TYPE, snapshot.ib1),
++			   owner, generation);
++		if (airoha_is_7581(ppe->eth)) {
++			/* Names reflect the existing C layout, not decoded match masks. */
++			seq_printf(m, " layout=an7581-candidate ingress_vlan_raw=%04x key_raw=%08x"
++				      " smac_raw=%08x%04x dmac_raw=%08x%04x",
++				   snapshot.l2b.ingress_vlan, snapshot.l2b.key,
++				   snapshot.l2b.src_mac_hi, snapshot.l2b.src_mac_lo,
++				   snapshot.l2b.dest_mac_hi, snapshot.l2b.dest_mac_lo);
++		} else {
++			seq_puts(m, " layout=unqualified");
++		}
++		seq_puts(m, " raw_words=");
++		for (j = 0; j < sizeof(snapshot) / sizeof(u32); j++)
++			seq_printf(m, "%s%08x", j ? "," : "",
++				   ((const u32 *)snapshot.data)[j]);
++		seq_putc(m, '\n');
++	}
++	seq_printf(m, "observed=%u unstable=%u read_failures=%u\n",
++		   shown, unstable, failed);
++	return 0;
++}
++DEFINE_SHOW_ATTRIBUTE(airoha_ppe_debugfs_l2b_learned);
++
+ int airoha_ppe_debugfs_init(struct airoha_ppe *ppe)
+ {
+ 	ppe->debugfs_dir = debugfs_create_dir("ppe", NULL);
+@@ -320,6 +377,11 @@
+ 			    &airoha_ppe_debugfs_foe_all_fops);
+ 	debugfs_create_file("bind", 0444, ppe->debugfs_dir, ppe,
+ 			    &airoha_ppe_debugfs_foe_bind_fops);
+-
+-	return 0;
+-}
++	/* The experimental raw key observer is absent without exact DT opt-in. */
++	if ((airoha_is_7581(ppe->eth) || airoha_is_7583(ppe->eth)) &&
++	    of_property_read_bool(ppe->eth->dev->of_node, "graphite,lab-l2b-observe"))
++		debugfs_create_file("l2b_learned", 0400, ppe->debugfs_dir, ppe,
++				    &airoha_ppe_debugfs_l2b_learned_fops);
++
++	return 0;
++}

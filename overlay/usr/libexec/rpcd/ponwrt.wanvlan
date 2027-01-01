@@ -1,0 +1,8 @@
+#!/bin/sh
+umask 077
+case "$1:$2" in
+ list:) echo '{"registration_status":{},"registration_save":{"optical_mode":"String","serial":"String","registration":"String","loid":"String","loid_password":"String"},"status":{},"basic_status":{},"dial_status":{},"bridge_status":{},"switch_status":{"include_optical":"String"},"switch_preview":{"igmp":"String","stp":"String"},"switch_apply":{"igmp":"String","stp":"String","expect":"String"},"bridge_preview":{"kind":"String","port":"String","vid":"String"},"bridge_apply":{"kind":"String","port":"String","vid":"String","expect":"String"},"basic_preview":{"line":"String","vid":"String","proto":"String","ipv6":"String","delegate":"String","account":"String","username":"String","password":"String"},"basic_apply":{"line":"String","vid":"String","proto":"String","ipv6":"String","delegate":"String","account":"String","username":"String","password":"String","expect":"String"},"preview":{"vid":"String"},"apply":{"vid":"String","expect":"String"},"confirm":{"token":"String"},"rollback":{"token":"String"}}';;
+ call:registration_status|call:registration_save|call:switch_status|call:switch_preview|call:switch_apply|call:bridge_status|call:bridge_preview|call:bridge_apply|call:basic_status|call:dial_status|call:basic_preview|call:basic_apply|call:status|call:preview|call:apply|call:confirm|call:rollback)
+  exec /usr/bin/flock -n -o /var/lock/ponwrt-wanvlan.lock /usr/bin/lua5.1 /usr/libexec/ponwrt-wanvlan.lua "$2";;
+ *) exit 1;;
+esac

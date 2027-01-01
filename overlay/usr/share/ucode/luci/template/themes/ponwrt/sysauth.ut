@@ -1,0 +1,57 @@
+{#
+ Native auth fields and POST from LuCI Bootstrap.
+ Copyright 2022 Jo-Philipp Wich <jo@mein.io>
+ Licensed under Apache License 2.0.
+-#}
+{% include('header', { blank_page: true }) %}
+<main class="pg-login-screen">
+ <section class="pg-login-card" aria-labelledby="pg-login-heading">
+  <div class="pg-login-brand"><span class="pg-logo" aria-hidden="true"><svg viewBox="0 0 36 36" aria-hidden="true"><path fill="currentColor" d="M4 28C9 26 11 17 15 10c4-7 12-1 18-7-2 12-5 14-13 14-4 0-5 10-9 13-2 2-4 2-8 2z"/></svg></span><span><strong>PonWrt</strong><small>SNAPSHOT</small></span></div>
+  <h1 id="pg-login-heading">{{ _('Authorization Required') }}</h1>
+  <p class="pg-login-sub">{{ _('Please enter your username and password.') }}</p>
+  <form method="post" class="pg-login-form" id="pg-login-form">
+   <div class="pg-login-field"><label class="pg-login-label" for="luci_username">{{ _('Username') }}</label><input name="luci_username" id="luci_username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" value="{{ entityencode(duser, true) }}"></div>
+   <div class="pg-login-field"><label class="pg-login-label" for="luci_password">{{ _('Password') }}</label><input name="luci_password" id="luci_password" type="password" autocomplete="current-password" autofocus></div>
+				{% if (auth_fields): %}
+					{% for (let field in auth_fields): %}
+						<div class="pg-login-field">
+							<label class="pg-login-label" for="{{ field.name }}">{{ _(field.label ?? field.name) }}</label>
+							<div class="pg-login-control">
+								<input
+									name="{{ field.name }}"
+									id="{{ field.name }}"
+									type="{{ field.type ?? 'text' }}"
+									{% if (field.placeholder): %}placeholder="{{ field.placeholder }}"{% endif %}
+									{% if (field.inputmode): %}inputmode="{{ field.inputmode }}"{% endif %}
+									{% if (field.pattern): %}pattern="{{ field.pattern }}"{% endif %}
+									{% if (field.maxlength): %}maxlength="{{ field.maxlength }}"{% endif %}
+									{% if (field.autocomplete): %}autocomplete="{{ field.autocomplete }}"{% endif %}
+									{% if (field.required): %}required{% endif %}
+								>
+							</div>
+						</div>
+					{% endfor %}
+				{% endif %}
+				{% if (auth_html): %}
+					<div class="pg-login-field">
+						{{ auth_html }}
+					</div>
+				{% endif %}
+				{% if (auth_assets): %}
+					{% for (let asset in auth_assets): %}
+						{% if (asset.type == 'script'): %}
+							<script src="{{ asset.src }}"></script>
+						{% endif %}
+					{% endfor %}
+				{% endif %}
+   {% if (auth_message): %}
+    <div class="pg-login-feedback alert-message{% if (auth_plugin): %} warning{% endif %}" role="alert">{{ auth_message }}</div>
+   {% elif (fuser): %}
+    <div class="pg-login-feedback alert-message error" role="alert">{{ _('Invalid username and/or password! Please try again.') }}</div>
+   {% endif %}
+   <button type="submit" class="btn cbi-button cbi-button-action pg-login-submit">{{ _('Log in') }}</button>
+  </form>
+ </section>
+ <div class="pg-login-footer">PonWrt · OpenWrt</div>
+</main>
+{% include('footer', { blank_page: true }) %}

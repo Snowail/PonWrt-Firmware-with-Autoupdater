@@ -1,0 +1,8 @@
+{
+  "admin/network/switch-ports": {
+    "title": "交换机",
+    "order": 37,
+    "action": {"type":"view","path":"ponwrt/switch-ports"},
+    "depends": {"acl":["luci-app-ponwrt-switch-ports"],"fs":{"/usr/libexec/rpcd/ponwrt.wanvlan":"executable"}}
+  }
+}

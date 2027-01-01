@@ -1,0 +1,171 @@
+diff --git a/src/connection.c b/src/connection.c
+index 4bc5570..2571a9d 100644
+--- a/src/connection.c
++++ b/src/connection.c
+@@ -13,6 +13,7 @@
+ #include "status.h"
+ #include "utils.h"
+ #include "worker.h"
++#include <arpa/inet.h>
+ #include <errno.h>
+ #include <fcntl.h>
+ #include <netdb.h>
+@@ -1245,6 +1246,43 @@ static void mask_url(const char *url, char *out, size_t out_size) {
+   }
+ }
+ 
++/* Graphite: dynamic endpoint accepts literal IPv4 or bracketed IPv6
++ * multicast only. Named, administrator-generated services are exact matches.
++ * No per-request interface/FCC override, status/admin API or arbitrary HTTP. */
++static bool graphite_multicast_path(const char *url) {
++  if (strncmp(url, "/udp/", 5) != 0 && strncmp(url, "/rtp/", 5) != 0)
++    return false;
++  char addr[46], port[6];
++  int consumed = 0;
++  if (url[5] == '[') {
++    struct in6_addr a6;
++    if (sscanf(url + 5, "[%45[0-9a-fA-F:]]:%5[0-9]%n", addr, port, &consumed) != 2 ||
++        consumed != (int)strlen(url + 5) || inet_pton(AF_INET6, addr, &a6) != 1 ||
++        !IN6_IS_ADDR_MULTICAST(&a6))
++      return false;
++    unsigned long n = strtoul(port, NULL, 10);
++    unsigned scope = a6.s6_addr[1] & 0x0f;
++    return n > 0 && n <= 65535 && scope >= 3 && scope <= 14;
++  }
++  struct in_addr a;
++  if (sscanf(url + 5, "%15[0-9.]:%5[0-9]%n", addr, port, &consumed) != 2 ||
++      consumed != (int)strlen(url + 5) || inet_pton(AF_INET, addr, &a) != 1)
++    return false;
++  unsigned long n = strtoul(port, NULL, 10);
++  uint32_t host = ntohl(a.s_addr);
++  return n > 0 && n <= 65535 && IN_MULTICAST(host) && (host & 0xffffff00u) != 0xe0000000u;
++}
++
++static bool graphite_named_path(const char *path) {
++  if (!path || !*path || strlen(path) > 96)
++    return false;
++  for (const unsigned char *p = (const unsigned char *)path; *p; p++)
++    if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
++          (*p >= '0' && *p <= '9') || *p == '-' || *p == '_'))
++      return false;
++  return service_hashmap_get(path) != NULL;
++}
++
+ /* Route a complete HTTP request and start the matching handler */
+ static void route_request(connection_t *c) {
+   http_request_t *req = c->http_req;
+@@ -1307,6 +1345,20 @@ static void route_request(connection_t *c) {
+     return;
+   }
+ 
++  /* Graphite relay is a LAN service, not an HTTP management/proxy surface.
++   * Upstream configuration is trusted only from the controller-generated file.
++   * Keep this gate before ALL built-in or LAN service handlers. */
++  if (strcasecmp(req->method, "GET") != 0 && strcasecmp(req->method, "HEAD") != 0) {
++    http_send_400(c);
++    return;
++  }
++  if (strpbrk(req->url, "?%$#") || !((config.udpxy && graphite_multicast_path(url)) || graphite_named_path(path))) {
++    http_send_404(c);
++    return;
++  }
++  route_service(c, url, path, path_len, NULL, client_addr);
++  return;
++
+   /* Browsers send preflight requests without credentials, so they are answered
+    * before the token check. */
+   if (config.cors_allow_origin && config.cors_allow_origin[0] && strcasecmp(req->method, "OPTIONS") == 0) {
+diff --git a/src/fcc.c b/src/fcc.c
+index e8ed727..52f07f7 100644
+--- a/src/fcc.c
++++ b/src/fcc.c
+@@ -43,7 +43,7 @@ static int fcc_create_configured_socket(service_t *service, const char *upstream
+     logger(LOG_WARN, "FCC: Failed to set %s SO_RCVBUF to %d: %s", label, config.udp_rcvbuf_size, strerror(errno));
+   }
+ 
+-  bind_to_upstream_interface(sock, upstream_if);
++  if (bind_to_upstream_interface(sock, upstream_if) < 0) { close(sock); return -1; }
+ 
+   return sock;
+ }
+diff --git a/src/multicast.c b/src/multicast.c
+index 40b4d9c..48840fc 100644
+--- a/src/multicast.c
++++ b/src/multicast.c
+@@ -89,7 +89,7 @@ static int create_igmp_raw_socket(service_t *service) {
+     return -1;
+   }
+ 
+-  bind_to_upstream_interface(raw_sock, upstream_if);
++  if (bind_to_upstream_interface(raw_sock, upstream_if) < 0) { close(raw_sock); return -1; }
+ 
+   int hdrincl = 0;
+   if (setsockopt(raw_sock, IPPROTO_IP, IP_HDRINCL, &hdrincl, sizeof(hdrincl)) < 0) {
+@@ -210,7 +210,7 @@ static int join_mcast_group(service_t *service, int is_fec) {
+ 
+   /* Determine which interface to use */
+   upstream_if = service->ifname;
+-  bind_to_upstream_interface(sock, upstream_if);
++  if (bind_to_upstream_interface(sock, upstream_if) < 0) { close(sock); return -1; }
+ 
+   /* Prepare bind address with appropriate port */
+   memset(&bind_addr, 0, sizeof(bind_addr));
+diff --git a/src/rtsp.c b/src/rtsp.c
+index 1b7dd25..9e6715b 100644
+--- a/src/rtsp.c
++++ b/src/rtsp.c
+@@ -2229,7 +2229,7 @@ static int rtsp_open_udp_socket(rtsp_session_t *session, struct sockaddr_storage
+   if (set_socket_rcvbuf(sock, config.udp_rcvbuf_size) < 0)
+     logger(LOG_WARN, "RTSP: Failed to set UDP SO_RCVBUF to %d: %s", config.udp_rcvbuf_size, strerror(errno));
+ 
+-  bind_to_upstream_interface(sock, session->upstream_ifname);
++  if (bind_to_upstream_interface(sock, session->upstream_ifname) < 0) { saved_errno = errno; close(sock); errno = saved_errno; return -1; }
+ 
+   sockaddr_set_port((struct sockaddr *)local_addr, (uint16_t)port);
+   if (connection_set_nonblocking(sock) < 0 || bind(sock, (struct sockaddr *)local_addr, addr_len) < 0) {
+diff --git a/src/upstream_connect.c b/src/upstream_connect.c
+index b8f6251..426c346 100644
+--- a/src/upstream_connect.c
++++ b/src/upstream_connect.c
+@@ -50,7 +50,7 @@ int upstream_connect_next(upstream_connect_t *uc, const char *ifname, int epoll_
+       continue;
+     }
+ 
+-    bind_to_upstream_interface(sock, ifname);
++    if (bind_to_upstream_interface(sock, ifname) < 0) { uc->last_errno = errno; close(sock); continue; }
+ 
+     if (connect(sock, addr->ai_addr, addr->ai_addrlen) < 0 && errno != EINPROGRESS && errno != EWOULDBLOCK) {
+       uc->last_errno = errno;
+diff --git a/src/utils.c b/src/utils.c
+index e85f0df..58c0f12 100644
+--- a/src/utils.c
++++ b/src/utils.c
+@@ -313,12 +313,14 @@ int logger(loglevel_t level, const char *format, ...) {
+   return ret;
+ }
+ 
+-void bind_to_upstream_interface(int sock, const char *ifname) {
++int bind_to_upstream_interface(int sock, const char *ifname) {
+   if (ifname && ifname[0] != '\0') {
+     if (platform_bind_to_device(sock, ifname) < 0) {
+       logger(LOG_ERROR, "Failed to bind to upstream interface %s: %s", ifname, strerror(errno));
++      return -1;
+     }
+   }
++  return 0;
+ }
+ 
+ /* First configured name in order of priority, NULL if there is none */
+diff --git a/src/utils.h b/src/utils.h
+index 1c52e4f..31d9f0a 100644
+--- a/src/utils.h
++++ b/src/utils.h
+@@ -63,7 +63,7 @@ int set_socket_rcvbuf(int fd, int size);
+  * @param sock Socket file descriptor to bind
+  * @param ifname Interface name for binding (may be NULL)
+  */
+-void bind_to_upstream_interface(int sock, const char *ifname);
++int bind_to_upstream_interface(int sock, const char *ifname);
+ 
+ /**
+  * Select the appropriate upstream interface for FCC with priority logic

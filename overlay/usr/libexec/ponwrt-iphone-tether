@@ -1,0 +1,288 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Event-driven iOS USB pairing; no network configuration or user content.
+umask 077
+LC_ALL=C; export LC_ALL
+SYS=/sys/bus/usb/devices
+RUN=/var/run/ponwrt-iphone
+LOCKDOWN=/etc/lockdown
+SOCKET=/var/run/usbmuxd
+INIT=/etc/init.d/usbmuxd
+ID=/usr/bin/idevice_id
+PAIR=/usr/bin/idevicepair
+DAEMON=/usr/sbin/usbmuxd
+MAX_ATTEMPTS=10
+
+usb_key() { printf '%s\n' "$1" | grep -Eq '^[0-9]{1,3}-[0-9]{1,3}(\.[0-9]{1,3}){0,6}$'; }
+# A phone can initially expose only PTP. usbmuxd needs to discover and select
+# its mux configuration, so inspect the kernel's bounded descriptor copy too.
+# No USB config writes here: the native daemon handles configuration selection.
+descriptor_mux() {
+    lua - "$1" "$2" <<'LUA'
+local file = io.open(arg[1], "rb")
+if not file then os.exit(1) end
+local data = file:read(65537) or ""
+file:close()
+local n = #data
+local function b(p) return data:byte(p) end
+local function u16(p) return b(p) + 256 * b(p+1) end
+if n < 18 or n > 65536 or b(1) ~= 18 or b(2) ~= 1 or
+   u16(9) ~= 0x05ac or u16(11) ~= tonumber(arg[2],16) then os.exit(1) end
+local pos, configs, mux = 19, 0, false
+local seen = {}
+while pos <= n do
+    if n-pos+1 < 9 or b(pos) ~= 9 or b(pos+1) ~= 2 then os.exit(1) end
+    local len, value = u16(pos+2), b(pos+5)
+    if len < 9 or pos+len-1 > n or value == 0 or seen[value] then os.exit(1) end
+    seen[value] = true
+    configs = configs+1
+    local last, cur = pos+len, pos+9
+    while cur < last do
+        if cur+1 >= last then os.exit(1) end
+        local dlen, typ = b(cur), b(cur+1)
+        if dlen < 2 or cur+dlen > last or typ == 1 or typ == 2 then os.exit(1) end
+        if typ == 4 then
+            if dlen < 9 then os.exit(1) end
+            if b(cur+5)==0xff and b(cur+6)==0xfe and b(cur+7)==0x02 then mux=true end
+        end
+        cur=cur+dlen
+    end
+    pos=last
+end
+os.exit(mux and configs==b(18) and 0 or 1)
+LUA
+}
+iphone_candidate() {
+    local key="$1" p i product
+    usb_key "$key" || return 1
+    p="$SYS/$key"
+    [ "$(cat "$p/idVendor" 2>/dev/null)" = 05ac ] || return 1
+    # Same ordinary iOS product range and mux interface as pinned usbmuxd.
+    product=$(cat "$p/idProduct" 2>/dev/null)
+    case "$product" in 129[0-9a-f]|12a[0-9a-f]) ;; *) return 1;; esac
+    for i in "$p":*; do
+        [ "$(cat "$i/bInterfaceClass" 2>/dev/null)" = ff ] &&
+        [ "$(cat "$i/bInterfaceSubClass" 2>/dev/null)" = fe ] &&
+        [ "$(cat "$i/bInterfaceProtocol" 2>/dev/null)" = 02 ] && return 0
+    done
+    [ -r "$p/descriptors" ] && descriptor_mux "$p/descriptors" "$product"
+}
+scan() {
+    local p key
+    for p in "$SYS"/*; do
+        key=${p##*/}
+        iphone_candidate "$key" && printf '%s\n' "$key"
+    done
+}
+udid() {
+    local raw
+    [ -r "$SYS/$1/serial" ] || return 1
+    raw=$(tr ABCDEF abcdef < "$SYS/$1/serial" 2>/dev/null) || return 1
+    if printf '%s\n' "$raw" | grep -Eq '^[a-f0-9]{24}$'; then
+        raw="$(printf '%s' "$raw" | cut -c1-8)-$(printf '%s' "$raw" | cut -c9-24)"
+    fi
+    printf '%s\n' "$raw" | grep -Eq '^([a-f0-9]{40}|[a-f0-9]{8}-[a-f0-9]{16})$' || return 1
+    printf '%s' "$raw"
+}
+identity() {
+    local bus addr u
+    bus=$(cat "$SYS/$1/busnum" 2>/dev/null);addr=$(cat "$SYS/$1/devnum" 2>/dev/null)
+    printf '%s\n' "$bus:$addr" | grep -Eq '^[0-9]{1,3}:[0-9]{1,3}$' || return 1
+    u=$(udid "$1") || u=unknown
+    printf '%s:%s:%s' "$bus" "$addr" "$u"
+}
+root_dir() {
+    [ -d "$1" ] && [ ! -L "$1" ] &&
+    ls -ldn "$1" 2>/dev/null | awk '$1 ~ /^d/ && $3 == 0 {ok=1} END{exit !ok}'
+}
+private_run() {
+    [ -d "$RUN" ] || mkdir -m 700 "$RUN" 2>/dev/null || return 1
+    root_dir "$RUN" && chmod 700 "$RUN"
+}
+private_records() {
+    local f
+    [ -d "$LOCKDOWN" ] || mkdir -m 700 "$LOCKDOWN" 2>/dev/null || return 1
+    root_dir "$LOCKDOWN" && chmod 700 "$LOCKDOWN" || return 1
+    # Only metadata/permissions, never read any plist contents.
+    for f in "$LOCKDOWN"/*.plist; do
+        [ -e "$f" ] || [ -L "$f" ] || continue
+        [ -f "$f" ] && [ ! -L "$f" ] &&
+        ls -ldn "$f" 2>/dev/null | awk '$1 ~ /^-/ && $2 == 1 && $3 == 0 {ok=1} END{exit !ok}' || return 1
+        chmod 600 "$f" || return 1
+    done
+}
+tools() { [ -x "$DAEMON" ] && [ -x "$INIT" ] && [ -x "$ID" ] && [ -x "$PAIR" ] && command -v timeout >/dev/null && command -v flock >/dev/null; }
+running() { pidof usbmuxd >/dev/null 2>&1; }
+ready() { running && [ -S "$SOCKET" ] && [ ! -L "$SOCKET" ]; }
+state_get() {
+    PHASE=detecting; TRIES=0
+    [ -f "$RUN/$1.state" ] && [ ! -L "$RUN/$1.state" ] || return 0
+    [ "$(sed -n '1p' "$RUN/$1.state")" = "$2" ] || return 0
+    PHASE=$(sed -n '2p' "$RUN/$1.state");TRIES=$(sed -n '3p' "$RUN/$1.state")
+    case "$PHASE" in detecting|waiting_trust|unlock|trusted|denied|timeout|error) ;; *) PHASE=detecting;; esac
+    case "$TRIES" in ''|*[!0-9]*|???*) TRIES=0;; esac
+}
+state_put() {
+    # Generation guard prevents replug inheriting a stale pairing state.
+    iphone_candidate "$1" && [ "$(identity "$1")" = "$2" ] || return 0
+    printf '%s\n%s\n%s\n' "$2" "$3" "$4" > "$RUN/$1.state.new" &&
+        mv -f "$RUN/$1.state.new" "$RUN/$1.state"
+}
+attached_udid() {
+    local needle="$1" line
+    while IFS= read -r line; do
+        [ "$(printf '%s' "$line" | tr ABCDEF abcdef)" = "$needle" ] || continue
+        printf '%s\n' "$line" | grep -Eiq '^([a-f0-9]{40}|[a-f0-9]{8}-[a-f0-9]{16})$' || return 1
+        printf '%s' "$line";return 0
+    done
+    return 1
+}
+stop_owned() {
+    # Don't stop someone else's manually running daemon, or another iOS device.
+    [ -f "$RUN/daemon-owned" ] || return 0
+    [ -z "$(scan)" ] || return 0
+    if running; then timeout -k 2 8 "$INIT" stop >/dev/null 2>&1 || return 1; fi
+    rm -f "$RUN/daemon-owned"
+}
+clear_stale() {
+    local f key
+    for f in "$RUN"/*.state; do
+        [ -e "$f" ] || continue
+        key=${f##*/};key=${key%.state}
+        usb_key "$key" || continue
+        iphone_candidate "$key" || rm -f "$f"
+    done
+}
+pair_one() {
+    local key="$1" ident="$2" list="$3" target output rc phase
+    state_get "$key" "$ident"
+    case "$PHASE" in trusted|denied|timeout|error) return 0;; esac
+    [ "$TRIES" -lt "$MAX_ATTEMPTS" ] || { state_put "$key" "$ident" timeout "$TRIES";return 0; }
+    TRIES=$((TRIES+1))
+    target=$(udid "$key") && target=$(printf '%s\n' "$list" | attached_udid "$target") || {
+        [ "$TRIES" -lt "$MAX_ATTEMPTS" ] && phase=detecting || phase=timeout
+        state_put "$key" "$ident" "$phase" "$TRIES";return 1;
+    }
+    [ "$(identity "$key")" = "$ident" ] && iphone_candidate "$key" || return 1
+    # Existing record is validated before requesting trust again. Never unpair.
+    if [ -f "$LOCKDOWN/$target.plist" ]; then
+        output=$(timeout -k 1 5 "$PAIR" -u "$target" validate 2>&1);rc=$?
+        if [ "$rc" = 0 ]; then
+            private_records || { state_put "$key" "$ident" error "$TRIES";return 0; }
+            state_put "$key" "$ident" trusted "$TRIES";return 0
+        fi
+        case "$output" in
+            *'not paired with this host'*)
+                [ "$(identity "$key")" = "$ident" ] && iphone_candidate "$key" || return 1
+                output=$(timeout -k 1 5 "$PAIR" -u "$target" pair 2>&1);rc=$?;;
+        esac
+    else
+        output=$(timeout -k 1 5 "$PAIR" -u "$target" pair 2>&1);rc=$?
+    fi
+    private_records || { state_put "$key" "$ident" error "$TRIES";return 0; }
+    if [ "$rc" = 0 ]; then phase=trusted
+    else
+        case "$output" in
+            *'user denied the trust dialog'*) phase=denied;;
+            *'Please accept the trust dialog'*) phase=waiting_trust;;
+            *'passcode is set'*) phase=unlock;;
+            *'Pairing is not possible over this connection'*) phase=error;;
+            *) phase=waiting_trust;;
+        esac
+    fi
+    case "$phase" in trusted|denied|error) state_put "$key" "$ident" "$phase" "$TRIES";return 0;; esac
+    [ "$TRIES" -lt "$MAX_ATTEMPTS" ] || phase=timeout
+    state_put "$key" "$ident" "$phase" "$TRIES"
+    [ "$phase" = timeout ] && return 0
+    return 1
+}
+reconcile() {
+    local candidates key ident list busy round attempted=0
+    # Bounded per-attachment work. Duplicate events retain terminal phases.
+    for round in 1 2 3 4 5 6 7 8 9 10 11 12; do
+        clear_stale
+        candidates=$(scan)
+        if [ -z "$candidates" ]; then stop_owned;return; fi
+        if ! tools || ! private_records; then
+            for key in $candidates; do ident=$(identity "$key") && state_put "$key" "$ident" error 0;done
+            return
+        fi
+        if ! running && [ "$attempted" = 0 ]; then
+            attempted=1
+            : > "$RUN/daemon-owned"
+            timeout -k 2 8 "$INIT" start >/dev/null 2>&1 || {
+                rm -f "$RUN/daemon-owned"
+                for key in $candidates; do ident=$(identity "$key") && state_put "$key" "$ident" error 0;done
+                return
+            }
+        fi
+        list=
+        if ready; then
+            # Upstream chmods the record directory once at startup; restore the
+            # private mode and lock down the local-only socket before pairing.
+            chmod 600 "$SOCKET" && private_records || return
+            list=$(timeout -k 1 4 "$ID" -l 2>/dev/null) || list=
+        fi
+        busy=0
+        for key in $candidates; do
+            ident=$(identity "$key") || continue
+            pair_one "$key" "$ident" "$list" || busy=1
+        done
+        [ "$busy" = 1 ] || return
+        sleep 3
+    done
+}
+# Coalesce duplicate add/remove events with a short dispatch lock. Release
+# the worker lock while still holding the dispatch lock to avoid lost events.
+worker() {
+    exec 8>&-
+    while :; do
+        exec 8>"$RUN/dispatch.lock";flock -x 8 || return
+        rm -f "$RUN/pending";flock -u 8
+        reconcile
+        flock -x 8 || return
+        if [ -f "$RUN/pending" ]; then flock -u 8;continue;fi
+        flock -u 9;flock -u 8;return
+    done
+}
+event() {
+    local action="$1" path="$2" product="$3" key
+    case "$action" in add|remove) ;; *) return 0;; esac
+    case "$path" in /devices/*) ;; *) return 0;; esac
+    key=${path##*/};key=${key%%:*};usb_key "$key" || return 0
+    case "$(printf '%s' "$product" | tr ABCDEF abcdef)" in
+        5ac/129[0-9a-f]/*|05ac/129[0-9a-f]/*|5ac/12a[0-9a-f]/*|05ac/12a[0-9a-f]/*) ;;
+        *) [ "$action" = remove ] && [ -f "$RUN/$key.state" ] || return 0;;
+    esac
+    if [ "$action" = add ]; then iphone_candidate "$key" || return 0; fi
+    dispatch
+}
+# A single late boot enumeration catches phones whose early hotplug events
+# arrived before the daemon/helper was available. No polling when absent.
+boot_scan() {
+    [ -n "$(scan)" ] || return 0
+    dispatch
+}
+dispatch() {
+    tools && private_run || return 0
+    exec 8>"$RUN/dispatch.lock";flock -x 8 || return
+    : > "$RUN/pending"
+    exec 9>"$RUN/worker.lock"
+    if flock -n 9; then (worker) </dev/null >/dev/null 2>&1 & fi
+    flock -u 8
+}
+status() {
+    local key ident
+    for key in $(scan); do
+        if ! tools; then printf '%s error\n' "$key";continue;fi
+        ident=$(identity "$key") || continue
+        state_get "$key" "$ident"
+        printf '%s %s\n' "$key" "$PHASE"
+    done
+}
+case "$1:$#" in
+    event:4) event "$2" "$3" "$4";;
+    status:1) status;;
+    boot:1) boot_scan;;
+    *) exit 2;;
+esac

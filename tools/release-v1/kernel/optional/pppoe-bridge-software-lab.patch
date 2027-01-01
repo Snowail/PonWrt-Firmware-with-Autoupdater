@@ -1,0 +1,539 @@
+Subject: [PATCH] netfilter: experimental transparent PPPoE session software path
+
+Requires Graphite z13. Only a software flowtable, explicit session zones,
+exact logical-port and MAC/SID identity, no nested VLAN and no hardware
+claim. Preserve the PPPoE frame; disarm at discovery/PADT.
+
+---
+--- a/include/net/netfilter/nf_flow_table.h
++++ b/include/net/netfilter/nf_flow_table.h
+@@ -77,6 +77,7 @@
+ 
+ struct nf_flowtable {
+ 	unsigned int			flags;		/* readonly in datapath */
++	bool				bridge_pppoe_disarmed; /* one-way, recreate table */
+ 	int				priority;	/* control path (padding hole) */
+ 	struct rhashtable		rhashtable;	/* datapath, read-mostly members come first */
+ 
+--- /dev/null
++++ b/include/net/netfilter/nf_flow_bridge_pppoe.h
+@@ -0,0 +1,118 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef _NF_FLOW_BRIDGE_PPPOE_H
++#define _NF_FLOW_BRIDGE_PPPOE_H
++#include <linux/etherdevice.h>
++#include <linux/if_vlan.h>
++#include <linux/if_pppox.h>
++#include <linux/ip.h>
++#include <linux/ipv6.h>
++#include <linux/tcp.h>
++#include <linux/udp.h>
++#include <linux/ppp_defs.h>
++#include <net/ip.h>
++
++struct nf_flow_bridge_pppoe {
++	u16 sid;
++	__be16 proto;
++	u8 l4proto;
++	bool tcp_control;
++	u16 thoff;
++};
++
++/*
++ * The contract is a complete PPPoE session frame on a *logical* bridge
++ * port. A service VLAN is handled by its VLAN netdevice. Do not parse
++ * inline/metadata inner VLANs, discovery/control, fragmented, GSO or
++ * partial checksum traffic. Slow path remains the authoritative bridge.
++ */
++static inline bool
++nf_flow_bridge_pppoe_parse(const struct sk_buff *skb,
++			   struct nf_flow_bridge_pppoe *info)
++{
++	struct {
++		struct pppoe_hdr hdr;
++		__be16 ppp;
++	} __packed phbuf, *ph;
++	u16 plen;
++	unsigned int thoff;
++	u8 l4proto;
++
++	if (skb->protocol != htons(ETH_P_PPP_SES) ||
++	    skb_vlan_tag_present(skb) || skb_is_gso(skb) ||
++	    skb->ip_summed == CHECKSUM_PARTIAL ||
++	    skb->ip_summed == CHECKSUM_COMPLETE ||
++	    !skb_mac_header_was_set(skb) ||
++	    skb_mac_offset(skb) != -ETH_HLEN ||
++	    skb_network_offset(skb) != 0)
++		return false;
++
++	ph = skb_header_pointer(skb, 0, sizeof(phbuf), &phbuf);
++	if (!ph || ph->hdr.ver != 1 || ph->hdr.type != 1 ||
++	    ph->hdr.code || !ph->hdr.sid ||
++	    ph->hdr.sid == htons(0xffff))
++		return false;
++
++	plen = ntohs(ph->hdr.length);
++	/* No trimming: padding or inconsistent PPPoE lengths use bridge. */
++	if (plen < sizeof(ph->ppp) ||
++	    skb->len != sizeof(ph->hdr) + plen)
++		return false;
++
++	if (ph->ppp == htons(PPP_IP)) {
++		struct iphdr ipbuf, *ip;
++
++		ip = skb_header_pointer(skb, PPPOE_SES_HLEN, sizeof(ipbuf),
++					&ipbuf);
++		if (!ip || ip->version != 4 || ip->ihl != 5 ||
++		    ip_is_fragment(ip) ||
++		    ntohs(ip->tot_len) != plen - sizeof(ph->ppp))
++			return false;
++		info->proto = htons(ETH_P_IP);
++		l4proto = ip->protocol;
++		thoff = PPPOE_SES_HLEN + sizeof(*ip);
++	} else if (ph->ppp == htons(PPP_IPV6)) {
++		struct ipv6hdr ipbuf, *ip;
++
++		ip = skb_header_pointer(skb, PPPOE_SES_HLEN, sizeof(ipbuf),
++					&ipbuf);
++		if (!ip || ip->version != 6 ||
++		    ntohs(ip->payload_len) + sizeof(*ip) !=
++		    plen - sizeof(ph->ppp))
++			return false;
++		info->proto = htons(ETH_P_IPV6);
++		l4proto = ip->nexthdr;
++		thoff = PPPOE_SES_HLEN + sizeof(*ip);
++	} else {
++		return false;
++	}
++
++	if (l4proto == IPPROTO_TCP) {
++		struct tcphdr tcphp, *tcp;
++
++		tcp = skb_header_pointer(skb, thoff, sizeof(tcphp), &tcphp);
++		if (!tcp || tcp->doff < 5 ||
++		    thoff + tcp->doff * 4 > skb->len)
++			return false;
++		info->tcp_control = tcp->syn || tcp->fin || tcp->rst;
++	} else if (l4proto == IPPROTO_UDP) {
++		struct udphdr udphp, *udp;
++
++		info->tcp_control = false;
++		udp = skb_header_pointer(skb, thoff, sizeof(udphp), &udphp);
++		if (!udp || ntohs(udp->len) < sizeof(*udp) ||
++		    ntohs(udp->len) != skb->len - thoff)
++			return false;
++	} else {
++		return false;
++	}
++
++	if (!is_valid_ether_addr(eth_hdr(skb)->h_source) ||
++	    !is_valid_ether_addr(eth_hdr(skb)->h_dest))
++		return false;
++
++	info->sid = ntohs(ph->hdr.sid);
++	info->l4proto = l4proto;
++	info->thoff = thoff;
++	return true;
++}
++#endif
+--- a/include/linux/netfilter.h
++++ b/include/linux/netfilter.h
+@@ -70,6 +70,10 @@
+ struct nf_br_utils {
+ 	bool (*fdb_valid_dst)(const struct net_device *dev,
+ 			      const unsigned char *addr, u16 vid);
++	bool (*pppoe_path_valid)(const struct net_device *in,
++				 const struct net_device *out,
++				 const unsigned char *src,
++				 const unsigned char *dst);
+ };
+ 
+ extern const struct nf_br_utils __rcu *nf_br_utils_hook;
+--- a/net/bridge/br_nf_utils.c
++++ b/net/bridge/br_nf_utils.c
+@@ -23,8 +23,67 @@
+ 	return !f || READ_ONCE(f->dst) == p;
+ }
+ 
++/* More restrictive than the ordinary FDB GC: require an actual live
++ * destination and source entry, never treat an aged-out/missing FDB as OK.
++ * The caller observes RCU throughout and falls back without mutating skb.
++ */
++static bool nf_br_pppoe_fdb_match(struct net_bridge *br,
++				 const struct net_bridge_port *port,
++				 const unsigned char *addr)
++{
++	const struct net_bridge_fdb_entry *f = br_fdb_find_rcu(br, addr, 0);
++	unsigned long hold = READ_ONCE(br->topology_change) ?
++		READ_ONCE(br->forward_delay) : READ_ONCE(br->ageing_time);
++
++	if (!f || READ_ONCE(f->dst) != port ||
++	    test_bit(BR_FDB_LOCAL, &f->flags) ||
++	    test_bit(BR_FDB_LOCKED, &f->flags))
++		return false;
++	return test_bit(BR_FDB_STATIC, &f->flags) ||
++	       time_before(jiffies, READ_ONCE(f->updated) + hold);
++}
++
++static bool nf_br_pppoe_path_valid(const struct net_device *in,
++				   const struct net_device *out,
++				   const unsigned char *src,
++				   const unsigned char *dst)
++{
++	const struct net_bridge_port *p, *q, *iter;
++	struct net_bridge *br;
++	unsigned int n = 0;
++
++	p = br_port_get_check_rcu(in);
++	q = br_port_get_check_rcu(out);
++	if (!p || !q || p == q || p->br != q->br ||
++	    !netif_running(in) || !netif_running(out) ||
++	    !netif_carrier_ok(in) || !netif_carrier_ok(out) ||
++	    READ_ONCE(p->state) != BR_STATE_FORWARDING ||
++	    READ_ONCE(q->state) != BR_STATE_FORWARDING)
++		return false;
++
++	/* Any nonordinary per-port policy is handled by the bridge itself. */
++	if ((READ_ONCE(p->flags) | READ_ONCE(q->flags)) &
++	    ~(BR_LEARNING | BR_FLOOD | BR_MCAST_FLOOD | BR_BCAST_FLOOD |
++	      BR_PROMISC | BR_LEARNING_SYNC))
++		return false;
++
++	br = p->br;
++	if (br_opt_get(br, BROPT_VLAN_ENABLED) ||
++	    (READ_ONCE(br->dev->flags) & IFF_PROMISC))
++		return false;
++	list_for_each_entry_rcu(iter, &br->port_list, list)
++		if (++n > 2)
++			return false;
++	if (n != 2)
++		return false;
++
++	return nf_br_pppoe_fdb_match(br, p, src) &&
++	       nf_br_pppoe_fdb_match(br, q, dst);
++}
++
+ static const struct nf_br_utils nf_br_utils = {
+ 	.fdb_valid_dst	= nf_br_fdb_valid_dst,
++	.pppoe_path_valid = nf_br_pppoe_path_valid,
+ };
+ 
+ void br_nf_utils_init(void)
+--- a/net/netfilter/nf_flow_table_path.c
++++ b/net/netfilter/nf_flow_table_path.c
+@@ -19,6 +19,7 @@
+ #include <net/netfilter/nf_conntrack_core.h>
+ #include <net/netfilter/nf_conntrack_extend.h>
+ #include <net/netfilter/nf_flow_table.h>
++#include <net/netfilter/nf_flow_bridge_pppoe.h>
+ 
+ static enum flow_offload_xmit_type nft_xmit_type(struct dst_entry *dst)
+ {
+@@ -445,6 +446,99 @@
+ 	return 0;
+ }
+ 
++static bool nf_flow_bridge_pppoe_ct_match(const struct sk_buff *skb,
++				   const struct nf_flow_bridge_pppoe *info,
++				   const struct flow_offload_tuple *t)
++{
++	struct { __be16 src, dst; } pbuf, *ports;
++
++	if (t->l4proto != info->l4proto)
++		return false;
++	ports = skb_header_pointer(skb, info->thoff, sizeof(pbuf), &pbuf);
++	if (!ports || ports->src != t->src_port || ports->dst != t->dst_port)
++		return false;
++
++	if (info->proto == htons(ETH_P_IP)) {
++		struct iphdr ibuf, *ip;
++
++		ip = skb_header_pointer(skb, PPPOE_SES_HLEN, sizeof(ibuf),
++					&ibuf);
++		return ip && t->l3proto == AF_INET &&
++		       ip->saddr == t->src_v4.s_addr &&
++		       ip->daddr == t->dst_v4.s_addr;
++	} else {
++		struct ipv6hdr ibuf, *ip;
++
++		ip = skb_header_pointer(skb, PPPOE_SES_HLEN, sizeof(ibuf),
++					&ibuf);
++		return ip && t->l3proto == AF_INET6 &&
++		       ipv6_addr_equal(&ip->saddr, &t->src_v6) &&
++		       ipv6_addr_equal(&ip->daddr, &t->dst_v6);
++	}
++}
++
++static int
++nf_flow_bridge_pppoe_init(struct flow_offload *flow, const struct nft_pktinfo *pkt,
++			  enum ip_conntrack_dir dir, struct nft_flowtable *ft,
++			  const struct net_device *in, const struct net_device *out)
++{
++	const struct ethhdr *eth = eth_hdr(pkt->skb);
++	const struct nf_br_utils *utils;
++	struct nf_flow_bridge_pppoe info;
++	bool valid;
++	int d;
++
++	/* HW needs a proven ingress-aware SID/VID/MAC key and eviction.
++	 * This qualification candidate must not submit an unqualified rule.
++	 */
++	if (nf_flowtable_hw_offload(&ft->data) ||
++	    READ_ONCE(ft->data.bridge_pppoe_disarmed) ||
++	    nf_ct_zone_id(nf_ct_zone(flow->ct), dir) == NF_CT_DEFAULT_ZONE_ID ||
++	    nf_ct_zone_id(nf_ct_zone(flow->ct), !dir) !=
++	    nf_ct_zone_id(nf_ct_zone(flow->ct), dir) ||
++	    (flow->ct->status & IPS_NAT_MASK) ||
++	    !nf_flow_bridge_pppoe_parse(pkt->skb, &info) ||
++	    info.tcp_control)
++		return -EOPNOTSUPP;
++
++	if (!nf_flow_bridge_pppoe_ct_match(pkt->skb, &info,
++				   &flow->tuplehash[dir].tuple))
++		return -EOPNOTSUPP;
++
++	rcu_read_lock();
++	utils = rcu_dereference(nf_br_utils_hook);
++	valid = utils && utils->pppoe_path_valid &&
++		utils->pppoe_path_valid(in, out, eth->h_source, eth->h_dest);
++	rcu_read_unlock();
++	if (!valid)
++		return -EOPNOTSUPP;
++
++	/* Use the exact logical egress port (including its service VLAN
++	 * netdevice), never a physical lower device or generic FDB redirect.
++	 * PPPoE framing is not stripped or reconstructed.
++	 */
++	for (d = 0; d < FLOW_OFFLOAD_DIR_MAX; d++) {
++		struct flow_offload_tuple *t = &flow->tuplehash[d].tuple;
++		const struct net_device *src = d == dir ? in : out;
++		const struct net_device *dst = d == dir ? out : in;
++
++		t->iifidx = src->ifindex;
++		t->encap[0].id = info.sid;
++		t->encap[0].proto = htons(ETH_P_PPP_SES);
++		t->encap_num = 1;
++		t->mtu = dst->mtu;
++		t->out.ifidx = dst->ifindex;
++		t->out.hw_ifidx = dst->ifindex;
++		ether_addr_copy(t->out.h_source,
++				d == dir ? eth->h_source : eth->h_dest);
++		ether_addr_copy(t->out.h_dest,
++				d == dir ? eth->h_dest : eth->h_source);
++		t->xmit_type = FLOW_OFFLOAD_XMIT_DIRECT;
++	}
++
++	return 0;
++}
++
+ int flow_offload_bridge_init(struct flow_offload *flow,
+ 			     const struct nft_pktinfo *pkt,
+ 			     enum ip_conntrack_dir dir,
+@@ -462,6 +556,9 @@
+ 	out_dev = nft_out(pkt);
+ 	if (!out_dev || !nft_flowtable_find_dev(out_dev, ft))
+ 		return -1;
++
++	if (pkt->skb->protocol == htons(ETH_P_PPP_SES))
++		return nf_flow_bridge_pppoe_init(flow, pkt, dir, ft, in_dev, out_dev);
+ 
+ 	tuple =  &flow->tuplehash[!dir].tuple;
+ 
+--- a/net/netfilter/nft_flow_offload.c
++++ b/net/netfilter/nft_flow_offload.c
+@@ -16,6 +16,7 @@
+ #include <net/netfilter/nf_conntrack_core.h>
+ #include <net/netfilter/nf_conntrack_extend.h>
+ #include <net/netfilter/nf_flow_table.h>
++#include <net/netfilter/nf_flow_bridge_pppoe.h>
+ 
+ struct nft_flow_offload {
+ 	struct nft_flowtable	*flowtable;
+@@ -89,6 +90,14 @@
+ 	switch (ct->tuplehash[IP_CT_DIR_ORIGINAL].tuple.dst.protonum) {
+ 	case IPPROTO_TCP:
+ 		thoff = nft_thoff(pkt);
++		if (!routing && pkt->skb->protocol == htons(ETH_P_PPP_SES)) {
++			struct nf_flow_bridge_pppoe info;
++
++			if (!nf_flow_bridge_pppoe_parse(pkt->skb, &info) ||
++			    info.l4proto != IPPROTO_TCP || info.tcp_control)
++				goto out;
++			thoff = info.thoff;
++		}
+ 		if (thoff == 0)
+ 			goto out;
+ 		tcph = skb_header_pointer(pkt->skb, thoff, sizeof(_tcph),
+--- a/net/netfilter/nf_flow_table_inet.c
++++ b/net/netfilter/nf_flow_table_inet.c
+@@ -12,8 +12,19 @@
+ nf_flow_offload_inet_hook(void *priv, struct sk_buff *skb,
+ 			  const struct nf_hook_state *state)
+ {
++	struct nf_flowtable *flowtable = priv;
+ 	struct vlan_ethhdr *veth;
+ 	__be16 proto;
++
++	/* Session discovery/PADT invalidates all experimental PPPoE flows.
++	 * New admission is disarmed until this explicitly configured table is
++	 * destroyed and recreated with fresh conntrack session zones.
++	 */
++	if (flowtable->type->family == NFPROTO_BRIDGE &&
++	    skb->protocol == htons(ETH_P_PPP_DISC)) {
++		WRITE_ONCE(flowtable->bridge_pppoe_disarmed, true);
++		return NF_ACCEPT;
++	}
+ 
+ 	switch (skb->protocol) {
+ 	case htons(ETH_P_8021Q):
+--- a/net/netfilter/nf_flow_table_ip.c
++++ b/net/netfilter/nf_flow_table_ip.c
+@@ -14,6 +14,7 @@
+ #include <net/ip6_route.h>
+ #include <net/neighbour.h>
+ #include <net/netfilter/nf_flow_table.h>
++#include <net/netfilter/nf_flow_bridge_pppoe.h>
+ #include <net/netfilter/nf_conntrack_acct.h>
+ /* For layer 4 checksum field offset. */
+ #include <linux/tcp.h>
+@@ -360,6 +361,70 @@
+ 	return NF_STOLEN;
+ }
+ 
++static unsigned int
++nf_flow_bridge_pppoe_xmit(struct nf_flowtable *flow_table,
++			   struct flow_offload_tuple_rhash *tuplehash,
++			   struct sk_buff *skb,
++			   const struct nf_hook_state *state)
++{
++	const struct flow_offload_tuple *tuple = &tuplehash->tuple;
++	const struct ethhdr *eth = eth_hdr(skb);
++	const struct nf_br_utils *utils;
++	struct nf_flow_bridge_pppoe info;
++	struct flow_offload *flow;
++	struct nf_flow_xmit xmit;
++	bool valid;
++
++	/* Every check precedes skb modification. No decapsulation, NAT,
++	 * TTL decrement or synthetic PPPoE re-encapsulation.
++	 */
++	if (nf_flowtable_hw_offload(flow_table) ||
++	    !nf_flow_bridge_pppoe_parse(skb, &info) ||
++	    tuple->encap_num != 1 ||
++	    tuple->encap[0].proto != htons(ETH_P_PPP_SES) ||
++	    tuple->encap[0].id != info.sid ||
++	    tuple->iifidx != state->in->ifindex ||
++	    tuple->xmit_type != FLOW_OFFLOAD_XMIT_DIRECT ||
++	    !ether_addr_equal(eth->h_source, tuple->out.h_source) ||
++	    !ether_addr_equal(eth->h_dest, tuple->out.h_dest))
++		return NF_ACCEPT;
++
++	flow = container_of(tuplehash, struct flow_offload,
++			    tuplehash[tuple->dir]);
++	if (READ_ONCE(flow_table->bridge_pppoe_disarmed) || info.tcp_control ||
++	    (flow->ct->status & IPS_NAT_MASK)) {
++		flow_offload_teardown(flow);
++		return NF_ACCEPT;
++	}
++
++	xmit.outdev = dev_get_by_index_rcu(state->net, tuple->out.ifidx);
++	utils = rcu_dereference(nf_br_utils_hook);
++	valid = xmit.outdev && utils && utils->pppoe_path_valid &&
++		utils->pppoe_path_valid(state->in, xmit.outdev,
++					eth->h_source, eth->h_dest);
++	if (!valid) {
++		flow_offload_teardown(flow);
++		return NF_ACCEPT;
++	}
++
++	/* Logical Ethernet MTU includes the PPPoE overhead here. */
++	if (skb->len > min_t(unsigned int, tuple->mtu, xmit.outdev->mtu))
++		return NF_ACCEPT;
++
++	flow_offload_refresh(flow_table, flow, false);
++	if (flow_table->flags & NF_FLOWTABLE_COUNTER)
++		nf_ct_acct_update(flow->ct, tuple->dir,
++				  skb->len - PPPOE_SES_HLEN);
++
++	/* Rebuild only Ethernet header using saved exact MAC pair. The
++	 * outgoing VLAN netdev inserts the service tag if configured.
++	 */
++	xmit.source = tuple->out.h_source;
++	xmit.dest = tuple->out.h_dest;
++	skb_clear_tstamp(skb);
++	return nf_flow_queue_xmit(state->net, skb, &xmit);
++}
++
+ static struct flow_offload_tuple_rhash *
+ nf_flow_offload_lookup(struct nf_flowtable_ctx *ctx,
+ 		       struct nf_flowtable *flow_table, struct sk_buff *skb)
+@@ -447,9 +512,22 @@
+ 	struct rtable *rt;
+ 	int ret;
+ 
++	if (flow_table->type->family == NFPROTO_BRIDGE &&
++	    skb->protocol == htons(ETH_P_PPP_SES)) {
++		struct nf_flow_bridge_pppoe info;
++
++		if (!nf_flow_bridge_pppoe_parse(skb, &info) ||
++		    info.proto != htons(ETH_P_IP))
++			return NF_ACCEPT;
++	}
++
+ 	tuplehash = nf_flow_offload_lookup(&ctx, flow_table, skb);
+ 	if (!tuplehash)
+ 		return NF_ACCEPT;
++
++	if (flow_table->type->family == NFPROTO_BRIDGE &&
++	    skb->protocol == htons(ETH_P_PPP_SES))
++		return nf_flow_bridge_pppoe_xmit(flow_table, tuplehash, skb, state);
+ 
+ 	ret = nf_flow_offload_forward(&ctx, flow_table, tuplehash, skb);
+ 	if (ret < 0)
+@@ -757,9 +835,22 @@
+ 	struct rt6_info *rt;
+ 	int ret;
+ 
++	if (flow_table->type->family == NFPROTO_BRIDGE &&
++	    skb->protocol == htons(ETH_P_PPP_SES)) {
++		struct nf_flow_bridge_pppoe info;
++
++		if (!nf_flow_bridge_pppoe_parse(skb, &info) ||
++		    info.proto != htons(ETH_P_IPV6))
++			return NF_ACCEPT;
++	}
++
+ 	tuplehash = nf_flow_offload_ipv6_lookup(&ctx, flow_table, skb);
+ 	if (tuplehash == NULL)
+ 		return NF_ACCEPT;
++
++	if (flow_table->type->family == NFPROTO_BRIDGE &&
++	    skb->protocol == htons(ETH_P_PPP_SES))
++		return nf_flow_bridge_pppoe_xmit(flow_table, tuplehash, skb, state);
+ 
+ 	ret = nf_flow_offload_ipv6_forward(&ctx, flow_table, tuplehash, skb);
+ 	if (ret < 0)
+--- a/net/netfilter/nf_flow_table_core.c
++++ b/net/netfilter/nf_flow_table_core.c
+@@ -748,6 +748,7 @@
+ {
+ 	int err;
+ 
++	WRITE_ONCE(flowtable->bridge_pppoe_disarmed, false);
+ 	INIT_DELAYED_WORK(&flowtable->gc_work, nf_flow_offload_work_gc);
+ 	flow_block_init(&flowtable->flow_block);
+ 	init_rwsem(&flowtable->flow_block_lock);
+--- a/drivers/net/ethernet/airoha/airoha_ppe.c
++++ b/drivers/net/ethernet/airoha/airoha_ppe.c
+@@ -2392,6 +2392,11 @@
+ 		case FLOW_ACTION_VLAN_POP:
+ 			break;
+ 		case FLOW_ACTION_PPPOE_PUSH:
++			/* The known hardware PPPoE action carries an egress SID,
++			 * not a proven ingress match. No transparent bridge claim.
++			 */
++			if (rule->is_bridge)
++				return -EOPNOTSUPP;
+ 			if (data.pppoe.num == 1 || data.vlan.num == 2)
+ 				return -EOPNOTSUPP;
+ 

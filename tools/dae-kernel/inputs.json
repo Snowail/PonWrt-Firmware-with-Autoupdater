@@ -1,0 +1,8 @@
+{
+  "dae_stable": "v2.1.3",
+  "dae_commit": "0d85246c7aec30ca02bf82fcae213587f162de5c",
+  "official_openwrt_packages_commit": "e28378fe188d5b4edfc1d4be2e5f933df3396789",
+  "vmlinux_btf_builtin_recipe_sha256": "fbf8c0b3a034617f196ba8fbc40ade26ff89fc93a8b60d3e0bc635ed58c3071d",
+  "ponwrt_pin": "c2dec6dfb81255ba739eec13f186573318316fb8",
+  "pahole": "1.31"
+}

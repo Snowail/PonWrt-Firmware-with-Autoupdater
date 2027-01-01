@@ -1,0 +1,4 @@
+#!/bin/sh
+umask 077
+# Only exact historical unmodified stock templates may be upgraded.
+/usr/bin/flock -n -o /var/lock/ponwrt-doona-rpc.lock /usr/bin/lua5.1 /usr/libexec/ponwrt-doona.lua repair_default

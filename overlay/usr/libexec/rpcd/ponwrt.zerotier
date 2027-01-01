@@ -1,0 +1,9 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+umask 077
+case "$1:$2" in
+ list:) echo '{"status":{},"preview":{"request":"String"},"apply":{"request":"String","expect":"String"},"confirm":{"token":"String"},"rollback":{"token":"String"}}';;
+ call:status|call:preview|call:apply|call:confirm|call:rollback)
+  exec /usr/bin/flock -n -o /var/lock/ponwrt-zerotier.lock /usr/bin/lua5.1 /usr/libexec/ponwrt-zerotier.lua "$2";;
+ *) exit 1;;
+esac

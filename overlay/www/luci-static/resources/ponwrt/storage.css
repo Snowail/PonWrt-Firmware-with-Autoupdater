@@ -1,0 +1,48 @@
+.pg-storage-device{min-width:0;padding:.9rem 0;border-bottom:1px solid color-mix(in srgb,currentColor 12%,transparent);display:grid;gap:.36rem}
+.pg-storage-device:last-child{border-bottom:0;padding-bottom:.2rem}
+.pg-storage-device-head,.pg-storage-mount{display:flex;gap:.8rem;align-items:center;justify-content:space-between;min-width:0}
+.pg-storage-device-head>div,.pg-storage-mount>div{min-width:0}
+.pg-storage-device small,.pg-storage-mount small{display:block;font-size:.82rem;opacity:.72;overflow-wrap:anywhere}
+.pg-storage-mount{padding:.5rem 0 .2rem 1.8rem}
+.pg-storage-mount strong{display:block;overflow-wrap:anywhere;font-weight:500}
+.pg-storage-note,.pg-storage-empty{overflow-wrap:anywhere;opacity:.82;font-size:.9rem}
+.pg-storage-device-head>.pg-state-chip,.pg-storage-mount>.btn{flex:0 0 auto}
+.pg-basic-storage-map{min-width:0;max-width:100%}
+.pg-basic-storage-map .cbi-section{border:0;background:transparent;padding:0!important}
+.pg-basic-storage-map .td{overflow-wrap:anywhere;white-space:normal}
+@media(max-width:600px){.pg-storage-device-head,.pg-storage-mount{align-items:flex-start;flex-wrap:wrap}.pg-storage-mount{padding-left:0}.pg-storage-device-head .pg-state-chip{margin-left:1.8rem}}
+
+.pg-storage-devices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:.7rem}
+.pg-storage-devices>.pg-storage-device{padding:.72rem .8rem;background:color-mix(in srgb,currentColor 4%,transparent);border:1px solid color-mix(in srgb,currentColor 8%,transparent);border-radius:8px;align-self:stretch;align-content:start}
+.pg-storage-devices>.pg-storage-note,.pg-storage-devices>.pg-storage-empty{grid-column:1/-1}
+.pg-storage-devices .pg-storage-mount{padding:.45rem 0 0;border-top:1px solid color-mix(in srgb,currentColor 10%,transparent)}
+@media(max-width:850px){.pg-storage-devices{grid-template-columns:minmax(0,1fr)}}
+
+.pg-disk-card-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,28rem),1fr));gap:.8rem}
+.pg-disk-card{display:grid;gap:.65rem;min-width:0;padding:.8rem;background:var(--pg-surface2);border-radius:8px;border:1px solid var(--pg-stroke)}
+.pg-disk-head,.pg-disk-part,.pg-disk-status,.pg-disk-actions{display:flex;align-items:center;justify-content:space-between;gap:.65rem;flex-wrap:wrap}
+.pg-disk-head>div,.pg-disk-part>div{min-width:0}.pg-disk-head small,.pg-disk-part small{display:block;color:var(--pg-muted);overflow-wrap:anywhere;font-size:.79rem;margin-top:.22rem}
+.pg-disk-ribbon{position:relative;height:1rem;width:100%;overflow:hidden;border-radius:5px;background:color-mix(in srgb,currentColor 10%,transparent)}
+.pg-disk-segment{position:absolute;height:100%;top:0;background:var(--pg-direct);border-right:1px solid var(--pg-surface2)}.pg-disk-segment[data-part="1"]{background:var(--pg-ppe)}.pg-disk-segment[data-part="2"]{background:var(--pg-cpu)}
+.pg-disk-part{border-top:1px solid var(--pg-line);padding-top:.5rem}.pg-disk-note{font-size:.84rem;color:var(--pg-muted);line-height:1.5;overflow-wrap:anywhere}.pg-disk-danger{color:var(--error-color-high);font-weight:550;line-height:1.5}
+.pg-disk-job:empty{display:none}.pg-disk-status{margin-bottom:.65rem;padding:.65rem .8rem;background:var(--pg-surface2);border-radius:8px}.pg-disk-status .pg-disk-note{flex:1 0 100%}
+.pg-disk-confirm-info{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}.pg-disk-confirm-info>*{min-width:0;overflow-wrap:anywhere}
+.pg-disk-layout-editor,.pg-disk-preview{display:grid;gap:.5rem}.pg-disk-layout-row{display:grid;grid-template-columns:2rem minmax(6rem,1fr) minmax(8rem,1fr) auto;gap:.5rem;align-items:end;padding:.5rem 0;border-top:1px solid var(--pg-line)}
+.pg-disk-layout-row input,.pg-disk-layout-row select{width:100%;min-width:0}.pg-disk-preview>div{display:flex;align-items:center;justify-content:space-between;gap:.6rem;padding:.35rem;border-top:1px solid var(--pg-line)}
+@media(max-width:850px){.pg-disk-card-grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:520px){.pg-disk-layout-row{grid-template-columns:1.6rem minmax(0,1fr)}.pg-disk-layout-row>.pg-field,.pg-disk-layout-row>.pg-ui-button{grid-column:2}.pg-disk-confirm-info{grid-template-columns:minmax(0,1fr)}}
+
+/* Each physical device has a single card; partition rows carry mounted
+ * state and maintenance controls without replicating the disk above. */
+.pg-disk-part.pg-storage-device{display:grid;gap:.36rem;padding:.65rem 0 0;border-bottom:0}
+.pg-disk-part-top{display:flex;gap:.65rem;align-items:center;justify-content:space-between;flex-wrap:wrap;min-width:0}
+.pg-disk-part-top>div:first-child{flex:1;min-width:8rem}
+.pg-disk-part-top>button{flex:0 0 auto}
+.pg-disk-part-info{display:grid;gap:.3rem;min-width:0}
+.pg-disk-part-info .pg-storage-mount{padding:.45rem 0 0;border-top:1px solid var(--pg-line)}
+
+/* Actual asynchronous disk worker reports queued/working, not bytes written.
+ * Native indeterminate progress avoids presenting invented percentages. */
+.pg-disk-progress{display:block;flex:1 0 100%;height:.42rem;max-width:100%;border:0;border-radius:6px;overflow:hidden;accent-color:var(--pg-ppe);background:var(--pg-line)}
+.pg-disk-progress::-webkit-progress-bar{background:var(--pg-line);border-radius:6px}
+.pg-disk-progress::-webkit-progress-value{background:var(--pg-ppe);border-radius:6px}

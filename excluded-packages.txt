@@ -1,6 +1,3 @@
-luci-app-ddns*
-luci-i18n-ddns-*
-ddns-scripts*
 ddns-go
 luci-app-frpc
 luci-i18n-frpc-*
@@ -10,7 +7,6 @@ luci-i18n-frps-*
 frps
 luci-app-wol
 luci-i18n-wol-*
-etherwake
 wakeonlan
 luci-app-samba4
 luci-i18n-samba4-*
@@ -18,3 +14,19 @@ samba4-server
 nlbwmon
 luci-app-nlbwmon
 luci-i18n-nlbwmon-*
+
+# Optional userspace, not included in core firmware. Normal APK feeds remain.
+adguardhome
+luci-app-adguardhome
+luci-i18n-adguardhome-*
+tailscale
+luci-app-tailscale-community
+luci-i18n-tailscale-community-*
+luci-app-openclash
+luci-i18n-openclash-*
+ruby
+ruby-*
+libruby*
+lucky
+luci-app-lucky
+luci-i18n-lucky-*

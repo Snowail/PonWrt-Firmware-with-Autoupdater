@@ -1,0 +1,7 @@
+{
+ "luci-app-ponwrt-geodata": {
+  "description":"Read and explicitly update DAE GeoIP / GeoSite",
+  "read":{"ubus":{"ponwrt.geodata":["status"]}},
+  "write":{"ubus":{"ponwrt.geodata":["update"]}}
+ }
+}

@@ -1,0 +1,10 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+umask 077
+case "$1:$2" in
+ list:) exec /usr/bin/lua5.1 /usr/libexec/ponwrt-tv.lua rpc list ;;
+ call:status) exec /usr/bin/lua5.1 /usr/libexec/ponwrt-tv.lua rpc status ;;
+ call:enable|call:disable|call:ott_preview|call:ott_commit|call:ott_clear)
+  exec flock -x -o /var/lock/ponwrt-tv-admin.lock /usr/bin/lua5.1 /usr/libexec/ponwrt-tv.lua rpc "$2" ;;
+ *) exit 1;;
+esac

@@ -1,0 +1,6 @@
+{
+  "admin/ponwrt/basic/network/wan": {"title":"宽带接入","order":10,"action":{"type":"view","path":"ponwrt/basic/network/wan"},"depends":{"acl":["luci-app-ponwrt-basic-wan"],"uci":{"network":true}}},
+  "admin/ponwrt/basic/network/lan": {"title":"局域网设置","order":20,"action":{"type":"view","path":"ponwrt/basic/network/lan"},"depends":{"acl":["luci-mod-network-config"],"uci":{"network":true,"dhcp":true}}},
+  "admin/ponwrt/basic/network/dns": {"title":"DNS 设置","order":30,"action":{"type":"view","path":"ponwrt/basic/network/dns"},"depends":{"acl":["luci-mod-network-dns","luci-mod-network-config"],"uci":{"dhcp":true,"network":true}}},
+  "admin/ponwrt/basic/network/firewall": {"title":"防火墙与端口转发","order":40,"action":{"type":"view","path":"ponwrt/basic/network/firewall"},"depends":{"acl":["luci-app-firewall","luci-mod-network-config"],"uci":{"firewall":true,"network":true}}}
+}

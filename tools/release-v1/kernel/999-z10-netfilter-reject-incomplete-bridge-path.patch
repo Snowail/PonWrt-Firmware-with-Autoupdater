@@ -1,0 +1,31 @@
+Subject: [PATCH] netfilter: reject incomplete bridge forwarding paths
+
+Return to ordinary forwarding if the bridge path exceeds the encapsulation
+array or contains an unsupported element. The routed path already propagates
+the path walk error; the 6.18 bridge caller must check it too.
+---
+--- a/net/netfilter/nf_flow_table_path.c
++++ b/net/netfilter/nf_flow_table_path.c
+@@ -161,10 +161,8 @@
+ 				info->ingress_vlans |= BIT(info->num_encaps - 1);
+ 				break;
+ 			case DEV_PATH_BR_VLAN_KEEP_HW:
+-				if (info->num_encaps >= NF_FLOW_TABLE_ENCAP_MAX) {
+-					info->indev = NULL;
+-					break;
+-				}
++				if (info->num_encaps >= NF_FLOW_TABLE_ENCAP_MAX)
++					return -1;
+ 				info->ingress_vlans |= BIT(info->num_encaps);
+ 				info->encap[info->num_encaps].id = path->bridge.vlan_id;
+ 				info->encap[info->num_encaps].proto = path->bridge.vlan_proto;
+@@ -371,7 +369,8 @@
+ 	if (dev_fill_bridge_path(&ctx, &stack) < 0)
+ 		return -1;
+ 
+-	nft_dev_path_info(&stack, &info, dst_ha, &ft->data);
++	if (nft_dev_path_info(&stack, &info, dst_ha, &ft->data) < 0)
++		return -1;
+ 
+ 	if (!info.indev || info.indev != dst_dev)
+ 		return -1;

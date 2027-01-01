@@ -1,0 +1,64 @@
+'use strict';
+'require baseclass';
+'require ui';
+'require ponwrt.page as page';
+'require ponwrt.maintenance as m';
+// Reviewed native controller methods, map instances, validation and modal callbacks
+// remain authoritative. The root and direct section nodes are moved, never cloned.
+const {tr:t,el,header,card,layout,actions,authorizedAction:link}=m;
+const designs={
+ system:{title:['系统与时间','System & time'],desc:['管理设备名称、系统时间、日志与语言。','Manage device identity, time synchronization and local NTP; advanced logging and language have separate groups.'],tasks:[['设备、时间与环境','Identity, time and environment','普通模式与专业模式共享配置；本地 NTP 重定向需要先保存经过核验的接口。','Basic and Pro share the same configuration. Save a validated LAN binding before enabling NTP redirection.']],links:[['查看系统日志','System logs','admin/status/logs','log']]},
+ password:{title:['修改登录密码','Change login password'],desc:['更新管理账户的密码。保留原生账户选择、当前密码校验及密码策略。','Change the administration account password, with native account selection, current-password verification and password policy.'],tasks:[['安全修改凭据','Change credentials securely','新凭据会影响后续管理登录。','New credentials affect future management sign-ins.']],links:[['管理与安全','Administration & security','admin/system/admin','shield']]},
+ pwpolicy:{title:['密码策略','Password policy'],desc:['为管理账户设置原生密码规则。','Set the native password rules for administration accounts.'],tasks:[['密码要求','Password requirements','','']],links:[['修改密码','Change password','admin/system/admin/password','shield']]},
+ dropbear:{title:['SSH 访问','SSH access'],desc:['配置 SSH 监听和认证。修改登录方式前，建议先验证新连接。','Configure SSH listeners and authentication. Test a new connection before changing login settings.'],tasks:[['SSH 服务实例','SSH service instances','谨防关闭管理通路。','Avoid locking out your management access.']],links:[['授权密钥','Authorized keys','admin/system/admin/sshkeys','shield']]},
+ uhttpd:{title:['Web 管理访问','Web administration access'],desc:['配置 Web 访问设置；重新配置监听或协议可能中断会话。','Configure Web management settings; listener or protocol changes may interrupt the session.'],tasks:[['HTTP / HTTPS','HTTP / HTTPS','','']],links:[['管理与安全','Administration & security','admin/system/admin','shield']]},
+ mounts:{title:['存储与挂载','Storage & mounts'],desc:['查看实际块设备和挂载点，管理 fstab 与文件系统挂载。','Inspect actual block devices and mount points, and manage fstab and filesystem mounts.'],tasks:[['存储状态','Storage status','',''],['挂载配置','Mount configuration','不要卸载正作为系统 overlay 使用的设备。','Do not unmount a device providing the system overlay.']],links:[['USB 扩展','USB & storage','admin/system/usb','usb']]},
+ leds:{title:['指示灯管理','LEDs'],desc:['仅呈现设备实际可用的 LED 与触发器。','Only available hardware LEDs and triggers are shown.'],tasks:[['LED 触发器','LED triggers','','']],links:[]},
+ flash:{title:['备份与更新','Backup & update'],desc:['检查固件更新、备份和恢复配置，维护引导程序。','Discover safe updates first; keep backup, restore, firmware upload and bootloader maintenance separate.'],tasks:[['配置备份、恢复与手动刷写','Backup, restore and manual firmware','刷写或恢复前，请备份重要配置。','Back up important configuration; upload and restore retain native checks and confirmation.'],['备份文件清单','Backup file selection','','']],links:[['软件包管理','Package manager','admin/system/package-manager','box']]},
+ packages:{title:['软件包','Packages'],desc:['查看剩余闪存、已安装软件包，更新索引并安装所需软件。','Check available flash space, installed packages and updates. Install the packages you need.'],tasks:[['空间与软件源','Space and repositories','软件包和固件更新复用同一个 HTTP 代理。','Package and firmware updates use the same HTTP proxy.'],['软件包目录','Package catalog','','']],links:[['软件源公钥','Repository public keys','admin/system/admin/repokeys','shield'],['界面兼容性','UI compatibility','admin/system/compatibility','box']]}
+};
+async function adapt(node,kind){
+ const spec=designs[kind];
+ if(!node||!spec)throw new Error('Unsupported integrated system page');
+ const tree=await ui.menu.load().catch(()=>null);
+ const links=actions(...(spec.links||[]).map(([z,e,path,ico])=>tree?link(tree,t(z,e),path,ico):null));
+ // A fragment must be retained temporarily as an element for layout.
+ const map=node.nodeType===11?el('div',{},node):node;
+ const title=map.querySelector(':scope > h2, :scope > h1');
+ if(title)title.remove();
+ const descr=map.querySelector(':scope > .cbi-map-descr');
+ if(descr)descr.remove();
+ if(kind==='flash'){
+  const update=map.querySelector(':scope > #ponwrt-update'),boot=map.querySelector(':scope > #ponwrt-uboot');
+  if(update){const n=card(t('在线固件更新','Online firmware update'),t('根据匹配机型、固定版本和签名校验获取更新。','Retrieve a board-matched, versioned, verified firmware update.'),update);map.insertBefore(n,map.firstChild);}
+  // The U-Boot implementation renders a guarded status/backup (never a fake flash button).
+  if(boot)map.append(card(t('引导程序保护','Bootloader protection'),t('按严格的设备和分区识别决定是否允许备份。','Backup is available only after strict board and partition identification.'),boot));
+ }
+ if(kind==='packages'){
+  // Keep native tab selectors adjacent to package tables and preserve callback wiring.
+  const tab=map.querySelector(':scope > ul.mode');
+  const sections=Array.from(map.children).filter(x=>x.matches('.cbi-section'));
+  const place=document.createComment('package controls slot');
+  if(sections[0])sections[0].replaceWith(place);
+  if(sections[0]){
+   const task=spec.tasks[0],box=card(t(task[0],task[1]),t(task[2],task[3]),sections[0]);
+   if(place.parentNode)place.replaceWith(box);else map.insertBefore(box,tab||map.firstChild);
+  }
+  if(sections[1]&&tab){const group=card(t('软件包目录','Package catalog'),'',[tab,sections[1]]);map.append(group);}
+ }else{
+  const sections=Array.from(map.children).filter(n=>n.matches('.cbi-section,.cbi-section-node'));
+  sections.forEach((s,i)=>{
+   const v=spec.tasks[Math.min(i,spec.tasks.length-1)];
+   const marker=document.createComment('integrated task section');s.replaceWith(marker);
+   marker.replaceWith(card(t(v[0],v[1]),i===0?t(v[2],v[3]):'',s));
+  });
+ }
+ return layout(header(t(spec.title[0],spec.title[1]),t(spec.desc[0],spec.desc[1]),links),map);
+}
+function present(spec,kind){
+ if(typeof spec.render!=='function')throw new Error('Expected native view render');
+ const render=spec.render;
+ spec.render=async function(...args){return adapt(await render.apply(this,args),kind);};
+ return spec;
+}
+return baseclass.extend({present,adapt});

@@ -1,0 +1,147 @@
+--- a/drivers/net/ethernet/airoha/airoha_eth.h
++++ b/drivers/net/ethernet/airoha/airoha_eth.h
+@@ -842,6 +842,10 @@
+ 	AIROHA_PON_DIAG_BIND_INGRESS,
+ 	AIROHA_PON_DIAG_BIND_CFG,
+ 	AIROHA_PON_DIAG_BIND_RX_SHAPE,
++	AIROHA_PON_DIAG_BIND_RX_NONLINEAR_SEEN,
++	AIROHA_PON_DIAG_BIND_RX_GSO,
++	AIROHA_PON_DIAG_BIND_RX_NONLINEAR_REJECT,
++	AIROHA_PON_DIAG_BIND_RX_OTHER,
+ 	AIROHA_PON_DIAG_BIND_RX_TUPLE,
+ 	AIROHA_PON_DIAG_BIND_NOT_UNIQUE_NEW,
+ 	AIROHA_PON_DIAG_BIND_COMMIT_FAIL,
+--- a/drivers/net/ethernet/airoha/airoha_ppe.c
++++ b/drivers/net/ethernet/airoha/airoha_ppe.c
+@@ -1561,6 +1561,32 @@
+ 		atomic64_inc(&f->diag[dir - 1][stage]);
+ }
+ 
++/* The normal GDM RX check runs before napi_gro_receive(). Non-linear
++ * upstream data may be a single frame scattered across QDMA descriptors.
++ * Do not use GSO aggregates or scattered downstream PON GEM metadata.
++ */
++static enum airoha_pon_diag_stage
++airoha_acnt_pon_rx_shape(struct sk_buff *skb, bool down)
++{
++	int macoff;
++
++	if (skb_is_gso(skb))
++		return AIROHA_PON_DIAG_BIND_RX_GSO;
++	if (down && skb_is_nonlinear(skb))
++		return AIROHA_PON_DIAG_BIND_RX_NONLINEAR_REJECT;
++	if (!skb_mac_header_was_set(skb) || !skb->dev ||
++	    !net_eq(dev_net(skb->dev), &init_net))
++		return AIROHA_PON_DIAG_BIND_RX_OTHER;
++	macoff = skb_mac_offset(skb);
++	/* This MAC header was pulled by eth_type_trans(). Validate its
++	 * entire extent before skb_copy_bits may read negative headroom.
++	 */
++	if (macoff < -(int)skb_headroom(skb) ||
++	    macoff > (int)skb_headlen(skb) - ETH_HLEN)
++		return AIROHA_PON_DIAG_BIND_RX_OTHER;
++	return AIROHA_PON_DIAG_MAX;
++}
++
+ static bool airoha_acnt_pon_rx_tuple(struct sk_buff *skb,
+ 				     const struct airoha_acnt_pon_fixture *f,
+ 				     const struct airoha_foe_ipv4_tuple *orig,
+@@ -1568,27 +1594,27 @@
+ {
+ 	const struct airoha_acnt_pon_target *t = &f->target;
+ 	const struct airoha_acnt_pon_path *p = &f->path;
+-	const struct ethhdr *eh;
++	struct ethhdr eh;
+ 	struct vlan_hdr vh;
+ 	struct iphdr ip;
+ 	u8 ph[PPPOE_SES_HLEN], ports[4];
+ 	int offset, plen = 0;
+ 	__be16 proto;
+ 
+-	if (!skb_mac_header_was_set(skb) || !skb->dev ||
+-	    !net_eq(dev_net(skb->dev), &init_net) ||
+-	    skb_is_nonlinear(skb) || skb_is_gso(skb))
+-		return false;
+-	eh = eth_hdr(skb);
+-	offset = skb_mac_offset(skb) + ETH_HLEN;
++	if (airoha_acnt_pon_rx_shape(skb, down) != AIROHA_PON_DIAG_MAX)
++		return false;
++	offset = skb_mac_offset(skb);
++	if (skb_copy_bits(skb, offset, &eh, sizeof(eh)))
++		return false;
++	offset += ETH_HLEN;
+ 	if (offset < 0 || offset > skb->len)
+ 		return false;
+-	proto = eh->h_proto;
++	proto = eh.h_proto;
+ 	if (down) {
+ 		if (!pon_rx || gem != p->gem ||
+ 		    skb->dev->ifindex != p->pon_ifindex ||
+-		    !ether_addr_equal(eh->h_source, p->peer_mac) ||
+-		    !ether_addr_equal(eh->h_dest, p->local_mac) ||
++		    !ether_addr_equal(eh.h_source, p->peer_mac) ||
++		    !ether_addr_equal(eh.h_dest, p->local_mac) ||
+ 		    proto != htons(ETH_P_8021Q) ||
+ 		    skb_copy_bits(skb, offset, &vh, sizeof(vh)) ||
+ 		    (ntohs(vh.h_vlan_TCI) & VLAN_VID_MASK) != p->vlan ||
+@@ -1605,7 +1631,7 @@
+ 			return false;
+ 		offset += PPPOE_SES_HLEN;
+ 	} else if (pon_rx || proto != htons(ETH_P_IP) ||
+-		   !ether_addr_equal(eh->h_source, t->host_mac)) {
++		   !ether_addr_equal(eh.h_source, t->host_mac)) {
+ 		return false;
+ 	}
+ 
+@@ -1616,7 +1642,7 @@
+ 	    ntohl(ip.daddr) != orig->dest_ip ||
+ 	    ntohs(ip.tot_len) < sizeof(ip) +
+ 		(t->proto == IPPROTO_TCP ? 20 : 8) ||
+-	    offset + ntohs(ip.tot_len) > skb->len ||
++	    offset > skb->len || ntohs(ip.tot_len) > skb->len - offset ||
+ 	    (down && plen != ntohs(ip.tot_len)))
+ 		return false;
+ 	if (skb_copy_bits(skb, offset + sizeof(ip), ports, sizeof(ports)))
+@@ -1634,6 +1660,7 @@
+ 	struct airoha_gdm_dev *ingress;
+ 	unsigned int i;
+ 	u8 diag_dir = airoha_pon_diag_dir(f, &e->data);
++	enum airoha_pon_diag_stage shape;
+ 
+ 	airoha_pon_diag_note(f, diag_dir, AIROHA_PON_DIAG_BIND_SEEN);
+ 
+@@ -1670,11 +1697,18 @@
+ 			return false;
+ 		}
+ 	}
++	if (skb_is_nonlinear(skb))
++		airoha_pon_diag_note(f, diag_dir,
++				     AIROHA_PON_DIAG_BIND_RX_NONLINEAR_SEEN);
++	shape = airoha_acnt_pon_rx_shape(skb, e->acnt_pon_dir == 2);
++	if (shape != AIROHA_PON_DIAG_MAX) {
++		airoha_pon_diag_note(f, diag_dir, AIROHA_PON_DIAG_BIND_RX_SHAPE);
++		airoha_pon_diag_note(f, diag_dir, shape);
++		return false;
++	}
+ 	if (!airoha_acnt_pon_rx_tuple(skb, f, &e->data.ipv4.orig_tuple,
+ 				       e->acnt_pon_dir == 2, pon_rx, gem)) {
+-		airoha_pon_diag_note(f, diag_dir,
+-			(skb_is_nonlinear(skb) || skb_is_gso(skb)) ?
+-			AIROHA_PON_DIAG_BIND_RX_SHAPE : AIROHA_PON_DIAG_BIND_RX_TUPLE);
++		airoha_pon_diag_note(f, diag_dir, AIROHA_PON_DIAG_BIND_RX_TUPLE);
+ 		return false;
+ 	}
+ 	return true;
+--- a/drivers/net/ethernet/airoha/airoha_ppe_debugfs.c
++++ b/drivers/net/ethernet/airoha/airoha_ppe_debugfs.c
+@@ -363,6 +363,10 @@
+ 				[AIROHA_PON_DIAG_BIND_INGRESS] = "bind_ingress",
+ 				[AIROHA_PON_DIAG_BIND_CFG] = "bind_cfg",
+ 				[AIROHA_PON_DIAG_BIND_RX_SHAPE] = "bind_rx_shape",
++				[AIROHA_PON_DIAG_BIND_RX_NONLINEAR_SEEN] = "bind_rx_nonlinear_seen",
++				[AIROHA_PON_DIAG_BIND_RX_GSO] = "bind_rx_gso",
++				[AIROHA_PON_DIAG_BIND_RX_NONLINEAR_REJECT] = "bind_rx_nonlinear_reject",
++				[AIROHA_PON_DIAG_BIND_RX_OTHER] = "bind_rx_other",
+ 				[AIROHA_PON_DIAG_BIND_RX_TUPLE] = "bind_rx_tuple",
+ 				[AIROHA_PON_DIAG_BIND_NOT_UNIQUE_NEW] = "bind_not_unique_new",
+ 				[AIROHA_PON_DIAG_BIND_COMMIT_FAIL] = "bind_commit_fail",

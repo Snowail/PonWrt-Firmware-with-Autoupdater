@@ -1,0 +1,22 @@
+#!/usr/bin/lua5.1
+local J,F,G=require('luci.jsonc'),require('nixio.fs'),require('luci.ponwrt_dae_guard')
+local function reply(ok,err) print(J.stringify({ok=ok,error=err,required=G.rule})) end
+if arg[1]=='list' then print('{"check":{"path":"x"},"draft":{"text":"x"}}');return end
+local method=arg[2];if arg[1]~='call' or (method~='check' and method~='draft') then os.exit(1) end
+local raw=io.read(1048577);if not raw or #raw>1048576 then reply(false,'invalid');return end
+local ok,a=pcall(J.parse,raw);if not ok or type(a)~='table' then reply(false,'invalid');return end
+local key=method=='check' and 'path' or 'text'
+for k,v in pairs(a) do
+ if k~='ubus_rpc_session' and k~=key then reply(false,'invalid');return end
+ if k=='ubus_rpc_session' and (type(v)~='string' or #v~=32 or not v:match('^%x+$')) then reply(false,'invalid');return end
+end
+local text=a[key]
+if method=='check' then
+ if type(text)~='string' or #text>256 or not text:match('^/etc/dae/[%w_./%-]+%.dae$') then reply(false,'path');return end
+ local p='';for part in text:gmatch('[^/]+') do
+  if part=='.' or part=='..' then reply(false,'path');return end
+  p=p..'/'..part;local st=F.lstat(p);if not st or st.uid~=0 or (p==text and (st.type~='reg' or st.size>524288 or st.nlink~=1 or (st.modedec%10~=0 or math.floor(st.modedec/10)%10~=0 and math.floor(st.modedec/10)%10~=4)) or p~=text and st.type~='dir') then reply(false,'path');return end
+ end
+ text=F.readfile(text)
+end
+local valid,err=G.check(text);reply(valid,err)

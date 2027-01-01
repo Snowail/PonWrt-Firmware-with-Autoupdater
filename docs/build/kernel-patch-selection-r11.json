@@ -1,0 +1,120 @@
+{
+  "kernel_source": "b5c78c2e7d8ea401ebf9bebfd1ffe10cc222ca1c",
+  "note": "Final metadata/source revision may differ; actual functional kernel source stays exact b5c. Both target signed source digests contain this exact ordered patch set.",
+  "ordered_patches": [
+    {
+      "repository_path": "tools/release-v092/kernel/999-z01-airoha-xgpon-mbi-observe.patch",
+      "source_sha256": "bc72a4fb9d2c1ca7f73b899cc7565322bf0885e9f9313ae57fe11b826c1b6657",
+      "staged_name": "999-z01-airoha-xgpon-mbi-observe.patch",
+      "staged_sha256": "bc72a4fb9d2c1ca7f73b899cc7565322bf0885e9f9313ae57fe11b826c1b6657",
+      "transform": null
+    },
+    {
+      "repository_path": "tools/release-v092/kernel/999-z02-airoha-xgpon-mbi-candidate.patch",
+      "source_sha256": "ba6cb0f36e375662c16c9e9a9566e029da5bde7a1b30cbfc41e5358c80b34638",
+      "staged_name": "999-z02-airoha-xgpon-mbi-candidate.patch",
+      "staged_sha256": "ba6cb0f36e375662c16c9e9a9566e029da5bde7a1b30cbfc41e5358c80b34638",
+      "transform": null
+    },
+    {
+      "repository_path": "tools/release-v1/kernel/999-z10-netfilter-reject-incomplete-bridge-path.patch",
+      "source_sha256": "89b07e8f548f64b3f9ad98b8fd5051dbaed46cea468d70f6793d118208e294fb",
+      "staged_name": "999-z10-netfilter-reject-incomplete-bridge-path.patch",
+      "staged_sha256": "89b07e8f548f64b3f9ad98b8fd5051dbaed46cea468d70f6793d118208e294fb",
+      "transform": null
+    },
+    {
+      "repository_path": "tools/release-v1/kernel/999-z11-netfilter-dsa-access-pvid.patch",
+      "source_sha256": "084a87ba960d77c2323b279f81f2a45ada5c8e6f87235461fb2a963655efc7b4",
+      "staged_name": "999-z11-netfilter-dsa-access-pvid.patch",
+      "staged_sha256": "084a87ba960d77c2323b279f81f2a45ada5c8e6f87235461fb2a963655efc7b4",
+      "transform": null
+    },
+    {
+      "repository_path": "tools/release-v1/kernel/999-z13-netfilter-airoha-guard-unqualified-l2b.patch",
+      "source_sha256": "697e12ea07d9be1c2545f1e75cce8a371243c9e12dfb1bafb5347cb66d6a6553",
+      "staged_name": "999-z13-netfilter-airoha-guard-unqualified-l2b.patch",
+      "staged_sha256": "697e12ea07d9be1c2545f1e75cce8a371243c9e12dfb1bafb5347cb66d6a6553",
+      "transform": null
+    },
+    {
+      "repository_path": "tools/release-v1/kernel/optional/qdma-g2-observe.patch",
+      "source_sha256": "8ebbf25a55031c5ef80cb3c9ffc20fdcbe6b6be766ff5d784ca9c937931a5417",
+      "staged_name": "999-z20-qdma-g2-observe.patch",
+      "staged_sha256": "8ebbf25a55031c5ef80cb3c9ffc20fdcbe6b6be766ff5d784ca9c937931a5417",
+      "transform": null
+    },
+    {
+      "repository_path": "tools/release-v1/kernel/optional/qdma-g2-activation-lab.patch",
+      "source_sha256": "5523f5f30e72ff978a908da9fc0d5adc29313c58b87e725f5586c566824b40ab",
+      "staged_name": "999-z21-qdma-g2-activation-lab.patch",
+      "staged_sha256": "5523f5f30e72ff978a908da9fc0d5adc29313c58b87e725f5586c566824b40ab",
+      "transform": null
+    },
+    {
+      "repository_path": "tools/release-v1/kernel/optional/qdma-g2-pon-owner-lab.patch",
+      "source_sha256": "30d53dc04420d1b84cad317d9d0582f36c7646ca25ea387b86c2fa7d0847fa95",
+      "staged_name": "999-z22-qdma-g2-pon-owner-lab.patch",
+      "staged_sha256": "30d53dc04420d1b84cad317d9d0582f36c7646ca25ea387b86c2fa7d0847fa95",
+      "transform": null
+    },
+    {
+      "repository_path": "tools/release-v1/kernel/optional/multiwan-ppe-fence.patch",
+      "source_sha256": "89d65f811dfad9cf2cb710b43ecfa407483ca1261c82611bdd43ab2823d74075",
+      "staged_name": "999-z23-multiwan-ppe-fence.patch",
+      "staged_sha256": "e81939ae1515c70f25c05807ec5df419bf3bc6ec628a5f2ea6fa0503ab012682",
+      "transform": {
+        "after_context": " \tif (ppe->eth->acnt_pon.allow)\n \t\tdebugfs_create_file(\"qdma_g2_pon_arm\", 0200, ppe->debugfs_dir,\n \t\t\t\t    ppe, &airoha_acnt_pon_arm_fops);\n",
+        "method": "context-only-single-anchor-rebase",
+        "old_context": " \tdebugfs_create_file(\"config\", 0444, ppe->debugfs_dir, ppe,\n \t\t\t    &airoha_ppe_debugfs_config_fops);\n \tdebugfs_create_file(\"bind_rate\", 0644, ppe->debugfs_dir, ppe,\n"
+      }
+    },
+    {
+      "repository_path": "tools/release-v1/kernel/optional/qdma-g2-pon-reject-diag-lab.patch",
+      "source_sha256": "4d68b53efe35f2839d3d067b08c92c3ff5d12350e677e7e968f86d6aff6f8073",
+      "staged_name": "999-z24-qdma-g2-pon-reject-diag-lab.patch",
+      "staged_sha256": "4d68b53efe35f2839d3d067b08c92c3ff5d12350e677e7e968f86d6aff6f8073",
+      "transform": null
+    },
+    {
+      "repository_path": "tools/release-v1/kernel/optional/qdma-g2-pon-rx-scatter-lab.patch",
+      "source_sha256": "eda76f5f66fbd025fef5ba41147a32149a76faf210ff7c8138ac7243cc25390f",
+      "staged_name": "999-z25-qdma-g2-pon-rx-scatter-lab.patch",
+      "staged_sha256": "eda76f5f66fbd025fef5ba41147a32149a76faf210ff7c8138ac7243cc25390f",
+      "transform": null
+    },
+    {
+      "repository_path": "tools/release-v1/kernel/optional/qdma-g2-pon-two-owner-lab.patch",
+      "source_sha256": "6a03ac4712ef414a4d066e89660ba90b58a3a96a947ac8f010e4ba4362f7e2f4",
+      "staged_name": "999-z26-qdma-g2-pon-two-owner-lab.patch",
+      "staged_sha256": "6a03ac4712ef414a4d066e89660ba90b58a3a96a947ac8f010e4ba4362f7e2f4",
+      "transform": null
+    },
+    {
+      "repository_path": "tools/release-v1/kernel/optional/qdma-g2-device-accounting-candidate.patch",
+      "source_sha256": "d835f1f654ca7c44b78773501206ef08fc00624422bdf63d8e565dd7ffc25cf8",
+      "staged_name": "999-z27-qdma-g2-device-accounting-candidate.patch",
+      "staged_sha256": "d835f1f654ca7c44b78773501206ef08fc00624422bdf63d8e565dd7ffc25cf8",
+      "transform": null
+    },
+    {
+      "repository_path": "tools/release-v1/kernel/optional/qdma-g2-device-accounting-diag-r10.patch",
+      "source_sha256": "e7851a7a9028e2c0e28644ed8c0fcddd772cfe648143a08e12d8e9de7d6ab668",
+      "staged_name": "999-z28-graphite-accounting-opt-in-diag-r10.patch",
+      "staged_sha256": "e7851a7a9028e2c0e28644ed8c0fcddd772cfe648143a08e12d8e9de7d6ab668",
+      "transform": null
+    },
+    {
+      "repository_path": "tools/release-v1/kernel/optional/qdma-g2-device-accounting-scatter-r11.patch",
+      "source_sha256": "5a6f5cdec3a8fde5fc06342545f18cc1340ef1c8f54c94b529ac9bc7b6725831",
+      "staged_name": "999-z29-graphite-accounting-verified-scatter-r11.patch",
+      "staged_sha256": "5a6f5cdec3a8fde5fc06342545f18cc1340ef1c8f54c94b529ac9bc7b6725831",
+      "transform": null
+    }
+  ],
+  "schema": "graphite-r11-kernel-patch-selection-v1",
+  "soc_source_digests_sha256": {
+    "an7581": "d0e691bb4171b94249cb9a478aef455c2ed7114f91ea897d8c14351c77cf141c",
+    "an7583": "ebc3d2565158c4832627153bc213730a9a20f23fb0f1d0a7e6244a200146af90"
+  }
+}

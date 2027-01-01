@@ -1,0 +1,11 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+umask 077
+# Separate RPC methods from private boot/timer operations.
+case "$1:$2" in
+ list:) exec /usr/bin/lua5.1 /usr/libexec/ponwrt-iptv-manager.lua list ;;
+ call:status|call:preview|call:apply|call:confirm|call:rollback)
+  exec flock -x -o /var/lock/ponwrt-iptv-manager.lock /usr/bin/lua5.1 /usr/libexec/ponwrt-iptv-manager.lua "$2"
+  ;;
+ *) exit 1;;
+esac

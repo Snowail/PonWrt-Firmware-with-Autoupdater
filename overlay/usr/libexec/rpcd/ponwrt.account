@@ -1,0 +1,11 @@
+#!/usr/bin/lua5.1
+-- SPDX-License-Identifier: MIT
+local J=require('luci.jsonc')
+if arg[1]=='list' then print('{"status":{},"alias":{"alias":"str","old":"str"},"password":{"old":"str","new":"str","confirm":"str"}}');return end
+if arg[1]~='call' or not ({status=true,alias=true,password=true})[arg[2]] then os.exit(1) end
+local N=require('nixio');N.umask('077')
+local lock=N.open('/var/lock/ponwrt-account.lock','w','600')
+if not lock or not lock:lock('tlock') then print('{"ok":false,"error":"busy"}');return end
+local success,result=pcall(require('luci.ponwrt_account').call,arg[2]);lock:close()
+-- Never send exception text containing sensitive data.
+print(J.stringify(success and result or {ok=false,error='internal'}))

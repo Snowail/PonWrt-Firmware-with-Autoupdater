@@ -88,7 +88,7 @@ def http_get(port,path):
     finally: conn.close()
 
 
-def main(out):
+def main(out,assembly=None):
     assert os.geteuid()==0,'Run as root in an isolated network namespace'
     out=Path(out).resolve(); capsule=json.loads((out/'version.json').read_text()); cache=json.loads((out/'luci-resource-version.json').read_text()); generation=cache['generation']; assert re.fullmatch(r'pon-[0-9a-f]{16}',generation)
     image=out/capsule['file']; assert image.is_file() and image.parent==out
@@ -97,11 +97,34 @@ def main(out):
     with tempfile.TemporaryDirectory(prefix='ponwrt-web-image-') as td:
         work=Path(td);root=work/'root'
         extract_image(image,work,root)
+        manifest,=out.glob('*.manifest')
+        first_party='ponwrt-ui - ' in manifest.read_text()
+        dual='ponwrt-ui - 3.2.0-r11' in manifest.read_text()
+        if first_party:
+            assert assembly, 'Missing first-party assembly attestation path'
+            assembly=Path(assembly);module=assembly/'first-party'
+            verifier='verify-dual.py' if dual else 'verify-first-party.py'
+            dirs=[str(module/n) for n in ('core','network','services','system')]
+            if not dual:dirs.append(str(assembly/'proxy-userspace/npu'))
+            subprocess.run([sys.executable,str(Path(__file__).resolve().parents[1]/'graphite'/verifier),str(root),str(manifest),str(assembly/'source/files'),*dirs,'--final-image'],check=True)
         header=check_resource(root,'usr/share/ucode/luci/template/header.ut',exact=True)
         assert f'luci.js?v={generation}-{{{{ pkgs_update_time }}}}' in header.read_text()
         names=['www/luci-static/resources/luci.js','www/luci-static/resources/view/network/interfaces.js','www/luci-static/resources/view/system/flash.js','www/luci-static/resources/view/package-manager.js','www/luci-static/resources/view/airoha_npu/status.js']
+        # The new IPTV package's public assets are bound via source locks;
+        # overlay-backed DAE/local services/game UI via exact byte cache entries.
+        names += ['www/luci-static/resources/view/iptv/config.js','www/luci-static/resources/view/iptv/channels.js',
+                  'www/luci-static/resources/view/network/gameblock.js',
+                  'www/luci-static/resources/view/system/system.js','www/luci-static/resources/ponwrt/ntp.js',
+                  'www/luci-static/resources/view/p910nd.js','www/luci-static/resources/view/ponwrt/wol.js',
+                  'www/luci-static/resources/view/system/ponwrt-usb.js',
+                  'www/luci-static/resources/view/dae/main.js','www/luci-static/resources/daeuniverse/service.js',
+                  'www/luci-static/resources/view/ddns/overview.js','www/luci-static/resources/view/natmap.js','www/luci-static/resources/view/xfrpc.js',
+                  'www/luci-static/resources/view/zerotier/config.js','www/luci-static/resources/view/zerotier/interface.js']
+        if dual: names.append('www/luci-static/resources/view/ponwrt/tv-client.js')
+        for removed in ('www/luci-static/resources/view/iptv/player.js','www/luci-static/resources/iptv/mpegts-1.8.0.js','www/luci-static/resources/iptv/mpegts-LICENSE'):
+            assert not (root/removed).exists(), removed
         for name in set(names)|{x for x in cache['files'] if x.startswith('www/luci-static/')}:
-            p=check_resource(root,name,exact=name in names[1:4])
+            p=check_resource(root,name,exact=name != names[0])
             if name in cache['files']: assert hashlib.sha256(p.read_bytes()).hexdigest()==cache['files'][name],name
         for name in ('tmp','dev'): (root/name).mkdir(exist_ok=True)
         for name,minor in (('null',3),('urandom',9)):
@@ -142,9 +165,13 @@ def main(out):
                 try: proc.wait(timeout=5)
                 except subprocess.TimeoutExpired: proc.kill(); proc.wait()
 
+        if first_party:
+            from importlib.util import spec_from_file_location, module_from_spec
+            live=spec_from_file_location('live_graphite',Path(__file__).with_name('live-graphite.py'))
+            mod=module_from_spec(live);live.loader.exec_module(mod);mod.check(root,work,out)
         from importlib.util import spec_from_file_location, module_from_spec
         spec=spec_from_file_location('defaults_test',Path(__file__).with_name('test-defaults-arm.py'))
         defaults=module_from_spec(spec);spec.loader.exec_module(defaults)
         defaults.test(root,Path(__file__).resolve().parents[1]/'uci-defaults')
 
-if __name__=='__main__': main(sys.argv[1])
+if __name__=='__main__': main(*sys.argv[1:])

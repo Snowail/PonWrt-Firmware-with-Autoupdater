@@ -1,0 +1,54 @@
+--- a/drivers/net/ethernet/airoha/airoha_eth.h
++++ b/drivers/net/ethernet/airoha/airoha_eth.h
+@@ -904,6 +904,7 @@
+ void airoha_ppe_deinit(struct airoha_eth *eth);
+ void airoha_ppe_init_upd_mem(struct airoha_gdm_dev *dev, const u8 *addr);
+ u32 airoha_ppe_get_total_num_entries(struct airoha_ppe *ppe);
++const char *airoha_ppe_flow_stats_capability(struct airoha_ppe *ppe);
+ struct airoha_foe_entry *airoha_ppe_foe_get_entry(struct airoha_ppe *ppe,
+ 						  u32 hash);
+ void airoha_ppe_foe_entry_get_stats(struct airoha_ppe *ppe, u32 hash,
+--- a/drivers/net/ethernet/airoha/airoha_ppe.c
++++ b/drivers/net/ethernet/airoha/airoha_ppe.c
+@@ -66,6 +66,30 @@
+ 		return -EOPNOTSUPP;
+ 
+ 	return PPE_STATS_NUM_ENTRIES;
++}
++
++/* Report the actual driver capability; a bound FOE alone is not a counter. */
++const char *airoha_ppe_flow_stats_capability(struct airoha_ppe *ppe)
++{
++	struct airoha_npu *npu;
++	const char *state = "npu-counter-region-unavailable";
++
++	if (airoha_ppe_use_cpu_init(ppe->eth))
++		return "unsupported-direct-init";
++	if (airoha_is_7583(ppe->eth))
++		return "unsupported-an7583";
++	if (!IS_ENABLED(CONFIG_NET_AIROHA_FLOW_STATS))
++		return "disabled-by-config";
++	if (!READ_ONCE(ppe->hw_initialized))
++		return "ppe-not-initialized";
++
++	rcu_read_lock();
++	npu = rcu_dereference(ppe->eth->npu);
++	if (npu && READ_ONCE(npu->stats) && ppe->foe_stats)
++		state = "counter-region-present-unqualified";
++	rcu_read_unlock();
++
++	return state;
+ }
+ 
+ static int airoha_ppe_get_total_num_stats_entries(struct airoha_ppe *ppe)
+--- a/drivers/net/ethernet/airoha/airoha_ppe_debugfs.c
++++ b/drivers/net/ethernet/airoha/airoha_ppe_debugfs.c
+@@ -218,6 +218,8 @@
+ 		   !!rcu_access_pointer(eth->npu));
+ 	seq_printf(m, "ppe_initialized: %u\n",
+ 		   READ_ONCE(ppe->hw_initialized));
++	seq_printf(m, "flow_stats_capability: %s\n",
++		   airoha_ppe_flow_stats_capability(ppe));
+ 	seq_printf(m, "gdm2_fwd_cfg: %08x\n",
+ 		   airoha_fe_rr(eth, REG_GDM_FWD_CFG(AIROHA_GDM2_IDX)));
+ 	seq_printf(m, "fe_wan_port: %08x\n",

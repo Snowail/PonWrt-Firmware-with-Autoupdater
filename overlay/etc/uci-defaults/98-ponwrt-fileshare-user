@@ -1,0 +1,25 @@
+#!/bin/sh
+# Create an ordinary locked Unix service identity via native OpenWrt helpers.
+# Never change an existing account or assign a password/shell.
+[ -x /usr/sbin/vsftpd ] || [ -x /usr/sbin/ksmbd.mountd ] || exit 0
+. /lib/functions.sh
+if ! user_exists ponwrtshare; then
+	gid="$(group_add_next ponwrtshare)" || exit 1
+	case "$gid" in ''|*[!0-9]*) exit 1;; esac
+	[ "$gid" -ge 32768 ] && [ "$gid" -lt 65534 ] || exit 1
+	user_add ponwrtshare '' "$gid" 'PonWrt locked file share' /var/empty /bin/false || exit 1
+fi
+# Native sysupgrade archives contain files, not parent directory metadata.
+# A restored hash remains 0600; restore its reserved root-owned parent to 0700.
+# Do not follow symlinks, change file modes, or touch unrelated paths.
+share_dir=/etc/ponwrt-fileshare
+share_db="$share_dir/smb.db"
+if [ ! -e "$share_dir" ] && [ ! -L "$share_dir" ]; then
+	(umask 077; mkdir "$share_dir") || exit 1
+fi
+[ ! -L "$share_dir" ] && [ -d "$share_dir" ] && [ "$(stat -c '%u:%g' "$share_dir")" = '0:0' ] || exit 1
+if [ -e "$share_db" ] || [ -L "$share_db" ]; then
+	[ ! -L "$share_db" ] && [ -f "$share_db" ] && [ "$(stat -c '%u:%g:%a' "$share_db")" = '0:0:600' ] || exit 1
+fi
+chmod 700 "$share_dir" || exit 1
+exit 0

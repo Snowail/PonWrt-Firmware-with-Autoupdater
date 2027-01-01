@@ -1,0 +1,8 @@
+{
+ "admin/system/compatibility": {
+  "title":"扩展界面兼容性",
+  "order":31,
+  "action":{"type":"view","path":"ponwrt/compatibility"},
+  "depends":{"acl":["luci-app-package-manager","ponwrt-ui-inventory"]}
+ }
+}

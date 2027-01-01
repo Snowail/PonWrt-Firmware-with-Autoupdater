@@ -1,0 +1,16 @@
+{
+  "archive_sha256": "2f4677f019e0e68bfe55ba6df307855720cee60a422f5a849cfba48f7c652c4c",
+  "artifact_id": 18047770029,
+  "btf_sha256": "ddf0a050c772eb1dca7eff34c8782668e896c78e9ddc17bf9c954fe88002607e",
+  "config_sha256": "889ffce00e025d464775c59fa8b76c1fe2121a0fda838c9b68b950bfb0eb56fa",
+  "head_sha": "011d62fac1057ee9301856506aa5bdcf282bab17",
+  "imagebuilder_sha256": "71b6f6c845500366cbb401634c2f3e9b171673768240b4f9522289cad363aeb5",
+  "job_id": 161585612050,
+  "kernel_abi": "6.18.67~a7ba5e8c1427561d4cc57a3e3f936705-r1",
+  "name": "v5-ksmbd-imagebuilder-an7581",
+  "proof_sha256": "a29ffec5bab254184cb91f37a183f2dcc22cb03e379af19428056d63546beef2",
+  "run_id": 52252120850,
+  "schema": 1,
+  "size_in_bytes": 99139722,
+  "soc": "an7581"
+}

@@ -1,0 +1,65 @@
+{
+  "schema": 2,
+  "name": "ponwrt-ui-network",
+  "version": "3.2.0-r11",
+  "arch": "noarch",
+  "packages": {
+    "luci-mod-network": {
+      "version": "26.302.04020~df794c7",
+      "arch": "noarch",
+      "sha256": "01bbab1bee1466ec37819ef89d807ace0967fe1b1d8fea0ff086f2179cf6f538"
+    },
+    "luci-app-firewall": {
+      "version": "26.302.04020~df794c7",
+      "arch": "noarch",
+      "sha256": "0cdcf1f7866237ebfce172e8c3d0d8314f1e26c74dcd0883f337fa5545f21746"
+    },
+    "luci-app-pon": {
+      "version": "0.1.0-r3",
+      "arch": "aarch64_cortex-a53",
+      "sha256": "224b3dd35e9d46dcf962b19414c0500d4437147e07c5f0ea7bd76196b665ba32"
+    },
+    "luci-i18n-pon-zh-cn": {
+      "version": "26.272.21110~cce9d75",
+      "arch": "noarch",
+      "sha256": "21aea83e4b1b376277133fbb7d93d26fd8492f0adb5e72900527c8df2fb7c7fe"
+    },
+    "luci-i18n-firewall-zh-cn": {
+      "version": "26.302.04020~df794c7",
+      "arch": "noarch",
+      "sha256": "615db8b3be9eeaf854d8b464c7417ab18c04b0f0cd1f7da24e785ec6d931bebf"
+    },
+    "luci-mod-status": {
+      "version": "26.302.04020~df794c7",
+      "arch": "aarch64_cortex-a53",
+      "sha256": "8092c0c82a67f84450cff2b32d61a936ca51b09f2a450036b0cb4a6ce7a33527"
+    }
+  },
+  "removed": [],
+  "depends": [
+    "ponwrt-ui",
+    "luci-base",
+    "luci-mod-network",
+    "luci-mod-status",
+    "luci-app-pon",
+    "luci-app-firewall",
+    "airoha-ponctl",
+    "airoha-pond",
+    "jsonfilter",
+    "lua",
+    "luci-lib-ip",
+    "luci-lib-nixio",
+    "luci-lib-jsonc",
+    "coreutils-timeout",
+    "tcpdump",
+    "flock",
+    "bind-dig",
+    "iperf3",
+    "tc-tiny",
+    "ip-full",
+    "nftables-json",
+    "conntrack",
+    "kmod-nft-fib",
+    "kmod-nft-core"
+  ]
+}

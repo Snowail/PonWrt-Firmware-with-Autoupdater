@@ -1,0 +1,293 @@
+{
+  "admin/ponwrt/basic/services/remote-access": {
+    "title": "公网访问",
+    "order": 10,
+    "action": {
+      "type": "firstchild"
+    }
+  },
+  "admin/ponwrt/basic/services/remote-access/ddns": {
+    "title": "动态域名",
+    "order": 10,
+    "action": {
+      "type": "view",
+      "path": "ponwrt/basic/services/ddns"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-ddns"
+      ],
+      "uci": {
+        "ddns": true
+      },
+      "fs": {
+        "/usr/bin/ddns": "executable"
+      }
+    }
+  },
+  "admin/ponwrt/basic/services/remote-access/natmap": {
+    "title": "公网端口",
+    "order": 11,
+    "action": {
+      "type": "view",
+      "path": "ponwrt/basic/services/natmap"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-natmap"
+      ],
+      "uci": {
+        "natmap": true
+      },
+      "fs": {
+        "/usr/bin/natmap": "executable"
+      }
+    }
+  },
+  "admin/ponwrt/basic/services/remote-access/xfrpc": {
+    "title": "反向隧道",
+    "order": 12,
+    "action": {
+      "type": "view",
+      "path": "ponwrt/basic/services/xfrpc"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-xfrpc"
+      ],
+      "uci": {
+        "xfrpc": true
+      },
+      "fs": {
+        "/usr/bin/xfrpc": "executable"
+      }
+    }
+  },
+  "admin/ponwrt/basic/services/remote-access/zerotier": {
+    "title": "虚拟局域网",
+    "order": 13,
+    "action": {
+      "type": "view",
+      "path": "ponwrt/basic/services/zerotier"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-zerotier",
+        "luci-app-ponwrt-zerotier"
+      ],
+      "uci": {
+        "zerotier": true
+      },
+      "fs": {
+        "/usr/bin/zerotier-one": "executable",
+        "/usr/libexec/rpcd/ponwrt.zerotier": "executable"
+      }
+    }
+  },
+  "admin/ponwrt/basic/services/remote-access/vpn": {
+    "title": "VPN",
+    "order": 14,
+    "action": {
+      "type": "view",
+      "path": "ponwrt/basic/services/vpn"
+    },
+    "depends": {
+      "acl": [
+        "luci-proto-wireguard",
+        "luci-mod-network-config"
+      ],
+      "uci": {
+        "network": true,
+        "firewall": true
+      },
+      "fs": {
+        "/usr/bin/wg": "executable"
+      }
+    }
+  },
+  "admin/ponwrt/basic/services/iptv": {
+    "title": "IPTV",
+    "order": 20,
+    "action": {
+      "type": "firstchild"
+    }
+  },
+  "admin/ponwrt/basic/services/iptv/config": {
+    "title": "接入设置",
+    "order": 10,
+    "action": {
+      "type": "view",
+      "path": "ponwrt/basic/services/iptv"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-ponwrt-iptv"
+      ],
+      "fs": {
+        "/usr/libexec/rpcd/ponwrt.iptv": "executable"
+      }
+    }
+  },
+  "admin/ponwrt/basic/services/iptv/channels": {
+    "title": "频道",
+    "order": 20,
+    "action": {
+      "type": "view",
+      "path": "ponwrt/basic/services/channels"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-ponwrt-iptv-channels"
+      ],
+      "fs": {
+        "/usr/libexec/rpcd/ponwrt.iptv-playlist": "executable"
+      }
+    }
+  },
+  "admin/ponwrt/basic/services/dae": {
+    "title": "DAE 透明代理",
+    "order": 30,
+    "action": {
+      "type": "view",
+      "path": "ponwrt/basic/services/dae"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-dae"
+      ],
+      "uci": {
+        "dae": true
+      },
+      "fs": {
+        "/usr/bin/dae": "executable"
+      }
+    }
+  },
+  "admin/ponwrt/basic/services/gameblock": {
+    "title": "游戏机屏蔽",
+    "order": 40,
+    "action": {
+      "type": "view",
+      "path": "ponwrt/basic/services/gameblock"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-ponwrt-gameblock"
+      ],
+      "fs": {
+        "/usr/libexec/rpcd/ponwrt.gameblock": "executable"
+      }
+    }
+  },
+  "admin/ponwrt/basic/services/wol": {
+    "title": "网络唤醒",
+    "order": 50,
+    "action": {
+      "type": "view",
+      "path": "ponwrt/basic/services/wol"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-ponwrt-local"
+      ],
+      "fs": {
+        "/usr/libexec/rpcd/ponwrt.local": "executable",
+        "/usr/bin/etherwake": "executable"
+      }
+    }
+  },
+  "admin/ponwrt/basic/services/upnp": {
+    "title": "自动端口映射",
+    "order": 60,
+    "action": {
+      "type": "view",
+      "path": "ponwrt/basic/services/upnp"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-upnp"
+      ],
+      "uci": {
+        "upnpd": true
+      }
+    }
+  },
+  "admin/ponwrt/basic/system/usb": {
+    "title": "USB 扩展与存储",
+    "order": 60,
+    "action": {
+      "type": "firstchild"
+    }
+  },
+  "admin/ponwrt/basic/system/usb/mobile": {
+    "title": "移动网络",
+    "order": 10,
+    "action": {
+      "type": "view",
+      "path": "ponwrt/basic/system/usb"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-ponwrt-local"
+      ],
+      "fs": {
+        "/usr/libexec/rpcd/ponwrt.local": "executable"
+      }
+    }
+  },
+  "admin/ponwrt/basic/system/usb/storage": {
+    "title": "存储与挂载",
+    "order": 20,
+    "action": {
+      "type": "view",
+      "path": "ponwrt/basic/system/storage"
+    },
+    "depends": {
+      "acl": [
+        "luci-mod-system-mounts"
+      ],
+      "fs": {
+        "/sbin/block": "executable"
+      }
+    }
+  },
+  "admin/ponwrt/basic/system/usb/printer": {
+    "title": "打印机",
+    "order": 30,
+    "action": {
+      "type": "view",
+      "path": "ponwrt/basic/system/printer"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-p910nd",
+        "luci-app-ponwrt-local"
+      ],
+      "uci": {
+        "p910nd": true
+      },
+      "fs": {
+        "/usr/libexec/rpcd/ponwrt.local": "executable"
+      }
+    }
+  },
+  "admin/ponwrt/basic/system/printer": {
+    "action": {
+      "type": "alias",
+      "path": "admin/ponwrt/basic/system/usb/printer"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-p910nd",
+        "luci-app-ponwrt-local"
+      ],
+      "uci": {
+        "p910nd": true
+      },
+      "fs": {
+        "/usr/libexec/rpcd/ponwrt.local": "executable"
+      }
+    },
+    "firstchild_ineligible": true
+  }
+}

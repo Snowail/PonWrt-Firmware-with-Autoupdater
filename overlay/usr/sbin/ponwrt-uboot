@@ -1,0 +1,461 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Enrollment-gated stage-2 FIP only; no BL2, calibration or environment writes.
+set -eu
+umask 077
+BASE=/usr/share/ponwrt/uboot
+SYS=/sys/class
+DT=/proc/device-tree
+BOARD_FILE=/tmp/sysinfo/board_name
+DEV=/dev
+TMP=/tmp
+SOURCE=4686fb7f71d7a5f22a223b854fb0e5c291b48b48
+PROVIDER=Snowail/Graphite-U-Boot
+LEGACY_PROVIDER=Snowail/PonWrt-Graphite
+LAYOUT=spi-nand-ubi-v1
+# The lock is fixed and never supplied by the caller. Future enrollment
+# requires a new audited firmware source revision and exact public key.
+LOCK="$BASE/trust.conf"
+num() { case "$1" in ''|*[!0-9]*) return 1;; esac; [ "${#1}" -le 10 ]; }
+read1() { [ -r "$1" ] && IFS= read -r VALUE < "$1" && printf '%s' "$VALUE"; }
+key() {
+ [ -f "$LOCK" ] && [ ! -L "$LOCK" ] || return 1
+ awk -F= -v key="$1" '$1==key{n++;v=substr($0,length(key)+2)}END{if(n!=1)exit 1;print v}' "$LOCK"
+}
+optional_key() {
+ [ -f "$LOCK" ] && [ ! -L "$LOCK" ] || return 1
+ awk -F= -v key="$1" '$1==key{n++;v=substr($0,length(key)+2)}END{if(n>1)exit 1;if(n==1)print v}' "$LOCK"
+}
+# Explicitly enrolled legacy provider is supported only for legacy formats.
+# No arbitrary URL, repository name, or caller-controlled provider.
+provider() {
+ local p
+ p=$(optional_key provider) || die invalid_trust
+ case "$p" in ""|"$PROVIDER") ASSET_PROVIDER="$PROVIDER";; "$LEGACY_PROVIDER") ASSET_PROVIDER="$LEGACY_PROVIDER";; *) die invalid_trust;; esac
+}
+canonical_build() {
+ local expected="$1" raw="$DT/chosen/ponwrt,uboot-build"
+ printf '%s\n' "$expected" | grep -Eq '^[0-9a-f]{40}$' || return 1
+ [ -r "$raw" ] && [ "$(wc -c < "$raw")" = 41 ] &&
+  [ "$(tail -c 1 "$raw" | tr -d '\0' | wc -c)" = 0 ] &&
+  [ "$(tr -d '\0' < "$raw")" = "$expected" ]
+}
+identity() {
+ BOARD=$(read1 "$BOARD_FILE" 2>/dev/null || true)
+ case "$BOARD" in ''|*[!a-zA-Z0-9,_.-]*) BOARD=unknown;; esac
+ [ "${#BOARD}" -le 80 ] || BOARD=unknown
+ SOC=unknown; BOARD_OK=false; BOOT=unknown; LAYOUT_OK=false
+ COMPAT=$(tr '\0' '\n' < "$DT/compatible" 2>/dev/null || true)
+ case "$BOARD" in
+ nokia,xg-040g-md-ubi)
+  SOC=an7581; ASSET=an7581-nokia-xg-040g-md-bl31-u-boot.fip
+  [ "$COMPAT" = 'nokia,xg-040g-md-ubi
+airoha,an7581
+airoha,en7581' ] && BOARD_OK=true ;;
+ nokia,xg-040g-mf-ubi)
+  SOC=an7583; ASSET=an7583-nokia-xg-040g-mf-bl31-u-boot.fip
+  [ "$COMPAT" = 'nokia,xg-040g-mf-ubi
+airoha,an7583
+airoha,en7583' ] && BOARD_OK=true ;;
+ esac
+ MARKER=$(test ! -r "$DT/chosen/ponwrt,uboot-source" || tr -d '\0' < "$DT/chosen/ponwrt,uboot-source")
+ ABI=$(test ! -r "$DT/chosen/ponwrt,oc-profile-abi" || tr -d '\0' < "$DT/chosen/ponwrt,oc-profile-abi")
+ if [ "$BOARD_OK" = true ] && [ "$MARKER" = "$SOURCE+ponwrt-oc-v1" ] && [ "$ABI" = 1 ]; then
+  BOOT=4686fb7f+ponwrt-oc-v1
+ fi
+ # Canonical NUL-terminated release marker emitted by running U-Boot.
+ # Only explicitly enrolled marker/source pairs are recognized. An installed
+ # FIP file or filesystem version never substitutes for the running marker.
+ RELEASE=unknown
+ local raw proof ver src
+ raw="$DT/chosen/ponwrt,uboot-release"
+ # Display this physically tested standard-MD release independently of
+ # production signing enrollment. RELEASE still gates every update action.
+ if [ "$BOARD_OK" = true ] && [ "$BOARD" = nokia,xg-040g-md-ubi ] &&
+    [ ! -e "$DT/variant" ] && [ "$BOOT" = 4686fb7f+ponwrt-oc-v1 ] &&
+    [ -r "$raw" ] && [ "$(wc -c < "$raw")" = 6 ] &&
+    [ "$(tail -c 1 "$raw" | tr -d '\0' | wc -c)" = 0 ] &&
+    [ "$(tr -d '\0' < "$raw")" = 1.0.0 ] &&
+    [ "$(wc -c < "$DT/chosen/ponwrt,uboot-source")" = "$(($(printf %s "$SOURCE+ponwrt-oc-v1" | wc -c)+1))" ] &&
+    [ "$(tail -c 1 "$DT/chosen/ponwrt,uboot-source" | tr -d '\0' | wc -c)" = 0 ] &&
+    [ "$(wc -c < "$DT/chosen/ponwrt,oc-profile-abi")" = 2 ] &&
+    [ "$(tail -c 1 "$DT/chosen/ponwrt,oc-profile-abi" | tr -d '\0' | wc -c)" = 0 ] &&
+    canonical_build 8b7cb4ea7e9186ecf7551ada7b84393cb396be19; then
+  BOOT=1.0.0
+ fi
+ if [ "$BOARD_OK" = true ] && [ ! -e "$DT/variant" ] && [ "$(key board || true)" = "$BOARD" ] && [ "$ABI" = 1 ] && [ -r "$raw" ]; then
+  ver=$(tr -d '\0' < "$raw")
+  if version_valid "$ver" && [ "$(wc -c < "$raw")" = "$(($(printf %s "$ver" | wc -c)+1))" ] &&
+    [ "$(tail -c 1 "$raw" | tr -d '\0' | wc -c)" = 0 ]; then
+   src=$(key "runtime.$ver.source" || true)
+   if [ -n "$src" ] && [ "$MARKER" = "$src" ] &&
+    [ "$(wc -c < "$DT/chosen/ponwrt,uboot-source")" = "$(($(printf %s "$src" | wc -c)+1))" ] &&
+    [ "$(tail -c 1 "$DT/chosen/ponwrt,uboot-source" | tr -d '\0' | wc -c)" = 0 ] &&
+    [ "$(wc -c < "$DT/chosen/ponwrt,oc-profile-abi")" = 2 ] &&
+    [ "$(tail -c 1 "$DT/chosen/ponwrt,oc-profile-abi" | tr -d '\0' | wc -c)" = 0 ]; then
+    local build format
+    if build=$(optional_key "runtime.$ver.build") && format=$(optional_key target_fip_format); then
+     case "$format" in
+      "") if [ -n "$build" ]; then canonical_build "$build" && RELEASE="$ver" || true; else RELEASE="$ver"; fi;;
+      md-lan1-phy-v1) [ "$BOARD" = nokia,xg-040g-md-ubi ] && canonical_build "$build" && RELEASE="$ver" || true;;
+     esac
+    fi
+   fi
+  fi
+ fi
+}
+version_valid() { printf '%s\n' "$1" | LC_ALL=C awk -F. 'NF==3 {ok=1;for(i=1;i<=3;i++)if(length($i)>4 || $i !~ /^(0|[1-9][0-9]*)$/) ok=0} END {exit !(NR==1 && ok)}'; }
+version_atleast() { version_valid "$1" && version_valid "$2" && awk -v a="$1" -v b="$2" 'BEGIN {split(a,x,".");split(b,y,".");for(i=1;i<=3;i++){if(x[i]+0>y[i]+0)exit 0;if(x[i]+0<y[i]+0)exit 1}exit 0}'; }
+layout() {
+ [ "$BOARD_OK" = true ] || return 1
+ local m n size bl2="" ubi="" node x found="" v name type bytes reserved leb
+ for m in "$SYS"/mtd/mtd[0-9]*; do
+  [ -r "$m/name" ] || continue
+  n=$(read1 "$m/name") || return 1
+  case "$n" in
+  bl2) [ -z "$bl2" ] && [ "$(read1 "$m/size")" = 131072 ] && [ "$(read1 "$m/type")" = nand ] || return 1; bl2="$m";;
+  ubi) [ -z "$ubi" ] && [ "$(read1 "$m/size")" = 268304384 ] && [ "$(read1 "$m/type")" = nand ] || return 1; ubi="$m";;
+  esac
+ done
+ [ -n "$bl2" ] && [ -n "$ubi" ] || return 1
+ m=${ubi##*/mtd}; num "$m" || return 1
+ for node in "$SYS"/ubi/ubi[0-9]*; do
+  [ -r "$node/mtd_num" ] || continue
+  [ "$(read1 "$node/mtd_num")" = "$m" ] || continue
+  [ -z "$found" ] || return 1; found=$node
+ done
+ [ -n "$found" ] || return 1
+ x=${found##*/}; num "${x#ubi}" || return 1
+ FIP=""; ENV1=""; ENV2=""; FIP_BYTES=0
+ for v in "$SYS"/ubi/"${x}"_[0-9]*; do
+  [ -r "$v/name" ] || continue
+  name=$(read1 "$v/name") || return 1
+  case "$name" in fip|ubootenv|ubootenv2) ;; *) continue;; esac
+  type=$(read1 "$v/type") || return 1
+  bytes=$(read1 "$v/data_bytes") || return 1
+  reserved=$(read1 "$v/reserved_ebs") || return 1
+  leb=$(read1 "$v/usable_eb_size") || return 1
+  num "$bytes" && num "$reserved" && num "$leb" || return 1
+  [ "$leb" = 126976 ] && [ "$(read1 "$v/corrupted")" = 0 ] && [ "$(read1 "$v/upd_marker")" = 0 ] || return 1
+  case "$name" in
+  fip) [ -z "$FIP" ] && [ "$type" = static ] && [ "$reserved" = 9 ] && [ "$bytes" -gt 0 ] && [ "$bytes" -le 1048576 ] || return 1
+       FIP="$DEV/${v##*/}"; FIP_BYTES=$bytes ;;
+  ubootenv) [ -z "$ENV1" ] && [ "$type" = dynamic ] && [ "$reserved" = 1 ] && [ "$bytes" = 126976 ] || return 1; ENV1="$DEV/${v##*/}" ;;
+  ubootenv2) [ -z "$ENV2" ] && [ "$type" = dynamic ] && [ "$reserved" = 1 ] && [ "$bytes" = 126976 ] || return 1; ENV2="$DEV/${v##*/}" ;;
+  esac
+ done
+ [ -n "$FIP" ] && [ -n "$ENV1" ] && [ -n "$ENV2" ] || return 1
+ for v in "$FIP" "$ENV1" "$ENV2"; do [ -c "$v" ] && [ ! -L "$v" ] || return 1; done
+ LAYOUT_OK=true
+}
+status() {
+ identity; layout || true
+ diagnostic='"no_trusted_assets","write_disabled"'
+ [ "$BOARD_OK" = true ] || diagnostic='"unsupported_board",'"$diagnostic"
+ [ "$LAYOUT_OK" = true ] || diagnostic='"layout_unverified",'"$diagnostic"
+ [ "$BOOT" != unknown ] || diagnostic='"bootloader_unattested",'"$diagnostic"
+ display_layout=unknown; [ "$LAYOUT_OK" = false ] || display_layout=$LAYOUT
+ backup_ok=false; [ "$LAYOUT_OK" = true ] && command -v flock >/dev/null && backup_ok=true || true
+ local eligible=false phase=unavailable
+ [ "$RELEASE" = unknown ] || BOOT="$RELEASE"
+ if [ "$LAYOUT_OK" = true ] && [ "$RELEASE" != unknown ] && [ "$(key enabled || true)" = 1 ] && [ "$(key update_enabled || true)" = 1 ] && [ "$(key board || true)" = "$BOARD" ]; then
+  eligible=true; phase=unchecked; diagnostic='"manual_update"'
+ fi
+ printf '{"schema":1,"board":"%s","soc":"%s","layout":"%s","current_version":"%s","supported":%s,"asset_status":"%s","capabilities":{"verify":false,"backup":%s,"download":%s,"flash":false},"diagnostic_codes":[%s]}\n' "$BOARD" "$SOC" "$display_layout" "$BOOT" "$LAYOUT_OK" "$phase" "$backup_ok" "$eligible" "$diagnostic"
+}
+die() { printf '{"error":"%s"}\n' "$1"; exit 1; }
+root_only() { [ "$(id -u)" = 0 ] || die root_required; }
+private_lock() {
+ command -v flock >/dev/null || die lock_unavailable
+ state="$TMP/ponwrt-uboot-state"
+ if [ ! -e "$state" ] && [ ! -L "$state" ]; then mkdir -m 700 "$state" || die lock_unavailable; fi
+ [ -d "$state" ] && [ ! -L "$state" ] || die lock_unavailable
+ set -- $(ls -ldn "$state")
+ [ "$1" = drwx------ ] && [ "$3" = 0 ] || die lock_unavailable
+ lock="$state/operation.lock"
+ [ ! -L "$lock" ] && { [ ! -e "$lock" ] || [ -f "$lock" ]; } || die lock_unavailable
+ exec 9>"$lock" || die lock_unavailable
+ flock -n -x 9 || die operation_busy
+}
+sha() { sha256sum "$1" | awk '{print $1}'; }
+hex64() { printf '%s\n' "$1" | grep -Eq '^[0-9a-f]{64}$'; }
+lua_bin() { command -v lua5.1 2>/dev/null || command -v lua 2>/dev/null; }
+# Future signed asset review: no user-supplied URL or file names.
+# Current bundled trust.conf disables this before any network connection.
+verify() {
+ root_only
+ identity; layout || die layout_unverified
+ [ "$(key enabled || true)" = 1 ] || die no_trusted_assets
+ private_lock
+ tag=$(key tag) && pubhash=$(key pubkey_sha256) && patchhash=$(key patch_sha256) || die invalid_trust
+ printf '%s\n' "$tag" | grep -Eq '^uboot-[a-zA-Z0-9._-]{1,80}$' || die invalid_trust
+ hex64 "$pubhash" && hex64 "$patchhash" || die invalid_trust
+ pub="$BASE/ed25519-public.pem"
+ [ -f "$pub" ] && [ ! -L "$pub" ] && [ "$(sha "$pub")" = "$pubhash" ] || die invalid_trust
+ command -v curl >/dev/null && command -v openssl >/dev/null && lua=$(lua_bin) || die verifier_unavailable
+ work=$(mktemp -d "$TMP/ponwrt-uboot-verify.XXXXXX") || die stage_failed
+ trap 'rm -rf -- "$work"' EXIT
+ trap 'exit 1' HUP INT TERM
+ openssl pkey -pubin -in "$pub" -outform DER -out "$work/pub.der" >/dev/null 2>&1 || die invalid_trust
+ [ "$(wc -c < "$work/pub.der")" = 44 ] &&
+ [ "$(dd if="$work/pub.der" bs=12 count=1 2>/dev/null | sha256sum | cut -d' ' -f1)" = deb521a1338e082c5f5c5dfbf3f602c2d4b3f50be2297c368087d9cbf42564e1 ] || die invalid_trust
+ proxy=$(cat /etc/ponwrt-update.proxy 2>/dev/null || true)
+ if [ -n "$proxy" ]; then
+  case "$proxy" in http://*|https://*|socks4://*|socks4a://*|socks5://*|socks5h://*) ;; *) die proxy_invalid;; esac
+  if printf '%s' "$proxy" | LC_ALL=C grep -q '[[:space:][:cntrl:]"\\]'; then die proxy_invalid; fi
+  printf 'proxy="%s"\n' "$proxy" > "$work/curl.conf"
+ else
+  : > "$work/curl.conf"
+ fi
+ provider
+ base="https://github.com/$ASSET_PROVIDER/releases/download/$tag"
+ get() { curl -q --config "$work/curl.conf" --proto '=https' --proto-redir '=https' --fail --silent --location --max-redirs 3 --connect-timeout 10 --max-time 45 --max-filesize "$2" "$base/$1" -o "$work/$1" >/dev/null 2>&1 || die download_failed; }
+ get "$ASSET.manifest" 2048
+ get "$ASSET.manifest.sig" 64
+ manifest="$work/$ASSET.manifest"
+ sig="$work/$ASSET.manifest.sig"
+ [ "$(wc -c < "$sig")" = 64 ] || die signature_invalid
+ openssl pkeyutl -verify -pubin -inkey "$pub" -rawin -in "$manifest" -sigfile "$sig" >/dev/null 2>&1 || die signature_invalid
+ # Parse ONLY signed canonical bytes. Exact required field order and fixed
+ # board/source/asset/layout pins prevent a signed cross-device artifact.
+ size=$(sed -n '9s/^size=//p' "$manifest")
+ digest=$(sed -n '10s/^sha256=//p' "$manifest")
+ num "$size" && [ "$size" -gt 0 ] && [ "$size" -le 522240 ] && hex64 "$digest" || die manifest_invalid
+ printf 'schema=1\nprovider=%s\ntag=%s\nboard=%s\nsoc=%s\nlayout=%s\nsource=%s\npatch_sha256=%s\nsize=%s\nsha256=%s\nasset=%s\n' "$ASSET_PROVIDER" "$tag" "$BOARD" "$SOC" "$LAYOUT" "$SOURCE" "$patchhash" "$size" "$digest" "$ASSET" > "$work/expected"
+ cmp -s "$manifest" "$work/expected" || die manifest_invalid
+ get "$ASSET" "$size"
+ [ "$(wc -c < "$work/$ASSET")" = "$size" ] && [ "$(sha "$work/$ASSET")" = "$digest" ] || die asset_invalid
+ "$lua" "$BASE/verify-fip.lua" "$work/$ASSET" >/dev/null 2>&1 || die fip_invalid
+ # No asset installation, no writable staging export, no kernel/firmware upgrade.
+ printf '{"verified":true,"board":"%s","size":%s,"sha256":"%s","flash":false}\n' "$BOARD" "$size" "$digest"
+}
+backup() {
+ root_only
+ identity; layout || die layout_unverified
+ # A root-only offline archive of the three relevant volumes. No identity/
+ # calibration, BL2, MTD, or UBI write; no HTTP/RPC download.
+ [ "$(df -Pk "$TMP" | awk 'END{print $4}')" -ge 16384 ] || die insufficient_space
+ private_lock
+ backups=0; for old in "$TMP"/ponwrt-uboot-backup.*; do [ ! -d "$old" ] || backups=$((backups+1)); done
+ [ "$backups" -lt 3 ] || die backup_limit
+ work=$(mktemp -d "$TMP/ponwrt-uboot-backup.XXXXXX") || die stage_failed
+ trap 'rm -rf -- "$work"' EXIT
+ trap 'exit 1' HUP INT TERM
+ copy() {
+  # Read at most the expected bytes plus one bounded block; no device input
+  # other than the three exact discovered character-volume paths.
+  dd if="$1" of="$work/$2" bs=4096 count="$((($3+4095)/4096))" 2>/dev/null || die read_failed
+  [ "$(wc -c < "$work/$2")" = "$3" ] || die read_size_mismatch
+ }
+ old_fip="$FIP"; old_env1="$ENV1"; old_env2="$ENV2"; old_size="$FIP_BYTES"
+ copy "$FIP" fip.bin "$FIP_BYTES"
+ copy "$ENV1" ubootenv.bin 126976
+ copy "$ENV2" ubootenv2.bin 126976
+ # Recheck layout and reread all three exactly; reject contemporaneous
+ # external environment/FIP updates. Never read calibration/identity.
+ layout || die layout_changed
+ [ "$FIP" = "$old_fip" ] && [ "$ENV1" = "$old_env1" ] && [ "$ENV2" = "$old_env2" ] && [ "$FIP_BYTES" = "$old_size" ] || die layout_changed
+ copy "$FIP" fip.again "$FIP_BYTES"
+ copy "$ENV1" env1.again 126976
+ copy "$ENV2" env2.again 126976
+ cmp -s "$work/fip.bin" "$work/fip.again" && cmp -s "$work/ubootenv.bin" "$work/env1.again" && cmp -s "$work/ubootenv2.bin" "$work/env2.again" || die backup_source_changed
+ rm -f "$work/fip.again" "$work/env1.again" "$work/env2.again"
+ (cd "$work"; sha256sum fip.bin ubootenv.bin ubootenv2.bin > SHA256SUMS; sha256sum -c SHA256SUMS >/dev/null)
+ printf 'board=%s\nsoc=%s\nlayout=%s\nfip_bytes=%s\n' "$BOARD" "$SOC" "$LAYOUT" "$FIP_BYTES" > "$work/layout.txt"
+ trap - EXIT HUP INT TERM
+ printf '{"backup":true,"private_path":"%s","files":3,"flash":false}\n' "$work"
+}
+
+# Schema2 binds both the running release and exact installed old FIP; only
+# an enrolled board, key, release, source and patch are eligible. No generic
+# download URL, raw upload, arbitrary flash argument or periodic task.
+update_policy() {
+ identity; layout || die layout_unverified
+ [ "$(key enabled || true)" = 1 ] && [ "$(key update_enabled || true)" = 1 ] || die no_trusted_assets
+ [ "$(key board || true)" = "$BOARD" ] || die board_not_enrolled
+ [ ! -e "$DT/variant" ] || die board_not_enrolled
+ unit="$(basename "$FIP")"; parent="$(printf '%s' "$unit" | sed 's/_[0-9]*$//')"
+ [ "$(read1 "$SYS/ubi/$parent/ro_mode")" = 0 ] &&
+ [ "$(read1 "$SYS/ubi/$parent/eraseblock_size")" = 126976 ] || die layout_unverified
+ mtd=$(read1 "$SYS/ubi/$parent/mtd_num")
+ num "$mtd" && [ "$(read1 "$SYS/mtd/mtd$mtd/erasesize")" = 131072 ] || die layout_unverified
+ [ "$RELEASE" != unknown ] || die running_version_unknown
+ [ ! -e /etc/ponwrt-uboot-interrupted ] && [ ! -L /etc/ponwrt-uboot-interrupted ] || die previous_update_unresolved
+ TARGET=$(key target_version) && version_valid "$TARGET" || die invalid_trust
+ if version_atleast "$RELEASE" "$TARGET"; then printf '{"state":"current","current":"%s"}\n' "$RELEASE"; exit 0; fi
+ FROM=$(key from_version) && [ "$RELEASE" = "$FROM" ] || die running_version_not_eligible
+ OLD=$(key from_fip_sha256) && hex64 "$OLD" || die invalid_trust
+ TARGET_HASH=$(key target_fip_sha256) && hex64 "$TARGET_HASH" || die invalid_trust
+ provider
+ FORMAT=$(optional_key target_fip_format) || die invalid_trust
+ case "$FORMAT" in
+  "") MAX_STAGE2=522240;;
+  md-lan1-phy-v1)
+   [ "$BOARD" = nokia,xg-040g-md-ubi ] && [ "$SOC" = an7581 ] &&
+    [ "$ASSET_PROVIDER" = "$PROVIDER" ] && [ "${FIP##*/}" = "${parent}_0" ] || die invalid_trust
+   [ "$(key "runtime.$FROM.build" || true)" != "" ] && canonical_build "$(key "runtime.$FROM.build")" || die running_version_unknown
+   TARGET_BUILD=$(key "runtime.$TARGET.build") && printf '%s\n' "$TARGET_BUILD" | grep -Eq '^[0-9a-f]{40}$' || die invalid_trust
+   MAX_STAGE2=1048576;;
+  *) die invalid_trust;;
+ esac
+ TARGET_SOURCE=$(key "runtime.$TARGET.source") && printf '%s\n' "$TARGET_SOURCE" | grep -Eq '^[0-9a-f]{40}\+ponwrt-[a-z0-9.-]{1,40}$' || die invalid_trust
+ TARGET_TAG=$(key tag) && printf '%s\n' "$TARGET_TAG" | grep -Eq '^uboot-[a-zA-Z0-9._-]{1,80}$' || die invalid_trust
+ PUBHASH=$(key pubkey_sha256) && hex64 "$PUBHASH" || die invalid_trust
+ PATCHHASH=$(key patch_sha256) && hex64 "$PATCHHASH" || die invalid_trust
+ PUB="$BASE/ed25519-public.pem"
+ [ -f "$PUB" ] && [ ! -L "$PUB" ] && [ "$(sha "$PUB")" = "$PUBHASH" ] || die invalid_trust
+ command -v openssl >/dev/null && lua=$(lua_bin) || die verifier_unavailable
+}
+manifest_v2() {
+ [ -f "$work/manifest" ] && [ ! -L "$work/manifest" ] && [ -f "$work/signature" ] && [ ! -L "$work/signature" ] || die manifest_invalid
+ [ "$(wc -c < "$work/signature")" = 64 ] || die signature_invalid
+ openssl pkey -pubin -in "$PUB" -outform DER -out "$work/pub.der" >/dev/null 2>&1 || die invalid_trust
+ [ "$(wc -c < "$work/pub.der")" = 44 ] &&
+ [ "$(dd if="$work/pub.der" bs=12 count=1 2>/dev/null | sha256sum | cut -d' ' -f1)" = deb521a1338e082c5f5c5dfbf3f602c2d4b3f50be2297c368087d9cbf42564e1 ] || die invalid_trust
+ openssl pkeyutl -verify -pubin -inkey "$PUB" -rawin -in "$work/manifest" -sigfile "$work/signature" >/dev/null 2>&1 || die signature_invalid
+ if [ "$FORMAT" = md-lan1-phy-v1 ]; then
+  SIZE=$(sed -n '14s/^size=//p' "$work/manifest")
+  DIGEST=$(sed -n '15s/^sha256=//p' "$work/manifest")
+  printf 'schema=3\nprovider=%s\ntag=%s\nboard=%s\nsoc=%s\nlayout=%s\nfrom_version=%s\nfrom_fip_sha256=%s\nversion=%s\nsource_marker=%s\nsource_build=%s\nformat=%s\npatch_sha256=%s\nsize=%s\nsha256=%s\nasset=%s\n' "$ASSET_PROVIDER" "$TARGET_TAG" "$BOARD" "$SOC" "$LAYOUT" "$FROM" "$OLD" "$TARGET" "$TARGET_SOURCE" "$TARGET_BUILD" "$FORMAT" "$PATCHHASH" "$SIZE" "$DIGEST" "$ASSET" > "$work/expected"
+ else
+  SIZE=$(sed -n '12s/^size=//p' "$work/manifest")
+  DIGEST=$(sed -n '13s/^sha256=//p' "$work/manifest")
+  printf 'schema=2\nprovider=%s\ntag=%s\nboard=%s\nsoc=%s\nlayout=%s\nfrom_version=%s\nfrom_fip_sha256=%s\nversion=%s\nsource_marker=%s\npatch_sha256=%s\nsize=%s\nsha256=%s\nasset=%s\n' "$ASSET_PROVIDER" "$TARGET_TAG" "$BOARD" "$SOC" "$LAYOUT" "$FROM" "$OLD" "$TARGET" "$TARGET_SOURCE" "$PATCHHASH" "$SIZE" "$DIGEST" "$ASSET" > "$work/expected"
+ fi
+ num "$SIZE" && [ "$SIZE" -gt 0 ] && [ "$SIZE" -le "$MAX_STAGE2" ] && hex64 "$DIGEST" && [ "$DIGEST" = "$TARGET_HASH" ] || die manifest_invalid
+ cmp -s "$work/manifest" "$work/expected" || die manifest_invalid
+}
+asset_v2() {
+ [ -f "$work/asset" ] && [ ! -L "$work/asset" ] && [ "$(wc -c < "$work/asset")" = "$SIZE" ] && [ "$(sha "$work/asset")" = "$DIGEST" ] || die asset_invalid
+ if [ "$FORMAT" = md-lan1-phy-v1 ]; then
+  # Parser writes exactly the candidate's third component to a fresh
+  # private temporary file; verify it independently, not just the FIP hash.
+  local phy
+  phy=$(mktemp "$work/phy.XXXXXX") || die stage_failed
+  if ! "$lua" "$BASE/verify-fip.lua" "$work/asset" "$FORMAT" "$phy" >/dev/null 2>&1 ||
+   [ "$(sha "$phy")" != bc239d2258605e5fa188415eeb1b5c2a19563b3e86d817db3a8ace111ef10ec1 ]; then
+   rm -f "$phy"; die fip_invalid
+  fi
+  rm -f "$phy"
+ else
+  "$lua" "$BASE/verify-fip.lua" "$work/asset" >/dev/null 2>&1 || die fip_invalid
+ fi
+}
+read_fip_hash() {
+ # Full exact byte read twice, bounded by already checked static geometry.
+ dd if="$FIP" of="$work/current" bs=4096 count="$(( (FIP_BYTES+4095)/4096 ))" 2>/dev/null || die read_failed
+ dd if="$FIP" of="$work/current.again" bs=4096 count="$(( (FIP_BYTES+4095)/4096 ))" 2>/dev/null || die read_failed
+ [ "$(wc -c < "$work/current")" = "$FIP_BYTES" ] && cmp -s "$work/current" "$work/current.again" && [ "$(sha "$work/current")" = "$OLD" ] || die installed_fip_mismatch
+}
+check_update() {
+ root_only; update_policy; private_lock
+ command -v curl >/dev/null || die verifier_unavailable
+ [ ! -L "$state/ready" ] || die stage_failed
+ rm -rf -- "$state/ready"
+ work=$(mktemp -d "$state/check.XXXXXX") || die stage_failed
+ trap 'rm -rf -- "$work"' EXIT
+ trap 'exit 1' HUP INT TERM
+ # Replace staged verified candidate only after an explicit new check.
+ # No automatic invocation; retained stage is private and session-bound.
+ proxy=$(cat /etc/ponwrt-update.proxy 2>/dev/null || true)
+ if [ -n "$proxy" ]; then
+  case "$proxy" in http://*|https://*|socks4://*|socks4a://*|socks5://*|socks5h://*) ;; *) die proxy_invalid;; esac
+  if printf '%s' "$proxy" | LC_ALL=C grep -q '[[:space:][:cntrl:]"\\]'; then die proxy_invalid; fi
+  printf 'proxy="%s"\n' "$proxy" > "$work/curl.conf"
+ else : > "$work/curl.conf"; fi
+ base="https://github.com/$ASSET_PROVIDER/releases/download/$TARGET_TAG"
+ get() { curl -q --config "$work/curl.conf" --proto '=https' --proto-redir '=https' --fail --silent --location --max-redirs 3 --connect-timeout 10 --max-time 8 --max-filesize "$2" "$base/$1" -o "$work/$3" >/dev/null 2>&1 || die download_failed; }
+ get "$ASSET.manifest" 2048 manifest
+ get "$ASSET.manifest.sig" 64 signature
+ manifest_v2; read_fip_hash
+ get "$ASSET" "$SIZE" asset; asset_v2
+ rm -f "$work/current" "$work/current.again" "$work/curl.conf" "$work/pub.der" "$work/expected"
+ [ ! -L "$state/ready" ] || die stage_failed
+ rm -rf -- "$state/ready"
+ mv "$work" "$state/ready" || die stage_failed
+ trap - EXIT HUP INT TERM
+ printf '{"state":"ready","current":"%s","version":"%s","size":%s,"sha256":"%s","board":"%s"}\n' "$RELEASE" "$TARGET" "$SIZE" "$DIGEST" "$BOARD"
+}
+install_update() {
+ root_only
+ . /usr/libexec/ponwrt-maintenance-lock
+ ponwrt_maintenance_lock exclusive || die maintenance_busy
+ # Caller confirms exact version/hash, not arbitrary path or filename.
+ EXPECTED=$1; printf '%s\n' "$EXPECTED" | grep -Eq '^[0-9.]{5,14}:[0-9a-f]{64}$' || die invalid_arguments
+ update_policy; private_lock
+ [ -d "$state/ready" ] && [ ! -L "$state/ready" ] || die no_verified_candidate
+ work="$state/ready"
+ manifest_v2; asset_v2
+ [ "$EXPECTED" = "$TARGET:$DIGEST" ] || die candidate_changed
+ # Reject pending/unknown first-install provisioning. Separate real board
+ # qualification (including exact from-FIP byte identity) is mandatory.
+ /usr/libexec/ponwrt-provisioning-guard || die unresolved_provisioning
+ # Serialize with online firmware jobs and native sysupgrade hook.
+ command -v ubiupdatevol >/dev/null || die updater_unavailable
+ read_fip_hash
+ old_fip="$FIP"; old_size="$FIP_BYTES"
+ layout || die layout_changed
+ [ "$FIP" = "$old_fip" ] && [ "$FIP_BYTES" = "$old_size" ] || die layout_changed
+ # Character-node rdev must agree with sysfs, not merely its filename.
+ /usr/bin/lua5.1 /usr/libexec/ponwrt-migration-stat.lua dev "$FIP" "$(read1 "$SYS/ubi/${FIP##*/}/dev")" || die layout_changed
+ /usr/libexec/ponwrt-provisioning-guard || die unresolved_provisioning
+ read_fip_hash
+ # Persistent failure/maintenance marker blocks another attempted update
+ # and firmware writes before successful down/up verification. Never
+ # create or modify bootloader environment, calibration, BL2 or UBI layout.
+ [ ! -e /etc/ponwrt-uboot-interrupted ] && [ ! -L /etc/ponwrt-uboot-interrupted ] || die previous_update_unresolved
+ (set -C; printf '%s\n' "$EXPECTED" > /etc/ponwrt-uboot-interrupted) || die stage_failed
+ sync || die stage_failed
+ # Only exact discovered static FIP. No retry or automatic rollback.
+ ubiupdatevol "$FIP" "$work/asset" || die write_failed
+ layout || die readback_failed
+ [ "$FIP" = "$old_fip" ] && [ "$FIP_BYTES" = "$SIZE" ] || die readback_failed
+ dd if="$FIP" of="$work/readback" bs=4096 count="$(( (SIZE+4095)/4096 ))" 2>/dev/null || die readback_failed
+ [ "$(wc -c < "$work/readback")" = "$SIZE" ] && cmp -s "$work/readback" "$work/asset" || die readback_failed
+ sync || die readback_failed
+ # Marker remains until the newly running approved version is observed,
+ # not merely a successful readback. No false rollback promise.
+ printf '{"state":"rebooting","version":"%s"}\n' "$TARGET"
+ (sleep 2; reboot) </dev/null >/dev/null 2>&1 &
+}
+# A completed write is only credited on a later boot from the exact approved
+# version marker and matching full FIP bytes. Failure persists for service
+# diagnosis; never auto-repeat a write or clear an unknown marker.
+finalize_update() {
+ root_only
+ marker=/etc/ponwrt-uboot-interrupted
+ [ -e "$marker" ] || return 0
+ [ -f "$marker" ] && [ ! -L "$marker" ] || die previous_update_unresolved
+ identity; layout || die layout_unverified
+ [ "$(key enabled || true)" = 1 ] && [ "$(key update_enabled || true)" = 1 ] && [ "$(key board || true)" = "$BOARD" ] || die previous_update_unresolved
+ TARGET=$(key target_version) && [ "$RELEASE" = "$TARGET" ] || die previous_update_unresolved
+ EXPECTED=$(cat "$marker"); digest="${EXPECTED#*:}"
+ [ "$EXPECTED" = "$TARGET:$digest" ] && hex64 "$digest" && [ "$digest" = "$(key target_fip_sha256 || true)" ] || die previous_update_unresolved
+ OLD="$digest"
+ private_lock
+ work=$(mktemp -d "$state/finalize.XXXXXX") || die stage_failed
+ trap 'rm -rf -- "$work"' EXIT
+ read_fip_hash
+ [ "$(cat "$marker")" = "$EXPECTED" ] || die previous_update_unresolved
+ rm -f "$marker"; sync
+}
+require_version() {
+ version_valid "$1" || die invalid_minimum
+ identity
+ [ "$RELEASE" != unknown ] && version_atleast "$RELEASE" "$1" || die minimum_uboot_required
+}
+case "$#" in
+ 1) ;;
+ 2) case "$1" in --install|--require-version) ;; *) die invalid_arguments;; esac ;;
+ *) die invalid_arguments ;;
+esac
+case "$1" in
+ --status) [ "$#" = 1 ] || die invalid_arguments; status ;;
+ --verify) verify ;;
+ --backup) backup ;;
+ --check) check_update ;;
+ --finalize) finalize_update ;;
+ --install) [ "$#" = 2 ] || die invalid_arguments; install_update "$2" ;;
+ --require-version) [ "$#" = 2 ] || die invalid_arguments; require_version "$2" ;;
+ *) die unsupported_command ;;
+esac

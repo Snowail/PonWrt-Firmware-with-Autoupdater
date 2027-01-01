@@ -1,0 +1,128 @@
+#!/usr/bin/lua5.1
+-- SPDX-License-Identifier: MIT
+local j=require'luci.jsonc'
+local fs=require'nixio.fs'
+local m=require'luci.ponwrt_mirror'
+local nx=require'nixio'
+local sys=require'luci.sys'
+local dir='/tmp/ponwrt-mirror'
+local path=dir..'/state'
+local lock=dir..'/lock'
+local tc='/sbin/tc'
+local function emit(t) print(j.stringify(t)) end
+-- rpcd requires object signatures; luci.jsonc encodes empty tables as arrays.
+if arg[1]=='list' then print('{"status":{},"start":{"source":"String","dest":"String","direction":"String","confirm":"String"},"stop":{}}');return end
+if arg[1]~='call' then os.exit(1) end
+local input=io.read(2049) or ''
+local ok,q=pcall(j.parse,input)
+if #input>2048 or not ok or type(q)~='table' then emit({ok=false,error='invalid'});return end
+local specs={status={},start={source='',dest='',direction='',confirm=''},stop={}}
+local method=arg[2]
+if not specs[method] or not require('luci.ponwrt_rpc').clean(q,specs[method]) then emit({ok=false,error='invalid'});return end
+local function fail(s) error(s,0) end
+local function run(cmd)
+ return sys.call('/usr/bin/timeout 3 '..tc..' '..cmd..' >/dev/null 2>&1')==0
+end
+local function query(cmd)
+ local v=sys.exec('/usr/bin/timeout 3 '..tc..' -j '..cmd..' 2>/dev/null')
+ if not v or #v>65536 then return nil end
+ local ok,r=pcall(j.parse,v);return ok and type(r)=='table' and r or nil
+end
+local function ports()
+ local b=j.parse(fs.readfile('/etc/board.json') or '{}')
+ local candidates=m.ports(b,fs)
+ local ok,c=pcall(function() return require('uci').cursor() end);if not ok or not c then return {} end
+ local eligible={}
+ for _,p in ipairs(candidates) do
+  -- WAN2 owns converted ports even while its link is down; do not mirror
+  -- an advanced layout that accidentally leaves that port in br-lan.
+  if c:get('network','wan_'..p.name,'graphite_port')~=p.name and c:get('network','ponwrt_iptv_lan','ifname')~=p.name then eligible[#eligible+1]=p end
+ end
+ return eligible
+end
+local function privatefile(p)
+ local st=fs.lstat(p); return st and st.type=='reg' and st.uid==0 and st.nlink==1 and st.modedec==600
+end
+local function get()
+ local st=fs.lstat(path);if not st then return nil end
+ if not privatefile(path) or st.size>1024 then fail('state') end
+ local v=fs.readfile(path);if not v then fail('state') end
+ local s=j.parse(v)
+ if type(s)~='table' or not m.safe(s.source) or not m.safe(s.dest) or not m.directions(s.direction) or type(s.cookie)~='string' or not s.cookie:match('^[0-9a-f]+$') or #s.cookie~=32 or s.pref~=64991 then fail('state') end
+ return s
+end
+local function save(s)
+ -- Record the transaction before touching filters, under a private RAM directory.
+ -- Use an atomic rename; an interrupted preparatory write never leaves a truncated journal.
+ local tmp=dir..'/pending'
+ if fs.lstat(tmp) then if not privatefile(tmp) or not fs.unlink(tmp) then fail('state') end end
+ local f=nx.open(tmp,nx.open_flags('wronly','creat','excl'),'600');if not f then fail('state') end
+ local payload=j.stringify(s);local n=f:writeall(payload);local closed=f:close()
+ if n~=#payload or not closed or not privatefile(tmp) or fs.lstat(path) or not fs.rename(tmp,path) then fs.unlink(tmp);fail('state') end
+end
+local function rows(s,d) return query('filter show dev '..s.source..' '..d) end
+local function remove(s)
+ local clear=true
+ for _,d in ipairs(m.directions(s.direction)) do
+  local own=m.own(rows(s,d),s)
+  if own==nil then clear=false
+  elseif own then
+   if not run('filter del dev '..s.source..' '..d..' protocol all pref '..s.pref..' handle 1 matchall') or m.own(rows(s,d),s)~=false then clear=false end
+  end
+ end
+ if clear then clear=not not fs.unlink(path) end
+ return clear
+end
+local function report()
+ local pp=ports()
+ local s=get();local active=false;local state='disabled'
+ if s then
+  active=true;state='hardware'
+  for _,d in ipairs(m.directions(s.direction)) do
+   local v=m.own(rows(s,d),s);if not m.hw(v) then state='attention' end
+  end
+ end
+ local pairs={};for _,a in ipairs(pp) do for _,b in ipairs(pp) do if m.validpair(pp,a.name,b.name) then pairs[#pairs+1]={source=a.name,dest=b.name} end end end
+ local b=j.parse(fs.readfile('/etc/board.json') or '{}')
+ return {ok=true,supported=m.supported(b,fs),available=fs.stat(tc)~=nil and #pairs>0,pairs=pairs,active=active,state=state,source=s and s.source,dest=s and s.dest,direction=s and s.direction}
+end
+local function operate()
+ if method=='status' then return report() end
+ local old=get()
+ if method=='stop' then if old and not remove(old) then fail('cleanup') end;return report() end
+ if old then fail('active') end
+ if q.confirm~='mirror-own-network' or not m.validpair(ports(),q.source,q.dest) or not m.directions(q.direction) or not fs.stat(tc) then fail('invalid') end
+ local s={source=q.source,dest=q.dest,direction=q.direction,pref=64991}
+ local ur=io.open('/dev/urandom','rb');local raw=ur and ur:read(16);if ur then ur:close() end
+ if not raw or #raw~=16 then fail('random') end
+ s.cookie=raw:gsub('.',function(c)return string.format('%02x',c:byte()) end)
+ local qs=query('qdisc show dev '..s.source);if not qs then fail('tc') end
+ local cls=false
+ for _,v in ipairs(qs) do if v.kind=='clsact' then cls=true elseif v.kind=='ingress' then fail('qdisc') end end
+ if not cls and not run('qdisc add dev '..s.source..' clsact') then fail('qdisc') end
+ -- Any pre-existing filter at the reserved preference is somebody else's.
+ for _,d in ipairs(m.directions(s.direction)) do
+  local r=rows(s,d);if not r then fail('tc') end
+  for _,v in ipairs(r) do if tonumber(v.pref)==s.pref then fail('collision') end end
+ end
+ save(s)
+ for _,d in ipairs(m.directions(s.direction)) do
+  local cmd='filter add dev '..s.source..' '..d..' protocol all pref '..s.pref..' handle 1 matchall skip_sw action mirred egress mirror dev '..s.dest..' cookie '..s.cookie
+  if not run(cmd) or not m.hw(m.own(rows(s,d),s)) then
+   if not remove(s) then fail('cleanup') end;fail('hardware')
+  end
+ end
+ return report()
+end
+-- nixio expects textual octal permissions, not decimal integers. The lock is
+-- an advisory file lock: process death releases it and leaves the journal for stop.
+fs.mkdir(dir,'700')
+local d=fs.lstat(dir)
+if not(d and d.type=='dir' and d.uid==0 and d.modedec==700) then emit({ok=false,error='state'});return end
+if fs.lstat(lock) and not privatefile(lock) then emit({ok=false,error='state'});return end
+local fd=nx.open(lock,'a','600')
+if not fd then emit({ok=false,error='state'});return end
+if not privatefile(lock) or not fd:lock('tlock',0) then fd:close();emit({ok=false,error='busy'});return end
+local ok,r=pcall(operate)
+fd:close()
+emit(ok and r or {ok=false,error=({invalid=true,state=true,cleanup=true,active=true,random=true,tc=true,qdisc=true,collision=true,hardware=true})[r] and r or 'unavailable'})

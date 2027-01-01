@@ -1,0 +1,9 @@
+#!/bin/sh
+umask 077
+case "$1:$2" in
+ list:) echo '{"status":{},"ca_public":{},"enable":{"accept":true},"renew":{"accept":true},"redirect":{"enable":true,"accept":true}}';;
+ call:status|call:ca_public|call:enable|call:renew|call:redirect)
+  /usr/bin/flock -E 75 -n -o /var/lock/ponwrt-tls.lock /usr/bin/lua5.1 /usr/libexec/ponwrt-tls.lua "$2"
+  rc=$?; if [ "$rc" = 75 ]; then printf '%s\n' '{"ok":false,"error":"busy"}';else exit "$rc";fi;;
+ *) exit 1;;
+esac

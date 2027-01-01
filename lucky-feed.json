@@ -6,5 +6,5 @@
   "package_release": 2,
   "arm64_tar_sha256": "e79982e1733d51b3237838e251bbc606e65aad1904884fb65a427d57bb6f83e3",
   "luci": "3.0.0-r31",
-  "base_url": "https://raw.githubusercontent.com/Snowail/PonWrt-Firmware-with-Autoupdater/lucky-apk-v1/aarch64_cortex-a53"
+  "base_url": "https://raw.githubusercontent.com/Snowail/PonWrt-Graphite/lucky-apk-v1/aarch64_cortex-a53"
 }

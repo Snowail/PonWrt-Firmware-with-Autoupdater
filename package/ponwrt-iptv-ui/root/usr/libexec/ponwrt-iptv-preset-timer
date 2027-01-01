@@ -1,0 +1,15 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+umask 077
+helper=/usr/libexec/ponwrt-iptv-playlist.lua
+child=
+trap '[ -z "$child" ] || kill "$child" 2>/dev/null; exit 0' TERM INT
+while /usr/bin/lua5.1 "$helper" auto-enabled >/dev/null 2>&1; do
+	delay=$(/usr/bin/lua5.1 "$helper" delay 2>/dev/null)
+	case "$delay" in ''|*[!0-9]*) delay=86400;; esac
+	[ "$delay" -le 86400 ] || delay=86400
+	# Check again under the same RPC lock immediately before a bounded
+	# scheduled text refresh; stopping/removing the source never fetches.
+	sleep "$delay" & child=$!; wait "$child"; child=
+	flock -x -o /var/lock/ponwrt-iptv-playlist.lock /usr/bin/lua5.1 "$helper" scheduled >/dev/null 2>&1 & child=$!; wait "$child"; child=
+done

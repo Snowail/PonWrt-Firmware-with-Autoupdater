@@ -1,0 +1,92 @@
+From: Open ONU <openonu@hotmail.com>
+Subject: [PATCH] netfilter: align VLAN-aware DSA access-PVID flow tuples with RX
+
+Backport of OpenONU/OpenONU 4745df797afe26d85eb5bba95dbe75ff348add5c
+(716, blob 3a845c3392d72fd2417d8a243e06244c3667990e), GPL-2.0-only.
+The access port software-strips its PVID on RX. Avoid recording a tag
+that no longer exists, and avoid sending that tag back to the access port.
+Keep trunk, unrelated encapsulation, and non-DSA behavior unchanged.
+
+Graphite 6.18 adaptation: require a direct VLAN-aware bridge/port pairing,
+same-switch CPU port, and matching encapsulation ID/protocol. Clear the
+popped tag's ingress bit as well. Does not enable a new offload engine.
+
+Original patch signed off by: Open ONU <openonu@hotmail.com>
+---
+--- a/net/netfilter/nf_flow_table_path.c
++++ b/net/netfilter/nf_flow_table_path.c
+@@ -7,6 +7,8 @@
+ #include <linux/spinlock.h>
+ #include <linux/etherdevice.h>
+ #include <linux/if_vlan.h>
++#include <linux/if_bridge.h>
++#include <net/dsa.h>
+ #include <linux/ppp_defs.h>
+ #include <linux/netfilter/nf_conntrack_common.h>
+ #include <linux/netfilter/nf_tables.h>
+@@ -101,6 +103,43 @@
+ 	enum flow_offload_xmit_type xmit_type;
+ };
+ 
++static bool nft_path_dsa_untags_pvid(const struct net_device_path_stack *stack,
++				     int bridge_idx)
++{
++#if IS_BUILTIN(CONFIG_NET_DSA) && IS_BUILTIN(CONFIG_BRIDGE)
++	const struct net_device_path *br_path = &stack->path[bridge_idx];
++	const struct net_device *br = br_path->dev, *dev;
++	const struct dsa_port *dp;
++	u16 pvid, proto;
++	bool match = false;
++
++	if (!br || !netif_is_bridge_master(br) ||
++	    bridge_idx + 1 >= stack->num_paths ||
++	    stack->path[bridge_idx + 1].type != DEV_PATH_DSA)
++		return false;
++
++	dev = stack->path[bridge_idx + 1].dev;
++	rcu_read_lock();
++	dp = dsa_port_from_netdev((struct net_device *)dev);
++	/* Mirror the VLAN-aware DSA RX path. Restrict this correction to
++	 * a direct bridge port on the same switch as its CPU port.
++	 */
++	if (!IS_ERR_OR_NULL(dp) && dp->ds && dp->cpu_dp &&
++	    dp->cpu_dp->ds == dp->ds && dp->ds->untag_vlan_aware_bridge_pvid &&
++	    netdev_master_upper_dev_get_rcu((struct net_device *)dev) == br &&
++	    br_vlan_enabled(br) && !br_vlan_get_proto(br, &proto) &&
++	    htons(proto) == br_path->bridge.vlan_proto &&
++	    !br_vlan_get_pvid_rcu(dev, &pvid) && pvid &&
++	    pvid == br_path->bridge.vlan_id)
++		match = true;
++	rcu_read_unlock();
++
++	return match;
++#else
++	return false;
++#endif
++}
++
+ static int nft_dev_path_info(const struct net_device_path_stack *stack,
+ 			     struct nft_forward_info *info,
+ 			     unsigned char *ha, struct nf_flowtable *flowtable)
+@@ -158,9 +197,20 @@
+ 				if (info->num_encaps == 0)
+ 					return -1;
+ 
+-				info->ingress_vlans |= BIT(info->num_encaps - 1);
++				n = info->num_encaps - 1;
++				if (info->encap[n].id == path->bridge.vlan_id &&
++				    info->encap[n].proto == path->bridge.vlan_proto &&
++				    nft_path_dsa_untags_pvid(stack, i)) {
++					info->ingress_vlans &= ~BIT(n);
++					info->num_encaps--;
++				} else {
++					info->ingress_vlans |= BIT(n);
++				}
+ 				break;
+ 			case DEV_PATH_BR_VLAN_KEEP_HW:
++				if (nft_path_dsa_untags_pvid(stack, i))
++					break;
++
+ 				if (info->num_encaps >= NF_FLOW_TABLE_ENCAP_MAX)
+ 					return -1;
+ 				info->ingress_vlans |= BIT(info->num_encaps);

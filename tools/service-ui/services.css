@@ -1,0 +1,55 @@
+/* Graphite service modules use the same low-saturation palette and spacing as
+ * the shell. No external assets. Important: honor conditional form visibility. */
+.ponwrt-graphite .pg-service-page{min-width:0;max-width:100%}
+.ponwrt-graphite .pg-service-page [hidden]{display:none!important}
+.ponwrt-graphite .pg-service-overview{display:grid;grid-template-columns:minmax(0,1fr);align-items:center;gap:10px 20px;padding:13px 15px}
+.ponwrt-graphite .pg-service-overview.pg-service-has-metric{grid-template-columns:minmax(0,1fr) minmax(120px,22%)}
+.ponwrt-graphite .pg-service-guide h3{font-size:12px;font-weight:650;margin:0 0 4px;line-height:1.3}
+.ponwrt-graphite .pg-service-guide p{margin:0;color:var(--pg-muted);font-size:12px;line-height:1.55;max-width:100%}
+.ponwrt-graphite .pg-service-guide .pg-service-note{font-size:11px;color:var(--pg-dim);margin-top:4px}
+.pg-service-metric{border-left:1px solid var(--pg-line);padding-left:16px;display:flex;flex-direction:column;justify-content:center;min-width:0;line-height:1.35}
+.pg-service-metric span{font-size:11px;color:var(--pg-dim)}
+.pg-service-metric strong{font-size:18px;font-weight:650;color:var(--pg-fg);margin-top:4px;overflow-wrap:anywhere}
+.ponwrt-graphite .pg-service-controls>.cbi-map-descr,.ponwrt-graphite .pg-service-controls>p{margin:2px 0 10px;font-size:12px;max-width:100%}
+.ponwrt-graphite .pg-service-controls .pg-service-section{padding:14px 16px;margin-bottom:12px}
+.ponwrt-graphite .pg-service-controls .pg-service-section>h3{margin:0 0 9px;font-size:14px;line-height:1.35}
+.ponwrt-graphite .pg-service-controls .cbi-section:has(>p#service_status){background:transparent;border:0;padding:3px 0 8px;margin:0;box-shadow:none}
+.ponwrt-graphite .pg-service-controls .cbi-section:has(>p#service_status) p{margin:0}
+.ponwrt-graphite .pg-service-controls .du-editor{color:var(--pg-fg)}
+.ponwrt-graphite .pg-service-controls .du-stopped{color:var(--pg-muted)}
+.ponwrt-graphite .pg-service-controls .du-running{color:var(--pg-ppe)}
+.ponwrt-graphite .pg-service-controls .control-group{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
+.ponwrt-graphite .pg-service-controls .control-group input{min-width:0;max-width:100%;margin:0}
+.pg-iptv-choices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:6px 0 13px}
+.ponwrt-graphite .pg-iptv-choice{min-width:0;height:auto;min-height:82px;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:5px;padding:11px 12px;border:1px solid var(--pg-stroke);border-radius:8px;background:var(--pg-surface2);color:var(--pg-muted);text-align:left;white-space:normal}
+.pg-iptv-choice strong{font-size:13px;color:var(--pg-fg);line-height:1.4}
+.pg-iptv-choice small{font-size:11px;color:var(--pg-dim);line-height:1.45}
+.ponwrt-graphite .pg-iptv-choice[aria-pressed=true]{border-color:var(--pg-accent);background:color-mix(in srgb,var(--pg-surface2) 94%,var(--pg-accent))}
+.ponwrt-graphite .pg-iptv-choice[aria-pressed=true] strong::after{content:' •';color:var(--pg-accent);font-size:12px}
+.pg-wol-table{min-width:0;max-width:100%;overflow-x:auto}
+.ponwrt-graphite .pg-service-page .cbi-value-field>textarea{width:min(100%,660px);max-width:100%}
+.ponwrt-graphite .pg-service-page .cbi-value-field input[type=file]{max-width:100%;white-space:normal}
+@media(max-width:860px){.pg-iptv-choices{grid-template-columns:repeat(2,minmax(0,1fr))}.ponwrt-graphite .pg-service-controls .pg-service-section{padding:12px}}
+@media(max-width:600px){
+ .ponwrt-graphite .pg-service-overview.pg-service-has-metric{grid-template-columns:1fr;gap:8px}
+ .pg-service-metric{border-left:0;border-top:1px solid var(--pg-line);padding:8px 0 0;flex-direction:row;justify-content:space-between;align-items:center}
+ .pg-service-metric strong{margin:0;font-size:15px}
+ .ponwrt-graphite .pg-iptv-choice{min-height:72px;padding:8px}
+ .ponwrt-graphite .pg-service-controls .pg-wol-table table,.ponwrt-graphite .pg-service-controls .pg-wol-table tbody{display:block;min-width:0!important;max-width:100%;width:100%}
+ .ponwrt-graphite .pg-service-controls .pg-wol-table .tr.table-titles{display:none}
+ .ponwrt-graphite .pg-service-controls .pg-wol-table .tr{display:grid;grid-template-columns:minmax(0,1fr);border-bottom:1px solid var(--pg-line);padding:7px 0}
+ .ponwrt-graphite .pg-service-controls .pg-wol-table .td{display:block;min-width:0;max-width:100%;overflow-wrap:anywhere;padding:3px 0;text-align:left;border:0}
+ .ponwrt-graphite .pg-service-controls .pg-wol-table .td:last-child{display:flex;gap:6px;flex-wrap:wrap}
+}
+/* Keep every service route visible on narrow screens without a clipped rail. */
+.ponwrt-graphite .pg-service-page #tabmenu{max-width:100%;min-width:0}
+.ponwrt-graphite .pg-service-page #tabmenu .tabs{display:flex;flex-wrap:wrap;align-items:stretch;gap:6px;overflow:visible;max-width:100%;white-space:normal;min-width:0;padding-bottom:2px}
+.ponwrt-graphite .pg-service-page #tabmenu .tabs>li{float:none;flex:0 1 auto;max-width:100%;min-width:0;margin:0;display:flex;align-items:stretch}
+.ponwrt-graphite .pg-service-page #tabmenu .tabs>li>a{white-space:normal;line-height:1.4;height:auto;min-height:30px;padding:6px 9px;margin:0;display:flex;align-items:center}
+.pg-service-running{color:var(--pg-ppe);font-weight:600}
+.pg-service-neutral{color:var(--pg-muted);font-weight:600}
+.pg-service-page[data-pg-service=channels] .cbi-dynlist{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:6px 12px;list-style:none;padding:0;margin:6px 0 12px;width:100%;max-width:100%}
+.pg-service-page[data-pg-service=channels] .cbi-dynlist>li{padding:8px 9px;background:var(--pg-surface2);border:1px solid var(--pg-stroke);border-radius:6px;min-width:0;overflow-wrap:anywhere}
+.ponwrt-graphite .pg-service-page .cbi-value-field .cbi-value-description{overflow-wrap:anywhere;margin-left:0}
+.ponwrt-graphite .pg-iptv-choice:focus-visible{outline:2px solid var(--pg-accent);outline-offset:2px;box-shadow:none!important}
+.ponwrt-graphite .pg-iptv-choice:focus:not(:focus-visible){outline:none;box-shadow:none!important}

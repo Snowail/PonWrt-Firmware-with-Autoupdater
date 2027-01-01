@@ -1,0 +1,127 @@
+#!/usr/bin/lua5.1
+-- The legacy UCI name is a migration/transaction schema, not an executable.
+local c=require'uci'.cursor()
+local fs=require'nixio.fs'
+local n=require'nixio'
+local j=require'luci.jsonc'
+local function read(p) return fs.readfile(p) end
+local function cmd(s) local f=io.popen(s..' 2>/dev/null');if not f then return nil end;local text=f:read('*a');f:close();return text end
+local function ip(v)
+ if type(v)~='string' then return false end
+ local a,b,c,d=v:match('^(%d+)%.(%d+)%.(%d+)%.(%d+)$')
+ if not a then return false end
+ for _,x in ipairs{a,b,c,d} do if tonumber(x)>255 or (x~='0' and x:sub(1,1)=='0') then return false end end
+ return true
+end
+local function dev(v) return type(v)=='string' and #v<=15 and v:match('^[%w_][%w_.%-]*$') end
+local function assert_guard(bind,port,lan)
+ local o=j.parse(cmd('nft -j list table inet ponwrt_iptv') or '')
+ if type(o)~='table' then return false end
+ -- luci.jsonc drops JSON-null verdict keys; check exact live rule text
+ -- in a separately verified early input chain, not a substring.
+ for _,e in ipairs(o.nftables or {}) do
+  local chain=e.chain
+  if chain and chain.hook=='input' and tonumber(chain.prio) and tonumber(chain.prio)<0 and (chain.name=='http_input' or chain.name=='iptv_input') then
+   local actual=cmd('nft -n list chain inet ponwrt_iptv '..chain.name) or ''
+   local prefix=('ip daddr %s tcp dport %d iifname != { "'):format(bind,port)
+   local a=prefix..lan..'", "lo" } counter drop'
+   local b=prefix..'lo", "'..lan..'" } counter drop'
+   for line in actual:gmatch('[^\n]+') do
+    line=line:gsub('^%s+',''):gsub('%s+$',''):gsub('%s+',' '):gsub('counter packets %d+ bytes %d+','counter')
+    if line==a or line==b then return true end
+   end
+  end
+ end
+ return false
+end
+local function render(check_only)
+ local rows={};c:foreach('udpxy','udpxy',function(s) rows[#rows+1]=s end)
+ assert(#rows==1,'IPTV relay requires one instance')
+ local s=rows[1]
+ assert(s.disabled=='0','IPTV relay disabled')
+ local port=tonumber(s.port)
+ assert(ip(s.bind) and port and port%1==0 and port>=1024 and port<=65535,'Invalid relay listener')
+ assert(dev(s.source) or ip(s.source),'Invalid IPTV source')
+ local dump=j.parse(cmd('ubus -t 3 call network.interface dump') or '')
+ assert(type(dump)=='table','Cannot inspect interfaces')
+ local lan,up,matched
+ for _,i in ipairs(dump.interface or {}) do
+  local d=i.l3_device or i.device
+  if i.up==true and dev(d) then
+   local ips=i['ipv4-address'] or {}
+   if i.interface=='lan' and d=='br-lan' then
+    for _,a in ipairs(ips) do if a.address==s.bind then lan=d end end
+   elseif i.interface~='wan' and i.interface~='wan6' and i.interface~='lan' then
+    local hit=d==s.source
+    for _,a in ipairs(ips) do if a.address==s.source then hit=true end end
+    local v6=i['ipv6-address'] or {}
+    local linklocal=hit and s.ipv6=='1' and (cmd("ip -6 -o addr show dev "..d.." scope link") or ""):match("inet6%s+fe80:[%x:]+/%d+")
+    if hit and (#ips>0 or s.ipv6=='1' and (#v6>0 or linklocal)) then assert(not matched,'Ambiguous IPTV upstream');matched=i.interface;up=d end
+   end
+  end
+ end
+ assert(lan and up and up~=lan,'IPTV LAN or upstream unavailable')
+ -- Refuse an Internet WAN or unclassified upstream. Match exact existing
+ -- logical zone, not guessed name or a merely present device.
+ local zones={}
+ c:foreach('firewall','zone',function(z)
+  local ns=z.network or {};if type(ns)=='string' then ns={ns} end
+  for _,v in ipairs(ns) do if v==matched then zones[#zones+1]=z.name end end
+ end)
+ assert(#zones==1 and zones[1]~='wan' and zones[1]~='lan','Invalid IPTV upstream zone')
+ assert(assert_guard(s.bind,port,lan),'IPTV LAN ingress guard unavailable')
+ local text=('[global]\nverbosity = 1\nworkers = 1\nmaxclients = 8\nbuffer-pool-max-size = 4096\nupstream-interface-multicast = %s\nudpxy = yes\nhdhomerun = no\ndlna-dms = no\ndlna-dmc = no\nvideo-snapshot = no\n[bind]\n%s %d\n'):format(up,s.bind,port)
+ if check_only then
+  local net=cmd('netstat -lnt') or ''
+  local target=s.bind..':'..port
+  for line in net:gmatch('[^\n]+') do local endpoint=line:match('^tcp%d*%s+%d+%s+%d+%s+(%S+)');if endpoint==target then return true end end
+  return false
+ end
+ local path='/var/run/ponwrt-rtp2httpd.conf'
+ local tmp=path..'.tmp'
+ assert(not fs.lstat(tmp),'Temporary configuration exists')
+ local f=assert(n.open(tmp,'w','600'));assert(f:writeall(text));f:close()
+ assert(fs.rename(tmp,path))
+end
+local function migrate()
+ -- A confirmed manager profile retains exact bytes and prior enable state.
+ -- Incomplete transactions are rolled back by the existing early recovery.
+ local raw=read('/etc/ponwrt-iptv-manager/managed.json')
+ if fs.lstat('/etc/ponwrt-iptv-manager/pending.json') then return false end
+ if raw then
+  local state=j.parse(raw)
+  if type(state)~='table' or type(state.request)~='table' or (state.request.mode~='http' and not (state.request.mode=='bridge' and state.request.relay)) or state.service~='udpxy' then return false end
+  local e=state.expected or {};local sv=state.services and state.services.udpxy
+  if not (sv and sv.enabled==true and sv.running==true) then return false end
+  return e.udpxy and e.udpxy.data==read('/etc/config/udpxy') and e.nft and e.nft.data==read('/etc/ponwrt-iptv.nft')
+ end
+ -- Legacy standalone config cannot automatically activate without a
+ -- managed guard. Preserve only compatible fields, discard stale options,
+ -- require explicit setup. The VLAN, network, credentials and playlist
+ -- configs are not touched.
+ local rows={};c:foreach('udpxy','udpxy',function(s) rows[#rows+1]=s end)
+ local all={};c:foreach('udpxy',nil,function(s) all[#all+1]=s['.name'] end)
+ local s=rows[1] or {}
+ local fresh=#rows==1 and #all==1 and s.disabled=='1' and not s.bind and not s.source and tonumber(s.port)==4022
+ for k in pairs(s) do if k:sub(1,1)~='.' and not ({disabled=true,respawn=true,verbose=true,status=true,port=true})[k] then fresh=false end end
+ if not fresh then
+  for _,name in ipairs(all) do assert(c:delete('udpxy',name)) end
+  local name=assert(c:add('udpxy','udpxy'))
+  for k,v in pairs({disabled='1',respawn='1',verbose='0',status='1',port='4022',graphite_reconfigure='1'}) do assert(c:set('udpxy',name,k,v)) end
+  if #rows==1 then
+   if ip(s.bind) then assert(c:set('udpxy',name,'bind',s.bind)) end
+   if ip(s.source) or dev(s.source) then assert(c:set('udpxy',name,'source',s.source)) end
+   local port=tonumber(s.port);if port and port%1==0 and port>=1024 and port<=65535 then assert(c:set('udpxy',name,'port',tostring(port))) end
+  end
+  assert(c:commit('udpxy'))
+ end
+ return false
+end
+local ok,r=pcall(function()
+ if arg[1]=='render' then render();return true end
+ if arg[1]=='check' then return render(true) end
+ if arg[1]=='migrate' then return migrate() end
+ return false
+end)
+if not ok then io.stderr:write(tostring(r):sub(1,180)..'\n') end
+os.exit(ok and r and 0 or 1)

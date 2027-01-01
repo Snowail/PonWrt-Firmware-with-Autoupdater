@@ -75,7 +75,11 @@ def collect(mode, source, output, soc, device):
         forbidden = {name for name in packages if any(fnmatch.fnmatchcase(name, pattern) for pattern in excluded)}
         if forbidden:
             raise ValueError(f"Excluded packages present: {sorted(forbidden)}")
-        required = {"luci-app-ponwrt-update", "curl", "jsonfilter", "ca-bundle", "luci-mod-system"}
+        required = ({"ponwrt-ui","ponwrt-ui-system","ponwrt-ui-network","ponwrt-ui-services","ponwrt-ui-hardware","curl","jsonfilter","ca-bundle"}
+                    if mode == "imagebuilder" and os.environ.get("PONWRT_FIRST_PARTY_UI") == "1"
+                    else {"luci-app-ponwrt-update", "curl", "jsonfilter", "ca-bundle", "luci-mod-system"})
+        if mode == "imagebuilder" and os.environ.get("PONWRT_DUAL_UI") == "1":
+            required |= {"ponwrt-ui","ponwrt-ui-network","ponwrt-ui-services","ponwrt-ui-system","luci-app-airoha-npu","luci-mod-admin-full","ponwrt-firmware-lock"}
         if required - packages:
             raise ValueError(f"Missing image packages: {sorted(required - packages)}")
         advertised = {image["name"]: image["sha256"] for image in profile["images"]}
@@ -90,13 +94,26 @@ def collect(mode, source, output, soc, device):
             raise ValueError("Invalid embedded version")
         build_id = os.environ.get("GITHUB_RUN_ID", "local") + "-" + os.environ.get("GITHUB_RUN_ATTEMPT", "1")
         tag = f"{device}-{info['built']}-{build_id}"
-        repo = os.environ.get("GITHUB_REPOSITORY", "Snowail/PonWrt-Firmware-with-Autoupdater")
+        repo = os.environ.get("GITHUB_REPOSITORY", "Snowail/PonWrt-Graphite")
         metadata = dict(version=tag, device=device, target=soc, commit=info["commit"], built=info["built"],
                         file=images[0].name, sha256=digest(images[0]), notes="automated build",
                         download_url=f"https://github.com/{repo}/releases/download/{tag}/{images[0].name}")
-        for field in ("kernel", "upstream_time", "display_version"):
+        for field in ("kernel", "upstream_time", "display_version", "graphite_version"):
             if field in info:
                 metadata[field] = info[field]
+        # A required U-Boot dependency originates in the actual native
+        # sysupgrade image metadata, not an editable release-note string.
+        if "minimum_uboot" in info:
+            required = info["minimum_uboot"]
+            if not re.fullmatch(r"(?:0|[1-9][0-9]{0,3})\.(?:0|[1-9][0-9]{0,3})\.(?:0|[1-9][0-9]{0,3})", required):
+                raise ValueError("Invalid minimum U-Boot version")
+            import subprocess, tempfile
+            with tempfile.TemporaryDirectory() as td:
+                meta = Path(td) / "metadata.json"
+                subprocess.run(["fwtool","-q","-i",str(meta),str(images[0])], check=True)
+                if json.loads(meta.read_text()).get("minimum_uboot") != required:
+                    raise ValueError("Firmware image and catalog U-Boot dependency differ")
+            metadata["minimum_uboot"] = required
         files = images + [manifest, version, binary / "profiles.json"]
     else:
         raise ValueError(f"Unknown mode: {mode}")

@@ -1,0 +1,3 @@
+#!/bin/sh /etc/rc.common
+START=98
+start() { [ ! -e /etc/ponwrt-uboot-interrupted ] || /usr/sbin/ponwrt-uboot --finalize >/dev/null 2>&1 || true; }

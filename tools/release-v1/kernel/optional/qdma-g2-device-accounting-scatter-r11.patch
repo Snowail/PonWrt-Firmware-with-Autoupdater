@@ -1,0 +1,303 @@
+--- a/drivers/net/ethernet/airoha/airoha_eth.h
++++ b/drivers/net/ethernet/airoha/airoha_eth.h
+@@ -227,8 +227,13 @@
+ 	struct napi_struct napi;
+ 	struct page_pool *page_pool;
+ 	struct sk_buff *skb;
+-
+-	struct list_head tx_list;
++ /* Accounting-only provenance for a single scattered PON RX frame.
++  * NAPI queue owns these fields, never used by ordinary forwarding.
++  */
++ u32 acnt_sg_msg0;
++ bool acnt_sg_valid;
++
++ struct list_head tx_list;
+ };
+ 
+ struct airoha_tx_irq_queue {
+@@ -880,7 +885,7 @@
+  ACNT_D_BIND_COMMON, ACNT_D_BIND_CFG, ACNT_D_BIND_TARGET,
+  ACNT_D_BIND_INGRESS, ACNT_D_BIND_GSO, ACNT_D_BIND_NONLINEAR,
+  ACNT_D_BIND_SHAPE_OTHER, ACNT_D_BIND_TUPLE,
+- ACNT_D_BIND_READY, ACNT_D_BIND_UNIQUE, ACNT_D_MAX
++ ACNT_D_BIND_READY, ACNT_D_BIND_UNIQUE, ACNT_D_BIND_SCATTER_VERIFIED, ACNT_D_MAX
+ };
+ struct airoha_acnt_dev_state {
+  bool diag_enabled;
+@@ -1020,7 +1025,7 @@
+ 			  const struct airoha_acnt_pon_target *target,
+ 			  const struct airoha_acnt_pon_target *second);
+ void airoha_ppe_check_skb_pon(struct airoha_ppe_dev *dev,
+-			      struct sk_buff *skb, u16 hash, u16 gem);
++			      struct sk_buff *skb, u16 hash, u16 gem, bool verified_scatter);
+ void airoha_ppe_check_skb(struct airoha_ppe_dev *dev, struct sk_buff *skb,
+ 			  u16 hash, bool rx_wlan);
+ int airoha_ppe_setup_tc_block_cb(struct airoha_ppe_dev *dev, void *type_data);
+--- a/drivers/net/ethernet/airoha/airoha_eth.c
++++ b/drivers/net/ethernet/airoha/airoha_eth.c
+@@ -976,6 +976,21 @@
+ 	rcu_read_unlock();
+ }
+ 
++/* Validate RX metadata only for an accounting candidate which spans
++ * descriptors. The first descriptor owns the MAC header and GEM provenance;
++ * use the existing final descriptor FOE hash/reason, without requiring them
++ * to repeat across fragments. The driver already decodes ingress, GEM and
++ * channel on every RX descriptor. Only same-netdev/GEM is required. No packet data
++ * is pulled or copied here, and mismatch never alters normal RX forwarding.
++ */
++#define AIROHA_ACNT_SG_MSG0 QDMA_ETH_RXMSG_GEM_MASK
++static bool airoha_acnt_sg_desc_ok(u32 ctrl, u32 msg0)
++{
++ return !(ctrl & QDMA_DESC_DROP_MASK) &&
++        !(msg0 & (QDMA_ETH_RXMSG_CRC_ERR_MASK | QDMA_ETH_RXMSG_RUNT_MASK |
++                  QDMA_ETH_RXMSG_LONG_MASK | QDMA_ETH_RXMSG_OAM_MASK));
++}
++
+ static int airoha_qdma_rx_process(struct airoha_queue *q, int budget)
+ {
+ 	enum dma_data_direction dir = page_pool_get_dma_dir(q->page_pool);
+@@ -1043,7 +1058,10 @@
+ 		/* Build a separate skb while preserving an in-progress data fragment. */
+ 		/* The 2 KiB RX buffer covers baseline and extended OMCI PDUs. */
+ 		if (pon_control) {
+-			struct sk_buff *skb;
++   struct sk_buff *skb;
++
++   if (q->skb)
++    q->acnt_sg_valid = false;
+ 
+ 			skb = airoha_qdma_build_pon_control_skb(q, e, netdev,
+ 								len);
+@@ -1059,6 +1077,7 @@
+ 		}
+ 
+ 		if (!q->skb) { /* first buffer */
++   q->acnt_sg_valid = false;
+ 			q->skb = napi_build_skb(e->buf - AIROHA_RX_HEADROOM,
+ 						q->buf_size);
+ 			if (!q->skb)
+@@ -1079,11 +1098,25 @@
+ 			}
+ 
+ 			q->skb->protocol = eth_type_trans(q->skb, netdev);
+-		} else { /* scattered frame */
++   if (FIELD_GET(QDMA_DESC_MORE_MASK, desc_ctrl) &&
++       unlikely(airoha_acnt_dev_enabled(eth)) &&
++       test_bit(AIROHA_DEV_F_PON, &dev->flags) &&
++       len >= ETH_HLEN && !skb_is_gso(q->skb) &&
++       airoha_acnt_sg_desc_ok(desc_ctrl, msg0)) {
++    q->acnt_sg_msg0 = msg0 & AIROHA_ACNT_SG_MSG0;
++    q->acnt_sg_valid = true;
++   }
++  } else { /* scattered frame */
+ 			struct skb_shared_info *shinfo = skb_shinfo(q->skb);
+ 			int nr_frags = shinfo->nr_frags;
+ 
+-			if (nr_frags >= ARRAY_SIZE(shinfo->frags))
++   if (unlikely(q->acnt_sg_valid) &&
++       (q->skb->dev != netdev ||
++        !test_bit(AIROHA_DEV_F_PON, &dev->flags) ||
++        !airoha_acnt_sg_desc_ok(desc_ctrl, msg0) ||
++        (msg0 & AIROHA_ACNT_SG_MSG0) != q->acnt_sg_msg0))
++    q->acnt_sg_valid = false;
++   if (nr_frags >= ARRAY_SIZE(shinfo->frags))
+ 				goto free_frag;
+ 
+ 			skb_add_rx_frag(q->skb, nr_frags, page,
+@@ -1118,12 +1151,19 @@
+ 
+ 		reason = FIELD_GET(AIROHA_RXD4_PPE_CPU_REASON, msg1);
+ 		if (reason == PPE_CPU_REASON_HIT_UNBIND_RATE_REACHED) {
+-			if (unlikely(smp_load_acquire(&eth->acnt_pon.armed) ||
+-				     airoha_acnt_dev_enabled(eth)) &&
+-			    !skb_is_nonlinear(q->skb) && !skb_is_gso(q->skb) &&
+-			    test_bit(AIROHA_DEV_F_PON, &dev->flags))
+-				airoha_ppe_check_skb_pon(&eth->ppe->dev, q->skb,
+-						     hash, FIELD_GET(QDMA_ETH_RXMSG_GEM_MASK, msg0));
++			bool verified_scatter = unlikely(q->acnt_sg_valid) &&
++        skb_is_nonlinear(q->skb) && !skb_has_frag_list(q->skb) &&
++        !skb_is_gso(q->skb);
++
++   if (unlikely(smp_load_acquire(&eth->acnt_pon.armed) ||
++         airoha_acnt_dev_enabled(eth)) &&
++       (!skb_is_nonlinear(q->skb) || verified_scatter) &&
++       !skb_is_gso(q->skb) &&
++       test_bit(AIROHA_DEV_F_PON, &dev->flags))
++    airoha_ppe_check_skb_pon(&eth->ppe->dev, q->skb, hash,
++       FIELD_GET(QDMA_ETH_RXMSG_GEM_MASK,
++         verified_scatter ? q->acnt_sg_msg0 : msg0),
++       verified_scatter);
+ 			else
+ 				airoha_ppe_check_skb(&eth->ppe->dev, q->skb, hash,
+ 						 false);
+@@ -1139,8 +1179,10 @@
+ 		}
+ 		napi_gro_receive(&q->napi, q->skb);
+ 		q->skb = NULL;
++		q->acnt_sg_valid = false;
+ 		continue;
+ free_frag:
++		q->acnt_sg_valid = false;
+ 		if (dev && !IS_ERR(dev) && test_bit(AIROHA_DEV_F_PON, &dev->flags))
+ 			atomic64_inc(&dev->pon_stats.rx_descriptors_dropped);
+ 		if (q->skb) {
+--- a/drivers/net/ethernet/airoha/airoha_ppe.c
++++ b/drivers/net/ethernet/airoha/airoha_ppe.c
+@@ -1836,13 +1836,14 @@
+  * Do not use GSO aggregates or scattered downstream PON GEM metadata.
+  */
+ static enum airoha_pon_diag_stage
+-airoha_acnt_pon_rx_shape(struct sk_buff *skb, bool down)
++airoha_acnt_pon_rx_shape(struct sk_buff *skb, bool down, bool verified_scatter)
+ {
+ 	int macoff;
+ 
+ 	if (skb_is_gso(skb))
+ 		return AIROHA_PON_DIAG_BIND_RX_GSO;
+-	if (down && skb_is_nonlinear(skb))
++	if (down && skb_is_nonlinear(skb) &&
++	    (!verified_scatter || skb_has_frag_list(skb)))
+ 		return AIROHA_PON_DIAG_BIND_RX_NONLINEAR_REJECT;
+ 	if (!skb_mac_header_was_set(skb) || !skb->dev ||
+ 	    !net_eq(dev_net(skb->dev), &init_net))
+@@ -1861,7 +1862,7 @@
+ 				     const struct airoha_acnt_pon_target *t,
+ 				     const struct airoha_acnt_pon_path *p,
+ 				     const struct airoha_foe_ipv4_tuple *orig,
+-				     bool down, bool pon_rx, u16 gem)
++				     bool down, bool pon_rx, u16 gem, bool verified_scatter)
+ {
+ 	struct ethhdr eh;
+ 	struct vlan_hdr vh;
+@@ -1870,7 +1871,7 @@
+ 	int offset, plen = 0;
+ 	__be16 proto;
+ 
+-	if (airoha_acnt_pon_rx_shape(skb, down) != AIROHA_PON_DIAG_MAX)
++	if (airoha_acnt_pon_rx_shape(skb, down, verified_scatter) != AIROHA_PON_DIAG_MAX)
+ 		return false;
+ 	offset = skb_mac_offset(skb);
+ 	if (skb_copy_bits(skb, offset, &eh, sizeof(eh)))
+@@ -1974,7 +1975,7 @@
+ 	if (skb_is_nonlinear(skb))
+ 		airoha_pon_diag_note(f, diag_dir,
+ 				     AIROHA_PON_DIAG_BIND_RX_NONLINEAR_SEEN);
+-	shape = airoha_acnt_pon_rx_shape(skb, e->acnt_pon_dir == 2);
++	shape = airoha_acnt_pon_rx_shape(skb, e->acnt_pon_dir == 2, false);
+ 	if (shape != AIROHA_PON_DIAG_MAX) {
+ 		airoha_pon_diag_note(f, diag_dir, AIROHA_PON_DIAG_BIND_RX_SHAPE);
+ 		airoha_pon_diag_note(f, diag_dir, shape);
+@@ -1982,7 +1983,7 @@
+ 	}
+ 	if (!airoha_acnt_pon_rx_tuple(skb, &f->target, &f->path,
+ 				       &e->data.ipv4.orig_tuple,
+-				       e->acnt_pon_dir == 2, pon_rx, gem)) {
++				       e->acnt_pon_dir == 2, pon_rx, gem, false)) {
+ 		airoha_pon_diag_note(f, diag_dir, AIROHA_PON_DIAG_BIND_RX_TUPLE);
+ 		return false;
+ 	}
+@@ -2006,7 +2007,8 @@
+   [ACNT_D_BIND_INGRESS] = "bind_ingress", [ACNT_D_BIND_GSO] = "bind_gso",
+   [ACNT_D_BIND_NONLINEAR] = "bind_nonlinear", [ACNT_D_BIND_SHAPE_OTHER] = "bind_shape_other",
+   [ACNT_D_BIND_TUPLE] = "bind_tuple", [ACNT_D_BIND_READY] = "bind_ready",
+-  [ACNT_D_BIND_UNIQUE] = "bind_unique"
++  [ACNT_D_BIND_UNIQUE] = "bind_unique",
++  [ACNT_D_BIND_SCATTER_VERIFIED] = "bind_scatter_verified"
+  };
+  struct airoha_acnt_dev_state *s = eth->acnt_dev;
+  unsigned int d, i;
+@@ -2023,7 +2025,8 @@
+ 
+ static struct airoha_acnt_dev_owner *
+ airoha_acnt_dev_bind(struct airoha_eth *eth, struct airoha_flow_table_entry *e,
+-			struct sk_buff *skb, bool rx_wlan, bool pon_rx, u16 gem)
++			struct sk_buff *skb, bool rx_wlan, bool pon_rx, u16 gem,
++                        bool verified_scatter)
+ {
+ 	struct airoha_acnt_dev_state *s = eth->acnt_dev;
+ 	struct airoha_acnt_dev_owner *o;
+@@ -2057,9 +2060,9 @@
+ 		return NULL;
+ 	}
+ 	if (!airoha_acnt_pon_rx_tuple(skb, &t, &s->path,
+-				       &e->data.ipv4.orig_tuple, dir == 2, pon_rx, gem)) {
++				       &e->data.ipv4.orig_tuple, dir == 2, pon_rx, gem, verified_scatter)) {
+ 		if (unlikely(READ_ONCE(s->diag_enabled))) {
+-			enum airoha_pon_diag_stage shape = airoha_acnt_pon_rx_shape(skb, dir == 2);
++			enum airoha_pon_diag_stage shape = airoha_acnt_pon_rx_shape(skb, dir == 2, verified_scatter);
+ 			enum airoha_acnt_dev_diag_stage stage = ACNT_D_BIND_TUPLE;
+ 			if (shape == AIROHA_PON_DIAG_BIND_RX_GSO)
+ 				stage = ACNT_D_BIND_GSO;
+@@ -2071,6 +2074,8 @@
+ 		}
+ 		return NULL;
+ 	}
++	if (dir == 2 && verified_scatter)
++		airoha_acnt_dev_diag(s, dir, ACNT_D_BIND_SCATTER_VERIFIED);
+ 	airoha_acnt_dev_diag(s, dir, ACNT_D_BIND_READY);
+ 	return o;
+ }
+@@ -2093,7 +2098,8 @@
+ static void airoha_ppe_foe_insert_entry(struct airoha_ppe *ppe,
+ 					struct sk_buff *skb,
+ 					u32 hash, bool rx_wlan,
+-					bool fin_relearn, bool pon_rx, u16 gem)
++					bool fin_relearn, bool pon_rx, u16 gem,
++                                        bool verified_scatter)
+ {
+ 	struct airoha_flow_table_entry *e;
+ 	struct airoha_foe_bridge br = {};
+@@ -2194,7 +2200,7 @@
+ 		} else if (unlikely(e->acnt_dev_slot && state == AIROHA_FOE_STATE_UNBIND &&
+ 				    !fin_relearn && !rx_wlan &&
+ 				    (owner = airoha_acnt_dev_bind(ppe->eth, e, skb, rx_wlan,
+-							    pon_rx, gem)) &&
++							    pon_rx, gem, verified_scatter)) &&
+ 				    airoha_acnt_dev_unique(ppe, index, hwe))) {
+ 			u32 saved = e->data.ipv4.l2.meter;
+ 
+@@ -4274,7 +4280,7 @@
+ static void airoha_ppe_check_skb_internal(struct airoha_ppe_dev *dev,
+ 					  struct sk_buff *skb, u16 hash,
+ 					  bool rx_wlan, bool fin_relearn,
+-						  bool pon_rx, u16 gem)
++						  bool pon_rx, u16 gem, bool verified_scatter)
+ {
+ 	struct airoha_ppe *ppe = dev->priv;
+ 	u32 ppe_hash_mask = airoha_ppe_get_total_num_entries(ppe) - 1;
+@@ -4290,19 +4296,19 @@
+ 
+ 	ppe->foe_check_time[hash] = now;
+ 	airoha_ppe_foe_insert_entry(ppe, skb, hash, rx_wlan, fin_relearn,
+-				    pon_rx, gem);
++				    pon_rx, gem, verified_scatter);
+ }
+ 
+ void airoha_ppe_check_skb(struct airoha_ppe_dev *dev, struct sk_buff *skb,
+ 			  u16 hash, bool rx_wlan)
+ {
+-	airoha_ppe_check_skb_internal(dev, skb, hash, rx_wlan, false, false, 0);
++	airoha_ppe_check_skb_internal(dev, skb, hash, rx_wlan, false, false, 0, false);
+ }
+ 
+ void airoha_ppe_check_skb_pon(struct airoha_ppe_dev *dev,
+-			      struct sk_buff *skb, u16 hash, u16 gem)
+-{
+-	airoha_ppe_check_skb_internal(dev, skb, hash, false, false, true, gem);
++			      struct sk_buff *skb, u16 hash, u16 gem, bool verified_scatter)
++{
++	airoha_ppe_check_skb_internal(dev, skb, hash, false, false, true, gem, verified_scatter);
+ }
+ 
+ static void airoha_ppe_check_skb_reason(struct airoha_ppe_dev *dev,
+@@ -4315,7 +4321,7 @@
+ 	    !airoha_is_7581(ppe->eth))
+ 		return;
+ 
+-	airoha_ppe_check_skb_internal(dev, skb, hash, true, true, false, 0);
++	airoha_ppe_check_skb_internal(dev, skb, hash, true, true, false, 0, false);
+ }
+ 
+ void airoha_ppe_init_upd_mem(struct airoha_gdm_dev *dev, const u8 *addr)

@@ -1,0 +1,709 @@
+{
+  "fiberhome_an4475-g2": {
+    "active_cpufreq_thermal": false,
+    "compatible": [
+      "fiberhome,an4475-g2",
+      "airoha,an7581",
+      "airoha,en7581"
+    ],
+    "cpu_freq_dt": true,
+    "cpus": 4,
+    "dtb": "image-an7581-fiberhome-an4475-g2.dtb",
+    "opp_khz": [
+      500000,
+      550000,
+      600000,
+      650000,
+      700000,
+      750000,
+      800000,
+      850000,
+      900000,
+      950000,
+      1000000,
+      1050000,
+      1100000,
+      1150000,
+      1200000
+    ],
+    "overclock_qualified": false,
+    "rated_control_source": "dt-opp-runtime-readback",
+    "sha256": "7ff789bbedf84ed08dce4741ea3b365fac6a10caea1a17a96b437ac138165782",
+    "soc": "an7581",
+    "thermal_millic": {
+      "critical": 120000,
+      "hot": 95000
+    },
+    "turbo": false,
+    "variant": "usb-sfp",
+    "voltage_defined": false
+  },
+  "fiberhome_hg5380a-ubi": {
+    "active_cpufreq_thermal": false,
+    "compatible": [
+      "fiberhome,hg5380a-ubi",
+      "airoha,an7583"
+    ],
+    "cpu_freq_dt": true,
+    "cpus": 2,
+    "dtb": "image-an7583-fiberhome-hg5380a-ubi.dtb",
+    "opp_khz": [],
+    "overclock_qualified": false,
+    "rated_control_source": "unavailable",
+    "sha256": "61bc932e7e2b11fb0f0812c9c720a128d6b7683d8206924792de905d2f88ac88",
+    "soc": "an7583",
+    "thermal_millic": {
+      "critical": 120000,
+      "hot": 95000
+    },
+    "turbo": false,
+    "variant": "standard",
+    "voltage_defined": false
+  },
+  "fiberhome_hg5382a": {
+    "active_cpufreq_thermal": false,
+    "compatible": [
+      "fiberhome,hg5382a",
+      "airoha,an7581",
+      "airoha,en7581"
+    ],
+    "cpu_freq_dt": true,
+    "cpus": 4,
+    "dtb": "image-an7581-fiberhome-hg5382a.dtb",
+    "opp_khz": [
+      500000,
+      550000,
+      600000,
+      650000,
+      700000,
+      750000,
+      800000,
+      850000,
+      900000,
+      950000,
+      1000000,
+      1050000,
+      1100000,
+      1150000,
+      1200000
+    ],
+    "overclock_qualified": false,
+    "rated_control_source": "dt-opp-runtime-readback",
+    "sha256": "44cd221846a380f7fd31d40e86a7ef2eb4b76d92f9abe4c85d102c2b2e5e0077",
+    "soc": "an7581",
+    "thermal_millic": {
+      "critical": 120000,
+      "hot": 95000
+    },
+    "turbo": false,
+    "variant": "standard",
+    "voltage_defined": false
+  },
+  "fiberhome_hg5385f-ct": {
+    "active_cpufreq_thermal": false,
+    "compatible": [
+      "fiberhome,hg5385f-ct",
+      "airoha,an7581",
+      "airoha,en7581"
+    ],
+    "cpu_freq_dt": true,
+    "cpus": 4,
+    "dtb": "image-an7581-fiberhome-hg5385f-ct.dtb",
+    "opp_khz": [
+      500000,
+      550000,
+      600000,
+      650000,
+      700000,
+      750000,
+      800000,
+      850000,
+      900000,
+      950000,
+      1000000,
+      1050000,
+      1100000,
+      1150000,
+      1200000
+    ],
+    "overclock_qualified": false,
+    "rated_control_source": "dt-opp-runtime-readback",
+    "sha256": "98a9e47ea09a8a88e42f4713d7b8867873bef439ca5663d994853e6db125aebd",
+    "soc": "an7581",
+    "thermal_millic": {
+      "critical": 120000,
+      "hot": 95000
+    },
+    "turbo": false,
+    "variant": "standard",
+    "voltage_defined": false
+  },
+  "fiberhome_hg5385f-ct-usb-sfp": {
+    "active_cpufreq_thermal": false,
+    "compatible": [
+      "fiberhome,hg5385f-ct",
+      "airoha,an7581",
+      "airoha,en7581"
+    ],
+    "cpu_freq_dt": true,
+    "cpus": 4,
+    "dtb": "image-an7581-fiberhome-hg5385f-ct-usb-sfp.dtb",
+    "opp_khz": [
+      500000,
+      550000,
+      600000,
+      650000,
+      700000,
+      750000,
+      800000,
+      850000,
+      900000,
+      950000,
+      1000000,
+      1050000,
+      1100000,
+      1150000,
+      1200000
+    ],
+    "overclock_qualified": false,
+    "rated_control_source": "dt-opp-runtime-readback",
+    "sha256": "23c449b1f0f09c43afa4223fbafb78d867c81bf182a9d5e5dada9db6bfc76d66",
+    "soc": "an7581",
+    "thermal_millic": {
+      "critical": 120000,
+      "hot": 95000
+    },
+    "turbo": false,
+    "variant": "usb-sfp",
+    "voltage_defined": false
+  },
+  "fiberhome_hg5580a-ubi": {
+    "active_cpufreq_thermal": false,
+    "compatible": [
+      "fiberhome,hg5580a-ubi",
+      "airoha,an7583"
+    ],
+    "cpu_freq_dt": true,
+    "cpus": 2,
+    "dtb": "image-an7583-fiberhome-hg5580a-ubi.dtb",
+    "opp_khz": [],
+    "overclock_qualified": false,
+    "rated_control_source": "unavailable",
+    "sha256": "72cd32ad9a8bfb02d1ddf7b96f402f54519b4c5ee713f750903362b26a91a82d",
+    "soc": "an7583",
+    "thermal_millic": {
+      "critical": 120000,
+      "hot": 95000
+    },
+    "turbo": false,
+    "variant": "standard",
+    "voltage_defined": false
+  },
+  "fiberhome_hg5585f-ct": {
+    "active_cpufreq_thermal": false,
+    "compatible": [
+      "fiberhome,hg5585f-ct",
+      "airoha,an7581",
+      "airoha,en7581"
+    ],
+    "cpu_freq_dt": true,
+    "cpus": 4,
+    "dtb": "image-an7581-fiberhome-hg5585f-ct.dtb",
+    "opp_khz": [
+      500000,
+      550000,
+      600000,
+      650000,
+      700000,
+      750000,
+      800000,
+      850000,
+      900000,
+      950000,
+      1000000,
+      1050000,
+      1100000,
+      1150000,
+      1200000
+    ],
+    "overclock_qualified": false,
+    "rated_control_source": "dt-opp-runtime-readback",
+    "sha256": "cb74e4898521fc42b464f7c1c64cd5cbb406934356b953112739e3fb19785483",
+    "soc": "an7581",
+    "thermal_millic": {
+      "critical": 120000,
+      "hot": 95000
+    },
+    "turbo": false,
+    "variant": "standard",
+    "voltage_defined": false
+  },
+  "fiberhome_hg5585f-ct-usb-sfp": {
+    "active_cpufreq_thermal": false,
+    "compatible": [
+      "fiberhome,hg5585f-ct",
+      "airoha,an7581",
+      "airoha,en7581"
+    ],
+    "cpu_freq_dt": true,
+    "cpus": 4,
+    "dtb": "image-an7581-fiberhome-hg5585f-ct-usb-sfp.dtb",
+    "opp_khz": [
+      500000,
+      550000,
+      600000,
+      650000,
+      700000,
+      750000,
+      800000,
+      850000,
+      900000,
+      950000,
+      1000000,
+      1050000,
+      1100000,
+      1150000,
+      1200000
+    ],
+    "overclock_qualified": false,
+    "rated_control_source": "dt-opp-runtime-readback",
+    "sha256": "7b402ad514831ce6bd6ff39498d2f40f3fb4df5ad57ed2c2c63c978b1a98c235",
+    "soc": "an7581",
+    "thermal_millic": {
+      "critical": 120000,
+      "hot": 95000
+    },
+    "turbo": false,
+    "variant": "usb-sfp",
+    "voltage_defined": false
+  },
+  "fiberhome_hg5585f-cu": {
+    "active_cpufreq_thermal": false,
+    "compatible": [
+      "fiberhome,hg5585f-cu",
+      "airoha,an7581",
+      "airoha,en7581"
+    ],
+    "cpu_freq_dt": true,
+    "cpus": 4,
+    "dtb": "image-an7581-fiberhome-hg5585f-cu.dtb",
+    "opp_khz": [
+      500000,
+      550000,
+      600000,
+      650000,
+      700000,
+      750000,
+      800000,
+      850000,
+      900000,
+      950000,
+      1000000,
+      1050000,
+      1100000,
+      1150000,
+      1200000
+    ],
+    "overclock_qualified": false,
+    "rated_control_source": "dt-opp-runtime-readback",
+    "sha256": "445295d9cb8577407e18fd489797c4d24b6a97d96c8eabd38dec5c8e8d16fed5",
+    "soc": "an7581",
+    "thermal_millic": {
+      "critical": 120000,
+      "hot": 95000
+    },
+    "turbo": false,
+    "variant": "standard",
+    "voltage_defined": false
+  },
+  "fiberhome_hg5585f-cu-usb-sfp": {
+    "active_cpufreq_thermal": false,
+    "compatible": [
+      "fiberhome,hg5585f-cu",
+      "airoha,an7581",
+      "airoha,en7581"
+    ],
+    "cpu_freq_dt": true,
+    "cpus": 4,
+    "dtb": "image-an7581-fiberhome-hg5585f-cu-usb-sfp.dtb",
+    "opp_khz": [
+      500000,
+      550000,
+      600000,
+      650000,
+      700000,
+      750000,
+      800000,
+      850000,
+      900000,
+      950000,
+      1000000,
+      1050000,
+      1100000,
+      1150000,
+      1200000
+    ],
+    "overclock_qualified": false,
+    "rated_control_source": "dt-opp-runtime-readback",
+    "sha256": "475f0a95889d5db3d6a77325f64edbdceb2675170867935d2f916e8dad3b3cf6",
+    "soc": "an7581",
+    "thermal_millic": {
+      "critical": 120000,
+      "hot": 95000
+    },
+    "turbo": false,
+    "variant": "usb-sfp",
+    "voltage_defined": false
+  },
+  "gemtek_xg2010g": {
+    "active_cpufreq_thermal": false,
+    "compatible": [
+      "gemtek,xg2010g",
+      "airoha,an7581",
+      "airoha,en7581"
+    ],
+    "cpu_freq_dt": true,
+    "cpus": 4,
+    "dtb": "image-an7581-gemtek-xg2010g.dtb",
+    "opp_khz": [
+      500000,
+      550000,
+      600000,
+      650000,
+      700000,
+      750000,
+      800000,
+      850000,
+      900000,
+      950000,
+      1000000,
+      1050000,
+      1100000,
+      1150000,
+      1200000
+    ],
+    "overclock_qualified": false,
+    "rated_control_source": "dt-opp-runtime-readback",
+    "sha256": "6ce77645d3463c71e0481693086df50be66094e46336536e3e9f479c4144e117",
+    "soc": "an7581",
+    "thermal_millic": {
+      "critical": 120000,
+      "hot": 95000
+    },
+    "turbo": false,
+    "variant": "standard",
+    "voltage_defined": false
+  },
+  "nokia_xg-040g-md-ubi": {
+    "active_cpufreq_thermal": false,
+    "compatible": [
+      "nokia,xg-040g-md-ubi",
+      "airoha,an7581",
+      "airoha,en7581"
+    ],
+    "cpu_freq_dt": true,
+    "cpus": 4,
+    "dtb": "image-an7581-nokia_xg-040g-md-ubi.dtb",
+    "opp_khz": [
+      500000,
+      550000,
+      600000,
+      650000,
+      700000,
+      750000,
+      800000,
+      850000,
+      900000,
+      950000,
+      1000000,
+      1050000,
+      1100000,
+      1150000,
+      1200000
+    ],
+    "overclock_qualified": false,
+    "rated_control_source": "dt-opp-runtime-readback",
+    "sha256": "a0f4eb91cbb14450ffcb6441476b70b6290502b948f1eaf8d8eeeba0abd77d21",
+    "soc": "an7581",
+    "thermal_millic": {
+      "critical": 120000,
+      "hot": 95000
+    },
+    "turbo": false,
+    "variant": "standard",
+    "voltage_defined": false
+  },
+  "nokia_xg-040g-md-ubi-usb-sfp": {
+    "active_cpufreq_thermal": false,
+    "compatible": [
+      "nokia,xg-040g-md-ubi",
+      "airoha,an7581",
+      "airoha,en7581"
+    ],
+    "cpu_freq_dt": true,
+    "cpus": 4,
+    "dtb": "image-an7581-nokia_xg-040g-md-ubi-usb-sfp.dtb",
+    "opp_khz": [
+      500000,
+      550000,
+      600000,
+      650000,
+      700000,
+      750000,
+      800000,
+      850000,
+      900000,
+      950000,
+      1000000,
+      1050000,
+      1100000,
+      1150000,
+      1200000
+    ],
+    "overclock_qualified": false,
+    "rated_control_source": "dt-opp-runtime-readback",
+    "sha256": "83a33c5e4ee2058c3aa66b5a7f95db6a8ffdc3602dfcee401aa7004106f66042",
+    "soc": "an7581",
+    "thermal_millic": {
+      "critical": 120000,
+      "hot": 95000
+    },
+    "turbo": false,
+    "variant": "usb-sfp",
+    "voltage_defined": false
+  },
+  "nokia_xg-040g-mf": {
+    "active_cpufreq_thermal": false,
+    "compatible": [
+      "nokia,xg-040g-mf",
+      "airoha,an7583",
+      "airoha,en7583"
+    ],
+    "cpu_freq_dt": true,
+    "cpus": 2,
+    "dtb": "image-an7583-nokia_xg-040g-mf.dtb",
+    "opp_khz": [
+      500000,
+      550000,
+      600000,
+      650000,
+      700000,
+      750000,
+      800000,
+      850000,
+      900000,
+      950000,
+      1000000,
+      1050000,
+      1100000,
+      1150000,
+      1200000
+    ],
+    "overclock_qualified": false,
+    "rated_control_source": "dt-opp-runtime-readback",
+    "sha256": "45ce04528554353e3dc91f0d88a368703f870a2878cceda75fc0d49779bde11c",
+    "soc": "an7583",
+    "thermal_millic": {
+      "critical": 120000,
+      "hot": 95000
+    },
+    "turbo": false,
+    "variant": "standard",
+    "voltage_defined": false
+  },
+  "nokia_xg-040g-mf-ubi": {
+    "active_cpufreq_thermal": false,
+    "compatible": [
+      "nokia,xg-040g-mf-ubi",
+      "airoha,an7583",
+      "airoha,en7583"
+    ],
+    "cpu_freq_dt": true,
+    "cpus": 2,
+    "dtb": "image-an7583-nokia_xg-040g-mf-ubi.dtb",
+    "opp_khz": [
+      500000,
+      550000,
+      600000,
+      650000,
+      700000,
+      750000,
+      800000,
+      850000,
+      900000,
+      950000,
+      1000000,
+      1050000,
+      1100000,
+      1150000,
+      1200000
+    ],
+    "overclock_qualified": false,
+    "rated_control_source": "dt-opp-runtime-readback",
+    "sha256": "fcf6a8b4ed410376026a4dc087074fe3f3db10ba26e2582698db59ce9075a523",
+    "soc": "an7583",
+    "thermal_millic": {
+      "critical": 120000,
+      "hot": 95000
+    },
+    "turbo": false,
+    "variant": "standard",
+    "voltage_defined": false
+  },
+  "nokia_xg-040g-tf-ubi": {
+    "active_cpufreq_thermal": false,
+    "compatible": [
+      "nokia,xg-040g-tf-ubi",
+      "airoha,an7581",
+      "airoha,en7581"
+    ],
+    "cpu_freq_dt": true,
+    "cpus": 4,
+    "dtb": "image-an7581-nokia_xg-040g-tf-ubi.dtb",
+    "opp_khz": [
+      500000,
+      550000,
+      600000,
+      650000,
+      700000,
+      750000,
+      800000,
+      850000,
+      900000,
+      950000,
+      1000000,
+      1050000,
+      1100000,
+      1150000,
+      1200000
+    ],
+    "overclock_qualified": false,
+    "rated_control_source": "dt-opp-runtime-readback",
+    "sha256": "3686bdc9308140b18753f5d705d8f47b2188539ade891c98c6053028563a9e34",
+    "soc": "an7581",
+    "thermal_millic": {
+      "critical": 120000,
+      "hot": 95000
+    },
+    "turbo": false,
+    "variant": "standard",
+    "voltage_defined": false
+  },
+  "unionman_ung00a": {
+    "active_cpufreq_thermal": false,
+    "compatible": [
+      "unionman,ung00a",
+      "airoha,an7581",
+      "airoha,en7581"
+    ],
+    "cpu_freq_dt": true,
+    "cpus": 4,
+    "dtb": "image-an7581-unionman-ung00a.dtb",
+    "opp_khz": [
+      500000,
+      550000,
+      600000,
+      650000,
+      700000,
+      750000,
+      800000,
+      850000,
+      900000,
+      950000,
+      1000000,
+      1050000,
+      1100000,
+      1150000,
+      1200000
+    ],
+    "overclock_qualified": false,
+    "rated_control_source": "dt-opp-runtime-readback",
+    "sha256": "8bd5b01e279755025662274f0ad2484c8bca8045b717bca1096c04f23fbd67f3",
+    "soc": "an7581",
+    "thermal_millic": {
+      "critical": 120000,
+      "hot": 95000
+    },
+    "turbo": false,
+    "variant": "standard",
+    "voltage_defined": false
+  },
+  "znxt_zn504xg-d": {
+    "active_cpufreq_thermal": false,
+    "compatible": [
+      "znxt,zn504xg-d",
+      "airoha,an7581",
+      "airoha,en7581"
+    ],
+    "cpu_freq_dt": true,
+    "cpus": 4,
+    "dtb": "image-an7581-znxt-zn504xg-d.dtb",
+    "opp_khz": [
+      500000,
+      550000,
+      600000,
+      650000,
+      700000,
+      750000,
+      800000,
+      850000,
+      900000,
+      950000,
+      1000000,
+      1050000,
+      1100000,
+      1150000,
+      1200000
+    ],
+    "overclock_qualified": false,
+    "rated_control_source": "dt-opp-runtime-readback",
+    "sha256": "c80c6281d1273ad203f8899e254d20561a3aa228b39776c5e0bb2207ccc8ad74",
+    "soc": "an7581",
+    "thermal_millic": {
+      "critical": 120000,
+      "hot": 95000
+    },
+    "turbo": false,
+    "variant": "standard",
+    "voltage_defined": false
+  },
+  "znxt_zn515xg-d": {
+    "active_cpufreq_thermal": false,
+    "compatible": [
+      "znxt,zn515xg-d",
+      "airoha,an7581",
+      "airoha,en7581"
+    ],
+    "cpu_freq_dt": true,
+    "cpus": 4,
+    "dtb": "image-an7581-znxt-zn515xg-d.dtb",
+    "opp_khz": [
+      500000,
+      550000,
+      600000,
+      650000,
+      700000,
+      750000,
+      800000,
+      850000,
+      900000,
+      950000,
+      1000000,
+      1050000,
+      1100000,
+      1150000,
+      1200000
+    ],
+    "overclock_qualified": false,
+    "rated_control_source": "dt-opp-runtime-readback",
+    "sha256": "e1bb8ba0c1067e1de6fbe556e809cccf0540e1e90df6817d13c891d87dab1a14",
+    "soc": "an7581",
+    "thermal_millic": {
+      "critical": 120000,
+      "hot": 95000
+    },
+    "turbo": false,
+    "variant": "standard",
+    "voltage_defined": false
+  }
+}

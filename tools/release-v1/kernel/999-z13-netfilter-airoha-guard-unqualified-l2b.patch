@@ -1,0 +1,90 @@
+Subject: [PATCH] net: retain normal bridge path for unsupported PPPoE and native L2B
+
+The 6.18 direct bridge fastpath strips session framing without restoring it.
+The native L2 rule index only identifies MAC pairs, not VLAN, ingress or SID.
+Reject these incomplete cases without disabling existing routed offload.
+---
+--- a/net/netfilter/nf_flow_table_path.c
++++ b/net/netfilter/nf_flow_table_path.c
+@@ -465,30 +465,41 @@
+ 
+ 	tuple =  &flow->tuplehash[!dir].tuple;
+ 
++	/* The 6.18 direct bridge xmit path cannot reconstruct PPPoE session
++	 * encapsulation after nf_flow_encap_pop().  Keep those packets (also
++	 * when under an inline VLAN) on the ordinary bridge path.  Do not
++	 * infer a forwarding rule from incomplete/non-linear headers.
++	 */
+ 	if (skb_vlan_tag_present(pkt->skb)) {
+-		tuple->encap[i].id = skb_vlan_tag_get(pkt->skb);
++		if (pkt->skb->vlan_proto != htons(ETH_P_8021Q))
++			return -EOPNOTSUPP;
++		tuple->encap[i].id = skb_vlan_tag_get_id(pkt->skb);
+ 		tuple->encap[i].proto = pkt->skb->vlan_proto;
+ 		i++;
+ 	}
+ 
+-	switch (eth_hdr(pkt->skb)->h_proto) {
++	switch (eth->h_proto) {
+ 	case htons(ETH_P_8021Q): {
+-		struct vlan_hdr *vhdr = (struct vlan_hdr *)(skb_mac_header(pkt->skb)
+-					 + sizeof(struct ethhdr));
+-		tuple->encap[i].id = ntohs(vhdr->h_vlan_TCI);
++		struct vlan_hdr _vhdr, *vhdr;
++		int offset = skb_mac_offset(pkt->skb) + ETH_HLEN;
++
++		if (i >= NF_FLOW_TABLE_ENCAP_MAX)
++			return -EOPNOTSUPP;
++		vhdr = skb_header_pointer(pkt->skb, offset, sizeof(_vhdr), &_vhdr);
++		if (!vhdr ||
++		    (vhdr->h_vlan_encapsulated_proto != htons(ETH_P_IP) &&
++		     vhdr->h_vlan_encapsulated_proto != htons(ETH_P_IPV6)))
++			return -EOPNOTSUPP;
++		tuple->encap[i].id = ntohs(vhdr->h_vlan_TCI) & VLAN_VID_MASK;
+ 		tuple->encap[i].proto = htons(ETH_P_8021Q);
+ 		i++;
+ 		break;
+ 	}
+-	case htons(ETH_P_PPP_SES): {
+-		struct pppoe_hdr *phdr = (struct pppoe_hdr *)(skb_mac_header(pkt->skb)
+-					  + sizeof(struct ethhdr));
+-
+-		tuple->encap[i].id = ntohs(phdr->sid);
+-		tuple->encap[i].proto = htons(ETH_P_PPP_SES);
+-		i++;
++	case htons(ETH_P_IP):
++	case htons(ETH_P_IPV6):
+ 		break;
+-	}
++	default:
++		return -EOPNOTSUPP;
+ 	}
+ 	tuple->encap_num = i;
+ 
+--- a/drivers/net/ethernet/airoha/airoha_ppe.c
++++ b/drivers/net/ethernet/airoha/airoha_ppe.c
+@@ -2348,17 +2348,13 @@
+ 
+ 	switch (addr_type) {
+ 	case 0:
+-		offload_type = PPE_PKT_TYPE_BRIDGE;
+-		if (flow_rule_match_key(rule, FLOW_DISSECTOR_KEY_ETH_ADDRS)) {
+-			struct flow_match_eth_addrs match;
+-
+-			flow_rule_match_eth_addrs(rule, &match);
+-			memcpy(data.eth.h_dest, match.key->dst, ETH_ALEN);
+-			memcpy(data.eth.h_source, match.key->src, ETH_ALEN);
+-		} else {
+-			return -EOPNOTSUPP;
+-		}
+-		break;
++		/* Native L2B templates are indexed solely by source/destination
++		 * MAC.  The learned key does not establish a verified match for
++		 * ingress bridge/port, VLAN or PPPoE session.  A replacement may
++		 * therefore bind an unrelated flow.  Leave it on the normal path
++		 * until the complete hardware key and eviction are qualified.
++		 */
++		return -EOPNOTSUPP;
+ 	case FLOW_DISSECTOR_KEY_IPV4_ADDRS:
+ 		offload_type = PPE_PKT_TYPE_IPV4_HNAPT;
+ 		break;

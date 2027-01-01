@@ -1,0 +1,72 @@
+{
+  "commit": "cce9d756742487b378749c606b30e13ee9b0f093",
+  "files": {
+    "airoha-pon-daemons/Makefile": {
+      "after": "ba6c75ccaeaa03af0fce314410bd3c09a610b8548496f222aa63611afef47ac1",
+      "before": "58789a4a29274b123f7399db4873b1f84086694f8cdfe565858d53f0ce7dc750",
+      "previous": "29e63d47da643ddb16e8e5c2ba245ac83a35c0590c8552bf090d8ccdc39f7c8d"
+    },
+    "airoha-pon-daemons/src/src/oam/control.rs": {
+      "after": "a8fe9f697696866e1d290c872d7f93a327f37f0d1754d22c8a4ca671d0e942e6",
+      "before": "6d10a6ec21ddb734f0a3ac543d3bcc7c2c849bbf7d8fb226ff9b393861ae95f5",
+      "previous": "a8fe9f697696866e1d290c872d7f93a327f37f0d1754d22c8a4ca671d0e942e6"
+    },
+    "airoha-pon-daemons/src/src/oam/ctc.rs": {
+      "after": "f0c0912b7c2d5a2a8506a470ea29efe585bbe5e062db56d45a88e456da49e642",
+      "before": "4dca550cbfce0f9a586cf25bcb702e623e09cdd7164b17d078e7ab7084b9d6b8",
+      "previous": "f0c0912b7c2d5a2a8506a470ea29efe585bbe5e062db56d45a88e456da49e642"
+    },
+    "airoha-pon-daemons/src/src/oam/mod.rs": {
+      "after": "14d112184207b1908e9a6acdece153d2c32cc0c37eccd00c1923c09b1ac3dda5",
+      "before": "b10474967def61ecd7dc48ffd9c7c488a90a1901f0c82aeff982284ff7778e0c",
+      "previous": "14d112184207b1908e9a6acdece153d2c32cc0c37eccd00c1923c09b1ac3dda5"
+    },
+    "airoha-pon-daemons/src/src/oam/recovery.rs": {
+      "after": "a1ddc61c42921915f051e13527f562611ef5de528db0b07a681f2cbd8409aa51",
+      "before": null,
+      "previous": "a1ddc61c42921915f051e13527f562611ef5de528db0b07a681f2cbd8409aa51"
+    },
+    "airoha-pon-daemons/src/src/omci/backend.rs": {
+      "after": "7f681cbdb7941d157b1f02fe129efd20fc3c01ec37c5d69f9707d543e74db7ad",
+      "before": "4e2e6c92902006a851d98acb43f8e73e73ceb0325982065e0780aab6f26f2d9e",
+      "previous": "7f681cbdb7941d157b1f02fe129efd20fc3c01ec37c5d69f9707d543e74db7ad"
+    },
+    "airoha-pon-daemons/src/src/omci/config.rs": {
+      "after": "9698cf38554bb40a1b928bd6d98640d9bb460ce666400a0d14fa256de715669a",
+      "before": "76e5ba745db25748ba1e5de5943fde8a8c2894e0f5bcc7ec88c81e17d8bde1b1",
+      "previous": "76e5ba745db25748ba1e5de5943fde8a8c2894e0f5bcc7ec88c81e17d8bde1b1"
+    },
+    "airoha-pon-daemons/src/src/omci/mod.rs": {
+      "after": "b5eb99e8cf7d9223f30499fd14a603de13b03aa452f16a1a226611d19cc6cab5",
+      "before": "ee95296858377f0407d6d14120270b05ca2a86d4025d3786ce20b8205b78c046",
+      "previous": "b5eb99e8cf7d9223f30499fd14a603de13b03aa452f16a1a226611d19cc6cab5"
+    },
+    "airoha-ponctl/Makefile": {
+      "after": "3f4df0f313e66409445b8def68f6f4d900a4fcfef7504c0de2595d0127e38a56",
+      "before": "2e87451f2fd3bc6f6c2ee540c438707a0422d45ae03a4bd1da62e6410ce4d43c",
+      "previous": "2e87451f2fd3bc6f6c2ee540c438707a0422d45ae03a4bd1da62e6410ce4d43c"
+    },
+    "airoha-ponctl/files/pon.init": {
+      "after": "2c2ea78ef244ace2e2c783a53715770f466aab48c5bbcd7ddffc79113a844585",
+      "before": "137708c9a0c44c61cfd0aa1d4f1297a9971b0b0f06a938535bd2547255acecd8",
+      "previous": "137708c9a0c44c61cfd0aa1d4f1297a9971b0b0f06a938535bd2547255acecd8"
+    },
+    "luci-app-pon/Makefile": {
+      "after": "46b58499d161875e51f13820bd34f9c595f1afa20ec23733b8d07e980d3c51fc",
+      "before": "79482d959bcd487616b2d7affd07d468396a6d8070647251d79c40225f3c78df",
+      "previous": "46b58499d161875e51f13820bd34f9c595f1afa20ec23733b8d07e980d3c51fc"
+    },
+    "luci-app-pon/htdocs/luci-static/resources/view/pon/status.js": {
+      "after": "691e56c344451b8846603415f8a0937e927c288974fd24940607a704139b65b4",
+      "before": "a97b46307abb13acbe6738dfae4a4365b85035f27f07721671df29f382991ab7",
+      "previous": "691e56c344451b8846603415f8a0937e927c288974fd24940607a704139b65b4"
+    },
+    "luci-app-pon/po/zh_Hans/pon.po": {
+      "after": "b3f1035c87ff30c0c8ddfbae56b58e491e3afcf18381cb47eb50358734963b11",
+      "before": "e63af7f739327bdc83a0535a8b3a1be04cbc24893b2676356d804db40d70798f",
+      "previous": "b3f1035c87ff30c0c8ddfbae56b58e491e3afcf18381cb47eb50358734963b11"
+    }
+  },
+  "incremental_patch_sha256": "ca6726c4137d81298fed7680f189bd4b916fbaba5a21524bb71bddff48842095",
+  "patch_sha256": "e46d8cb2cc631f98e237de773497e53e413d0092d891cd9fd02e7f4b11f252b2"
+}

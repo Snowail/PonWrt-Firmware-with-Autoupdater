@@ -1,0 +1,10 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+p=/etc/config/ponwrt_zt
+# Keep-config sysupgrade preserves /etc/config/. Never replace existing state.
+if [ ! -e "$p" ] && [ ! -L "$p" ]; then
+    (umask 077; set -C; printf 'config globals global\n\toption schema 1\n' > "$p") || {
+        [ -e "$p" ] || [ -L "$p" ] || exit 1
+    }
+fi
+exit 0

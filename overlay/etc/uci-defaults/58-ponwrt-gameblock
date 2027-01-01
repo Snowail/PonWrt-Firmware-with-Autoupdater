@@ -1,0 +1,5 @@
+#!/bin/sh
+# No policies enabled by default. Restore only explicitly confirmed settings
+# on later boots; never import the legacy single-policy rules automatically.
+[ ! -x /etc/init.d/ponwrt-gameblock ] || /etc/init.d/ponwrt-gameblock enable
+exit 0

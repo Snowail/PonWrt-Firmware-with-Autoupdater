@@ -1,0 +1,14 @@
+#!/bin/sh /etc/rc.common
+# Override unsafe stock wildcard startup. Explicit volatile session only.
+START=94
+STOP=06
+USE_PROCD=1
+start_service() {
+	[ -f /tmp/ponwrt-share-ftp/request.json ] || return 0
+	procd_open_instance ftp
+	procd_set_param command /usr/libexec/ponwrt-fileshare-run ftp
+	procd_set_param term_timeout 30
+	procd_set_param respawn 3600 5 1
+	# One crash-recovery invocation is cleanup-only; no daemon stdout/stderr logging.
+	procd_close_instance
+}

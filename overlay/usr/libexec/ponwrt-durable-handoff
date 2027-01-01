@@ -1,0 +1,185 @@
+#!/bin/sh
+# Consume a bootloader-authorized, bounded provisioning record. This helper
+# never writes BOSA, RI, FIP or FIT. Only the exact matching provisioning
+# record may be erased, after persistent receipt and proof fsync.
+set -eu
+set -o pipefail
+umask 077
+fail(){ exit 1; }
+hex(){ [ "${#1}" = "$2" ] && case "$1" in *[!0-9a-f]*) return 1;; *) return 0;; esac; }
+num(){ case "$1" in ''|0*|*[!0-9]*|??????????*) return 1;; *) return 0;; esac; }
+statcheck(){ /usr/bin/lua5.1 /usr/libexec/ponwrt-migration-stat.lua "$@"; }
+sha(){ sha256sum "$1" | cut -d ' ' -f 1; }
+line(){ cat "$1" 2>/dev/null; }
+[ "$(id -u)" = 0 ] || fail
+[ "$(line /etc/ponwrt-setup.state)" = pending ] || fail
+[ "$(line /tmp/sysinfo/board_name)" = nokia,xg-040g-md-ubi ] || fail
+[ ! -e /proc/device-tree/variant ] || fail
+[ "$(tr '\000' '\n' < /proc/device-tree/compatible)" = "$(printf 'nokia,xg-040g-md-ubi\nairoha,an7581\nairoha,en7581')" ] || fail
+[ "$(sed -n 's/^device=//p' /etc/ponwrt-version)" = nokia_xg-040g-md-ubi ] &&
+[ "$(sed -n 's/^target=//p' /etc/ponwrt-version)" = an7581 ] || fail
+[ "$(jsonfilter -i /etc/board.json -e '@.model.id')" = nokia,xg-040g-md-ubi ] || fail
+[ -z "$(jsonfilter -i /etc/board.json -e '@.pon_data.factory')" ] || fail
+for k in bosa ri; do
+ [ "$(jsonfilter -i /etc/board.json -e "@.pon_data.$k.type")" = ubi ] &&
+ [ "$(jsonfilter -i /etc/board.json -e "@.pon_data.$k.parent")" = ubi ] &&
+ [ "$(jsonfilter -i /etc/board.json -e "@.pon_data.$k.size")" = 262144 ] || fail
+done
+dir=/etc/ponwrt-calibration
+side="$dir/install-proof-v2"
+receipt="$dir/migration-receipt.json"
+prop=/sys/firmware/devicetree/base/chosen/ponwrt,install-handoff-v2
+# An ordinary boot without a trusted marker or prior sidecar must not probe or
+# clear provisioning, even if some existing installation has such a volume.
+[ -r "$prop" ] || [ -e "$side" ] || [ -L "$side" ] || fail
+[ ! -e "$dir/direct-pending.json" ] && [ ! -L "$dir/direct-pending.json" ] || fail
+lock=/tmp/ponwrt-durable-handoff.lock
+mkdir "$lock" || fail
+proof=/tmp/ponwrt-install-proof
+if [ -e "$proof" ] || [ -L "$proof" ]; then
+ statcheck proof "$proof" || { rmdir "$lock"; fail; }
+ rm -f "$proof" || { rmdir "$lock"; fail; }
+fi
+tmp="$(mktemp -d /tmp/ponwrt-durable.XXXXXX)" || { rmdir "$lock"; fail; }
+stage=
+trap 'rm -f "$tmp/raw" "$tmp/again" "$tmp/record" "$tmp/prefix" "$tmp/canonical" "$tmp/fit-tail"; rmdir "$tmp"; [ -z "$stage" ] || rm -f "$stage"; rmdir "$lock"' EXIT
+# Resolve unique NAND/UBI parent and validate real devnode identity.
+mtd=
+for p in /sys/class/mtd/mtd*; do
+ [ -r "$p/name" ] && [ "$(line "$p/name")" = ubi ] || continue
+ [ -z "$mtd" ] || fail
+ mtd=${p##*mtd}
+done
+case "$mtd" in ''|*[!0-9]*) fail;; esac
+mp=/sys/class/mtd/mtd$mtd
+[ "$(line "$mp/size")" = 268304384 ] && [ "$(line "$mp/type")" = nand ] &&
+[ "$(line "$mp/erasesize")" = 131072 ] || fail
+u=
+for p in /sys/class/ubi/ubi*; do
+ [ -r "$p/mtd_num" ] && [ "$(line "$p/mtd_num")" = "$mtd" ] || continue
+ [ -z "$u" ] || fail
+ u=${p##*/}
+done
+[ -n "$u" ] || fail
+base=/sys/class/ubi/$u
+[ "$(line "$base/ro_mode")" = 0 ] && [ "$(line "$base/eraseblock_size")" = 126976 ] || fail
+statcheck dev "/dev/$u" "$(line "$base/dev")" || fail
+volume(){
+ local wanted="$1" p found=
+ for p in /sys/class/ubi/"${u}"_*; do
+  [ -r "$p/name" ] && [ "$(line "$p/name")" = "$wanted" ] || continue
+  [ -z "$found" ] || return 1
+  found="$p"
+ done
+ [ -n "$found" ] || return 1
+ [ "$(line "$found/corrupted")" = 0 ] && [ "$(line "$found/upd_marker")" = 0 ] &&
+ [ "$(line "$found/usable_eb_size")" = 126976 ] || return 1
+ statcheck dev "/dev/${found##*/}" "$(line "$found/dev")" || return 1
+ printf '%s\n' "$found"
+}
+for k in pwcal-stage pwcal-new-bosa pwcal-new-ri pwcal-old-bosa pwcal-old-ri; do
+ for p in /sys/class/ubi/"${u}"_*; do
+  [ ! -r "$p/name" ] || [ "$(line "$p/name")" != "$k" ] || fail
+ done
+done
+for k in bosa ri; do
+ p="$(volume "$k")" || fail
+ [ "$(line "$p/type")" = dynamic ] && [ "$(line "$p/reserved_ebs")" = 3 ] &&
+ [ "$(line "$p/data_bytes")" = 380928 ] || fail
+done
+p="$(volume provisioning)" || fail
+[ "${p##*/}" = "${u}_127" ] && [ "$(line "$p/type")" = dynamic ] &&
+[ "$(line "$p/reserved_ebs")" = 2 ] && [ "$(line "$p/data_bytes")" = 253952 ] || fail
+prov="/dev/${p##*/}"
+read_prov(){ dd if="$prov" of="$1" bs=126976 count=2 2>/dev/null && [ "$(wc -c < "$1")" = 253952 ]; }
+read_prov "$tmp/raw" && read_prov "$tmp/again" && cmp -s "$tmp/raw" "$tmp/again" || fail
+# All FF is the only cleared form. Neither zeroed nor arbitrary volumes
+# can nominate a receipt. Existing sidecar can only reissue proof if cleared.
+tr -d '\377' < "$tmp/raw" > "$tmp/record"
+pending=1
+if [ ! -s "$tmp/record" ]; then
+ pending=0
+ statcheck dir "$dir" && statcheck side "$side" && statcheck receipt "$receipt" || fail
+ cat "$side" > "$tmp/record"
+else
+ [ -r "$prop" ] && [ "$(wc -c < "$prop")" = 65 ] || fail
+ marker="$(tr -d '\000' < "$prop")"; hex "$marker" 64 || fail
+fi
+[ "$(wc -c < "$tmp/record")" -le 2048 ] || fail
+# Strict parse by reconstructing the whole canonical record. Only known keys
+# and exact lowercase hex/decimal accepted; no arbitrary shell expansion.
+get(){ sed -n "s/^$1=//p" "$tmp/record"; }
+layout="$(get layout)"; session="$(get session)"; token="$(get token)"; transaction="$(get transaction)"
+bosa="$(get bosa)"; bosa_full="$(get bosa_full)"; ri="$(get ri)"; ri_full="$(get ri_full)"
+fit_bytes="$(get fit_bytes)"; fit="$(get fit)"; fip_bytes="$(get fip_bytes)"; fip="$(get fip)"; digest="$(get sha256)"
+hex "$layout" 64 && hex "$session" 32 && hex "$token" 64 && hex "$transaction" 32 &&
+hex "$bosa" 64 && hex "$bosa_full" 64 && hex "$ri" 64 && hex "$ri_full" 64 &&
+hex "$fit" 64 && hex "$fip" 64 && hex "$digest" 64 &&
+num "$fit_bytes" && num "$fip_bytes" || fail
+[ "$fit_bytes" -le 134217728 ] && [ "$fip_bytes" -le 1048576 ] || fail
+printf 'GRAPHITE-MD-HANDOFF-V2\nlayout=%s\nsession=%s\ntoken=%s\ntransaction=%s\nbosa=%s\nbosa_full=%s\nri=%s\nri_full=%s\nfit_bytes=%s\nfit=%s\nfip_bytes=%s\nfip=%s\n' "$layout" "$session" "$token" "$transaction" "$bosa" "$bosa_full" "$ri" "$ri_full" "$fit_bytes" "$fit" "$fip_bytes" "$fip" > "$tmp/prefix"
+[ "$(sha "$tmp/prefix")" = "$digest" ] || fail
+cat "$tmp/prefix" > "$tmp/canonical"; printf 'sha256=%s\n' "$digest" >> "$tmp/canonical"
+cmp -s "$tmp/record" "$tmp/canonical" || fail
+if [ "$pending" = 1 ]; then
+ [ "$marker" = "$digest" ] || fail
+ len="$(wc -c < "$tmp/canonical")"
+ head -c "$len" "$tmp/raw" | cmp -s - "$tmp/canonical" || fail
+ [ "$(tail -c +$((len+1)) "$tmp/raw" | tr -d '\377' | wc -c)" = 0 ] || fail
+fi
+# Reverify boot/FIT logical hash. For dynamic FIT, its full tail must be FF.
+# No large temporary FIT copy; stream a bounded exact-size read.
+verify_image(){
+ local k="$1" n="$2" sum="$3" kind="$4" p dev cap ebs bytes
+ p="$(volume "$k")" || fail
+ [ "$(line "$p/type")" = "$kind" ] || fail
+ ebs="$(line "$p/reserved_ebs")"; bytes="$(line "$p/data_bytes")"
+ num "$ebs" && num "$bytes" || fail
+ [ "$ebs" -le 2047 ] || fail
+ cap=$((ebs*126976)); [ "$cap" -ge "$n" ] || fail
+ dev="/dev/${p##*/}"
+ [ "$(head -c "$n" "$dev" | sha256sum | cut -d ' ' -f 1)" = "$sum" ] || fail
+ if [ "$kind" = static ]; then [ "$bytes" = "$n" ] && [ "$ebs" = 9 ] || fail
+ else
+  [ "$bytes" = "$cap" ] && [ $((cap-n)) -lt 126976 ] || fail
+  dd if="$dev" of="$tmp/fit-tail" bs=126976 skip=$((n/126976)) count=1 2>/dev/null || fail
+  [ "$(wc -c < "$tmp/fit-tail")" = $((cap-(n/126976)*126976)) ] || fail
+  [ "$(tail -c +$((n%126976+1)) "$tmp/fit-tail" | tr -d '\377' | wc -c)" = 0 ] || fail
+ fi
+}
+verify_image fip "$fip_bytes" "$fip" static
+verify_image fit "$fit_bytes" "$fit" dynamic
+statcheck pair "$bosa" "$ri" || fail
+# No sidecar-only nomination. A recovered sidecar needs an existing exact
+# receipt; the writer double-checks live pair and idempotent receipt bytes.
+if [ "$pending" = 0 ]; then statcheck receipt "$receipt" || fail; fi
+if [ -e "$side" ] || [ -L "$side" ]; then
+ statcheck dir "$dir" && statcheck side "$side" && cmp -s "$side" "$tmp/canonical" || fail
+fi
+[ "$(line /etc/ponwrt-setup.state)" = pending ] || fail
+nonce="$(printf '%s' "$token" | cut -c1-32)"
+printf '%s\n' "$nonce" "$transaction" "$bosa" "$bosa_full" "$ri" "$ri_full" | /usr/sbin/ponwrt-migration-receipt >/dev/null || fail
+statcheck dir "$dir" && statcheck receipt "$receipt" || fail
+statcheck sync "$receipt" && statcheck sync "$dir" || fail
+if [ -e "$side" ] || [ -L "$side" ]; then
+ statcheck side "$side" && cmp -s "$side" "$tmp/canonical" || fail
+else
+ stage="$(mktemp "$dir/.install-proof-v2.XXXXXX")"
+ cat "$tmp/canonical" > "$stage"; chmod 600 "$stage"
+ statcheck sync "$stage" || fail
+ mv -f "$stage" "$side"; stage=
+fi
+statcheck side "$side" && statcheck sync "$side" && statcheck sync "$dir" || fail
+[ "$(line /etc/ponwrt-setup.state)" = pending ] || fail
+if [ "$pending" = 1 ]; then
+ # Check again, and only clear the exact record previously verified.
+ read_prov "$tmp/again" && cmp -s "$tmp/raw" "$tmp/again" || fail
+ /usr/sbin/ubiupdatevol -t "$prov" || fail
+ sync
+ read_prov "$tmp/again" || fail
+ [ "$(tr -d '\377' < "$tmp/again" | wc -c)" = 0 ] || fail
+fi
+proof=/tmp/ponwrt-install-proof
+stage="$(mktemp /tmp/.ponwrt-install-proof.XXXXXX)"
+printf '%s\n' "$token" > "$stage"; chmod 600 "$stage"
+mv -f "$stage" "$proof"; stage=

@@ -1,0 +1,4 @@
+#!/bin/sh
+# V4 native app owner restored. Its old migration deleted the user's
+# firewall.zerotier section and ucitrack entry; retain existing settings.
+exit 0

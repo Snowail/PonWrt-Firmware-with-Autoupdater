@@ -17,9 +17,10 @@ printf 'device=nokia_xg-040g-md-ubi\ntarget=an7581\nbuilt=20261030-120000\n' > "
 printf fixture > "$TMP_TEST/firmware"
 export TEST_SHA
 TEST_SHA="$(sha256sum "$TMP_TEST/firmware" | awk '{print $1}')"
+export TEST_NOTES=$'功能改进\n- 修复 <script>inert</script>\n更新说明'
 export TEST_DEVICE=nokia_xg-040g-md-ubi TEST_BUILT=20261031-120000
 export TEST_FILE=ponwrt-airoha-an7581-nokia_xg-040g-md-ubi-squashfs-sysupgrade.itb
-export TEST_URL="https://github.com/Snowail/PonWrt-Firmware-with-Autoupdater/releases/download/test/$TEST_FILE"
+export TEST_URL="https://github.com/Snowail/PonWrt-Graphite/releases/download/test/$TEST_FILE"
 curl() {
   echo fetch >> "$TMP_TEST/requests"
   printf '%s\n' "$@" >> "$TMP_TEST/urls"
@@ -40,6 +41,7 @@ jsonfilter() {
   local selector="${*: -1}"
   if [[ ${TEST_SCHEMA:-2} == 2 ]]; then
     if [[ "$selector" == '@.schema' ]]; then echo 2; return; fi
+    if [[ "$selector" == '@.notes' ]]; then printf '%s\n' "$TEST_NOTES"; return; fi
     [[ "$selector" == '@.devices["'"$TEST_DEVICE"'"].'* ]] || return 1
     selector="@.${selector##*.}"
   fi
@@ -62,6 +64,17 @@ bash "$TMP_TEST/update.sh" --worker > "$TMP_TEST/output"
 [[ $(cat "$TMP_TEST/job/phase") == ready && "$(wc -l < "$TMP_TEST/flash-calls")" == 1 ]]
 [[ $(cat "$TMP_TEST/job/desired") == test ]]
 grep -q '^-T ' "$TMP_TEST/flash-calls"
+# Status advertises the exact checksum; mismatching the reviewed image fails
+# before setting flashing or invoking sysupgrade again.
+bash "$TMP_TEST/update.sh" --status > "$TMP_TEST/status.json"
+python3 -c 'import json,os;d=json.load(open(os.environ["TMP_TEST"]+"/status.json"));assert d["phase"]=="ready" and d["sha256"]==os.environ["TEST_SHA"]'
+before=$(wc -l < "$TMP_TEST/flash-calls")
+if bash "$TMP_TEST/update.sh" --flash --expected "different:$TEST_SHA"; then exit 1; fi
+if bash "$TMP_TEST/update.sh" --flash --expected "test:$(printf '%064d' 0)"; then exit 1; fi
+if bash "$TMP_TEST/update.sh" --flash --expected "test:invalid"; then exit 1; fi
+[[ "$(wc -l < "$TMP_TEST/flash-calls")" == "$before" && $(cat "$TMP_TEST/job/phase") == ready ]]
+[[ $(sed -n '5p' "$TMP_TEST/state") == test ]]
+[[ $(tail -n +6 "$TMP_TEST/state") == "$TEST_NOTES" ]]
 TEST_SCHEMA=2 bash "$TMP_TEST/update.sh" --worker > "$TMP_TEST/output"
 [[ $(cat "$TMP_TEST/job/phase") == ready ]]
 rm "$TMP_TEST/flash-calls"
@@ -72,7 +85,7 @@ TEST_DEVICE=nokia_xg-040g-md-ubi
 TEST_URL=https://example.invalid/firmware.itb
 if bash "$TMP_TEST/update.sh" --worker > "$TMP_TEST/output"; then echo 'FAIL: wrong URL accepted'; exit 1; fi
 [[ ! -e "$TMP_TEST/flash-calls" ]]
-TEST_URL="https://github.com/Snowail/PonWrt-Firmware-with-Autoupdater/releases/download/test/$TEST_FILE"
+TEST_URL="https://github.com/Snowail/PonWrt-Graphite/releases/download/test/$TEST_FILE"
 TEST_BUILT=20261029-120000
 if bash "$TMP_TEST/update.sh" --worker > "$TMP_TEST/output"; then exit 1; fi
 [[ ! -e "$TMP_TEST/flash-calls" ]]

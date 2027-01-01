@@ -1,0 +1,7 @@
+{
+  "luci-app-ponwrt-disks": {
+    "description": "Inspect and explicitly maintain verified removable USB disks",
+    "read": {"ubus":{"ponwrt.disks":["inspect","status"]}},
+    "write": {"ubus":{"ponwrt.disks":["preview","apply"]}}
+  }
+}

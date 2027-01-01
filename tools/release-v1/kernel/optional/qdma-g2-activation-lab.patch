@@ -1,0 +1,160 @@
+From: PonWrt Graphite
+Subject: [PATCH] net: airoha: lab-only ACNT activation qualification (no assignment)
+
+Requires qdma-g2-observe.patch. No production DT change.
+
+--- a/drivers/net/ethernet/airoha/airoha_eth.h
++++ b/drivers/net/ethernet/airoha/airoha_eth.h
+@@ -629,6 +629,9 @@
+ 	struct mutex acnt_lock;
+ 	bool acnt_observe;
+ 	bool acnt_fault;
++	/* Lab enable is owned only for an originally zero CFG register. */
++	bool acnt_lab_owned;
++	bool acnt_lab_requested;
+ };
+ 
+ enum airoha_dev_flags {
+--- a/drivers/net/ethernet/airoha/airoha_eth.c
++++ b/drivers/net/ethernet/airoha/airoha_eth.c
+@@ -2081,12 +2081,27 @@
+  * is required. No enabling, clearing, reset, SRAM or forwarding changes.
+  * A window already enabled by outside software is not claimed as ours.
+  */
++static void airoha_qdma_g2_lab_stop_locked(struct airoha_qdma *qdma)
++{
++	lockdep_assert_held(&qdma->acnt_lock);
++	if (!qdma->acnt_lab_owned)
++		return;
++	airoha_qdma_clear(qdma, REG_QDMA_ACNT_CFG, QDMA_ACNT_EN);
++	if (airoha_qdma_rr(qdma, REG_QDMA_ACNT_CFG) & QDMA_ACNT_EN) {
++		qdma->acnt_fault = true;
++		return; /* retry on teardown */
++	}
++	qdma->acnt_lab_owned = false;
++}
++
+ static int airoha_qdma_g2_check_locked(struct airoha_qdma *qdma)
+ {
+ 	if (!qdma->acnt_observe)
+ 		return -EOPNOTSUPP;
+ 	if (qdma->acnt_fault)
+ 		return -EIO;
++	if (qdma->acnt_lab_requested && !qdma->acnt_lab_owned)
++		return -EBUSY;
+ 	if (!(airoha_qdma_rr(qdma, REG_QDMA_ACNT_CFG) & QDMA_ACNT_EN))
+ 		return -ENODATA;
+ 	return 0;
+@@ -2120,6 +2135,7 @@
+ 				 val & QDMA_ACNT_DONE, 1, 100);
+ 	if (err) {
+ 		qdma->acnt_fault = true;
++		airoha_qdma_g2_lab_stop_locked(qdma);
+ 		return err;
+ 	}
+ 	lo = airoha_qdma_rr(qdma, REG_QDMA_ACNT_DATA_LO);
+@@ -2152,6 +2168,76 @@
+ 	return err;
+ }
+ 
++/*
++ * Activation-only qualification, independent of FOE sentinel changes.
++ * Both engines must be unclaimed and exactly disabled. Do not touch
++ * data registers, CPU_RX or DROP policy, or any forwarding field.
++ */
++static bool airoha_qdma_g2_lab_enable(struct airoha_qdma *qdma)
++{
++	bool ok = false;
++
++	if (!qdma->acnt_observe)
++		return false;
++	mutex_lock(&qdma->acnt_lock);
++	if (airoha_qdma_rr(qdma, REG_QDMA_ACNT_CFG))
++		goto out;
++	qdma->acnt_lab_owned = true;
++	airoha_qdma_wr(qdma, REG_QDMA_ACNT_CFG, QDMA_ACNT_EN);
++	if (airoha_qdma_rr(qdma, REG_QDMA_ACNT_CFG) == QDMA_ACNT_EN) {
++		ok = true;
++	} else {
++		/* We owned only EN, never erase other observed bits. */
++		airoha_qdma_g2_lab_stop_locked(qdma);
++		qdma->acnt_fault = true;
++	}
++out:
++	mutex_unlock(&qdma->acnt_lock);
++	return ok;
++}
++
++static void airoha_qdma_g2_lab_disable(struct airoha_qdma *qdma)
++{
++	if (!qdma->acnt_lab_owned)
++		return;
++	mutex_lock(&qdma->acnt_lock);
++	/* Preserve any other bits if an unexpected owner has appeared. */
++	airoha_qdma_g2_lab_stop_locked(qdma);
++	mutex_unlock(&qdma->acnt_lock);
++}
++
++static void airoha_qdma_g2_lab_start(struct airoha_eth *eth)
++{
++	unsigned int i;
++
++	if (!of_property_read_bool(eth->dev->of_node,
++				   "graphite,lab-qdma-g2-activate"))
++		return;
++	/* Only the observe patch's exact standard-MD gate authorizes MMIO. */
++	for (i = 0; i < ARRAY_SIZE(eth->qdma); i++)
++		eth->qdma[i].acnt_lab_requested = true;
++	if (IS_ENABLED(CONFIG_NET_AIROHA_FLOW_STATS))
++		return;
++	for (i = 0; i < ARRAY_SIZE(eth->qdma); i++) {
++		struct airoha_qdma *qdma = &eth->qdma[i];
++
++		if (!qdma->acnt_observe ||
++		    airoha_qdma_rr(qdma, REG_QDMA_ACNT_CFG))
++			return;
++	}
++
++	for (i = 0; i < ARRAY_SIZE(eth->qdma); i++)
++		if (!airoha_qdma_g2_lab_enable(&eth->qdma[i]))
++			goto rollback;
++	dev_info(eth->dev, "QDMA G2 lab enabled (raw counters, no assignment)\n");
++	return;
++
++rollback:
++	for (i = 0; i < ARRAY_SIZE(eth->qdma); i++)
++		airoha_qdma_g2_lab_disable(&eth->qdma[i]);
++	dev_warn(eth->dev, "QDMA G2 lab declined/rolled back\n");
++}
++
+ static int airoha_qdma_init(struct platform_device *pdev,
+ 			    struct airoha_eth *eth,
+ 			    struct airoha_qdma *qdma)
+@@ -2199,6 +2285,7 @@
+ {
+ 	int i;
+ 
++	airoha_qdma_g2_lab_disable(qdma);
+ 	if (test_bit(DEV_STATE_INITIALIZED, &eth->state)) {
+ 		u32 status;
+ 
+@@ -2266,6 +2353,7 @@
+ 			goto error;
+ 	}
+ 
++	airoha_qdma_g2_lab_start(eth);
+ 	err = airoha_ppe_init(eth);
+ 	if (err)
+ 		goto error;
+--- a/drivers/net/ethernet/airoha/airoha_ppe_debugfs.c
++++ b/drivers/net/ethernet/airoha/airoha_ppe_debugfs.c
+@@ -321,7 +321,8 @@
+ 		struct airoha_qdma *qdma = &ppe->eth->qdma[engine];
+ 		int err = airoha_qdma_g2_status(qdma);
+ 
+-		seq_printf(m, "qdma%u status=%d\n", engine, err);
++		seq_printf(m, "qdma%u status=%d lab_owned=%u\n",
++			   engine, err, READ_ONCE(qdma->acnt_lab_owned));
+ 		if (err)
+ 			continue;
+ 		for (idx = 0; idx < AIROHA_QDMA_G2_SLOTS; idx++) {

@@ -1,0 +1,9 @@
+#!/bin/sh
+umask 077
+case "$1:$2" in
+ list:) echo '{"tools":{},"vlan_observe":{},"vlan_probe":{"vid":"String"},"vlan_predict":{"proto":"String"},"vlan_predict_probe":{"vid":"String"},"run":{"tool":"String","target":"String","family":"String","rr":"String","port":"String","rate":"String","direction":"String","accept":true}}';;
+ call:tools) exec /usr/bin/lua5.1 /usr/libexec/ponwrt-diagnostics.lua tools;;
+ call:vlan_probe|call:vlan_observe|call:vlan_predict|call:vlan_predict_probe|call:run) /usr/bin/flock -E 75 -n -o /var/lock/ponwrt-diag.lock /usr/bin/lua5.1 /usr/libexec/ponwrt-diagnostics.lua "$2"
+  rc=$?; if [ "$rc" = 75 ]; then printf '%s\n' '{"ok":false,"error":"busy"}';else exit "$rc";fi;;
+ *) exit 1;;
+esac

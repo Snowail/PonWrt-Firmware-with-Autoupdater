@@ -1,0 +1,145 @@
+diff --git a/airoha-pon-daemons/Makefile b/airoha-pon-daemons/Makefile
+index 0b84ba7..0f3ff84 100644
+--- a/airoha-pon-daemons/Makefile
++++ b/airoha-pon-daemons/Makefile
+@@ -4,7 +4,7 @@ include $(TOPDIR)/rules.mk
+ 
+ PKG_NAME:=airoha-pon-daemons
+ PKG_VERSION:=0.3.0
+-PKG_RELEASE:=3
++PKG_RELEASE:=4
+ PKG_URL:=https://github.com/pbs05/openwrt-pon-userspace/tree/main/airoha-pon-daemons
+ 
+ PKG_LICENSE:=GPL-2.0-only
+@@ -38,6 +38,8 @@ define Package/airoha-pond/install
+ 	$(INSTALL_BIN) $(PKG_INSTALL_DIR)/bin/airoha-pond $(1)/usr/sbin/
+ 	$(INSTALL_DIR) $(1)/usr/bin
+ 	$(LN) /usr/sbin/airoha-pond $(1)/usr/bin/pondctl
++	$(INSTALL_DIR) $(1)/usr/share/ponwrt
++	printf '1\n' > $(1)/usr/share/ponwrt/pon-auth-mode-daemon-v1
+ 	$(INSTALL_DIR) $(1)/etc/init.d
+ 	$(INSTALL_BIN) ./files/airoha-pond.init $(1)/etc/init.d/airoha-pond
+ endef
+diff --git a/airoha-pon-daemons/src/src/omci/config.rs b/airoha-pon-daemons/src/src/omci/config.rs
+index 28c9f8c..b147712 100644
+--- a/airoha-pon-daemons/src/src/omci/config.rs
++++ b/airoha-pon-daemons/src/src/omci/config.rs
+@@ -72,6 +72,14 @@ impl IdentityConfig {
+             }
+         }
+ 
++        // Explicit password authentication must not report retained LOID
++        // credentials to the OLT. Missing/unknown legacy options preserve
++        // the exact prior behavior. Stored UCI options are never modified.
++        if section.option("auth_mode") == Some("password") {
++            config.loid.clear();
++            config.loid_password.clear();
++        }
++
+         config
+     }
+ 
+@@ -164,6 +172,26 @@ mod tests {
+         assert!(identity.loid.is_empty());
+     }
+ 
++    #[test]
++    fn explicit_password_suppresses_only_runtime_loid() {
++        for mode in ["", "loid", "password", "unknown"] {
++            let text = format!(
++                "config omci 'line0_omci'\n\toption line 'line0'\n\toption loid 'retained'\n\toption loid_password 'secret'\n\toption vendor_id 'VEND'\n\toption auth_mode '{mode}'\n"
++            );
++            let config = PonConfig::parse(&text).unwrap();
++            let section = config.linked_section("omci", "line0").unwrap();
++            let identity = IdentityConfig::from_section(section);
++            assert_eq!(identity.vendor_id, b"VEND");
++            assert_eq!(section.option("loid"), Some("retained"));
++            if mode == "password" {
++                assert!(identity.loid.is_empty() && identity.loid_password.is_empty());
++            } else {
++                assert_eq!(identity.loid, b"retained");
++                assert_eq!(identity.loid_password, b"secret");
++            }
++        }
++    }
++
+     #[test]
+     fn compatibility_options_select_the_omcc_profile() {
+         let config = PonConfig::parse(
+diff --git a/airoha-ponctl/Makefile b/airoha-ponctl/Makefile
+index e973ee9..4dca8d3 100644
+--- a/airoha-ponctl/Makefile
++++ b/airoha-ponctl/Makefile
+@@ -4,7 +4,7 @@ include $(TOPDIR)/rules.mk
+ 
+ PKG_NAME:=airoha-ponctl
+ PKG_VERSION:=0.2.0
+-PKG_RELEASE:=1
++PKG_RELEASE:=2
+ PKG_URL:=https://github.com/pbs05/openwrt-pon-userspace/tree/main/airoha-ponctl
+ 
+ PKG_LICENSE:=GPL-2.0-only
+@@ -42,6 +42,8 @@ define Package/airoha-ponctl/install
+ 	$(INSTALL_DIR) $(1)/etc/config
+ 	$(INSTALL_CONF) ./files/pon.config $(1)/etc/config/pon
+ 	chmod 0600 $(1)/etc/config/pon
++	$(INSTALL_DIR) $(1)/usr/share/ponwrt
++	printf '1\n' > $(1)/usr/share/ponwrt/pon-auth-mode-control-v1
+ 	$(INSTALL_DIR) $(1)/etc/init.d
+ 	$(INSTALL_BIN) ./files/pon.init $(1)/etc/init.d/pon
+ endef
+diff --git a/airoha-ponctl/files/pon.init b/airoha-ponctl/files/pon.init
+index 7d3b176..6ae0170 100755
+--- a/airoha-ponctl/files/pon.init
++++ b/airoha-ponctl/files/pon.init
+@@ -4,9 +4,26 @@
+ START=18
+ USE_PROCD=1
+ 
++# Linked OMCI section is the owner of optional explicit auth_mode.
++# Ambiguous/custom layouts keep legacy behavior.
++find_auth_mode() {
++	local section="$1" line="$2" linked
++	config_get linked "$section" line
++	[ "$linked" = "$line" ] || return 0
++	AUTH_COUNT=$((AUTH_COUNT + 1))
++	config_get AUTH_MODE "$section" auth_mode
++}
++
++auth_mode_for_line() {
++	local AUTH_COUNT=0 AUTH_MODE=''
++	config_foreach find_auth_mode omci "$1"
++	[ "$AUTH_COUNT" != 1 ] || printf '%s' "$AUTH_MODE"
++ return 0
++}
++
+ apply_line() {
+ 	local section="$1"
+-	local device mode serial registration
++	local device mode serial registration auth_mode
+ 
+ 	config_get device "$section" device
+ 	config_get mode "$section" mode
+@@ -20,12 +37,21 @@ apply_line() {
+ 	[ -n "$serial" ] || serial=default
+ 	[ -n "$registration" ] || registration=default
+ 
++	# LOID mode suppresses the runtime PLOAM Registration-ID only. The
++	# configured password and serial remain stored; old configs with no
++	# explicit mode retain both original credentials exactly as before.
++	case "$mode" in
++	epon-*) ;;
++	*) auth_mode="$(auth_mode_for_line "$section")"
++	   [ "$auth_mode" != loid ] || registration=hex:000000000000000000000000000000000000000000000000000000000000000000000000 ;;
++	esac
++
+ 	if [ -n "$mode" ]; then
+ 		/usr/sbin/ponctl --device "$device" mode set "$mode" || return 1
+ 	fi
+ 	/usr/sbin/ponctl --device "$device" identity set \
+ 		--serial "$serial" \
+-		--registration-id "$registration"
++		--registration-id "$registration" >/dev/null
+ }
+ 
+ apply_all_lines() {

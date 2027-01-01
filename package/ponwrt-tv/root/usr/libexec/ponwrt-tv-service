@@ -1,0 +1,66 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Own only our independent LAN input guard; never alter fw4 or main uhttpd.
+set -efu
+umask 077
+[ "$(uci -q get ponwrt_tv.main.access)" = lan ] && [ "$(uci -q get ponwrt_tv.main.enabled)" = 1 ] || exit 0
+# Prevent parallel start wrappers from racing NFT ownership or port binding.
+exec 9>/var/lock/ponwrt-tv-service.lock
+flock -n 9 || { echo 'PonWrt TV: another TV service wrapper is active' >&2; exit 1; }
+params=$(/usr/bin/lua5.1 /usr/libexec/ponwrt-tv.lua prepare)
+set -- $params
+[ "$#" = 2 ] || exit 1
+addr=$1; cidr=$2
+# Defence in depth; these values are canonical IPv4/prefix from the Lua validator.
+case "$addr:$cidr" in *[!0-9./:]*) exit 1;; esac
+if nft list table inet ponwrt_tv >/dev/null 2>&1; then
+	echo 'PonWrt TV: dedicated nft table already exists; refusing to adopt it' >&2
+	exit 1
+fi
+# Atomically attach ingress drops before opening our exact private IPv4 socket.
+nft -f - <<NFT
+add table inet ponwrt_tv
+add chain inet ponwrt_tv lan_guard { type filter hook input priority -50; policy accept; }
+add rule inet ponwrt_tv lan_guard meta nfproto ipv6 tcp dport 8443 drop
+add rule inet ponwrt_tv lan_guard ip daddr $addr tcp dport 8443 iifname != { "br-lan", "lo" } drop
+add rule inet ponwrt_tv lan_guard ip daddr $addr tcp dport 8443 ip saddr != $cidr drop
+NFT
+nft -j list table inet ponwrt_tv > /var/run/ponwrt-tv/guard.json.tmp
+[ -s /var/run/ponwrt-tv/guard.json.tmp ] || exit 1
+guard_hash="$(sha256sum /var/run/ponwrt-tv/guard.json.tmp | cut -d ' ' -f1)"
+rm -f /var/run/ponwrt-tv/guard.json.tmp
+[ "${#guard_hash}" = 64 ] || exit 1
+printf '%s\n' "$guard_hash" > /var/run/ponwrt-tv/guard.sha
+chmod 600 /var/run/ponwrt-tv/guard.sha
+child=""
+cleanup() {
+	trap - EXIT INT TERM
+	if [ -n "$child" ]; then
+		kill "$child" 2>/dev/null || :
+		wait "$child" 2>/dev/null || :
+	fi
+	# Listener is closed before removing our dedicated drop rules.
+	cur="$(nft -j list table inet ponwrt_tv 2>/dev/null | sha256sum | cut -d ' ' -f1)"
+	if [ "$cur" = "$guard_hash" ]; then nft delete table inet ponwrt_tv >/dev/null 2>&1 || :; fi
+	rm -f /var/run/ponwrt-tv/listener.json /var/run/ponwrt-tv/guard.sha
+}
+trap 'cleanup; exit 0' INT TERM
+trap cleanup EXIT
+# No /ubus, LuCI, Lua/ucode prefix, HTTP socket, redirect, or external aliases.
+# No config/auth inheritance from the main management server.
+# Script slots separate from LuCI, up to 6 overall / 2 per client; 16 connections.
+/usr/sbin/uhttpd -f -c /dev/null -s "$addr:8443" -C /etc/ponwrt-tv/tls/leaf.pem -K /etc/ponwrt-tv/tls/key.pem -h /usr/share/ponwrt-tv/www -S -D -R -I index.html -x /cgi-bin -n 6 -W 2 -N 16 -t 15 -T 15 -k 5 -A 10 9>&- &
+child=$!
+# Guard/topology watchdog closes this independent socket if its proof is lost.
+# Do not reload LuCI, change any network settings or silently restart.
+while kill -0 "$child" 2>/dev/null; do
+	sleep 10 &
+	wait "$!" || :
+	kill -0 "$child" 2>/dev/null || break
+	if ! /usr/bin/lua5.1 /usr/libexec/ponwrt-tv.lua check-runtime; then
+		echo 'PonWrt TV: LAN/guard/TLS proof changed; closing independent listener' >&2
+		exit 1
+	fi
+done
+wait "$child"
+child=""

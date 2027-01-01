@@ -1,0 +1,155 @@
+#!/usr/bin/lua5.1
+-- SPDX-License-Identifier: MIT
+-- Inventory installed extension metadata. NO shell, script imports, user-selected paths,
+-- network, payload/source execution or write operations.
+local json=require 'luci.jsonc'
+local fs=require 'nixio.fs'
+local DB='/lib/apk/db/installed'
+local MENU='/usr/share/luci/menu.d/'
+local MAX_DB=2*1024*1024
+local MAX_MENU=65536
+local MAX_TOTAL_MENU=1024*1024
+local MAX_APPS,MAX_ROUTES,MAX_OUTPUT=128,256,60*1024
+local approved={['ponwrt-ui']=true,['ponwrt-ui-hardware']=true,['ponwrt-ui-network']=true,
+ ['ponwrt-ui-services']=true,['ponwrt-ui-system']=true,['luci-base']=true,
+ ['luci-mod-network']=true,['luci-mod-status']=true}
+if arg[1]=='list' and not arg[2] then print('{"inventory":{}}');return end
+if arg[1]~='call' or arg[2]~='inventory' or arg[3] then os.exit(1) end
+-- Do not use call stdin: the sole method has no user-supplied parameters.
+local function fixed_read(path,limit)
+ local st=fs.lstat(path)
+ if not st or st.type~='reg' or st.uid~=0 or st.size<0 or st.size>limit then return nil end
+ local f=io.open(path,'rb');if not f then return nil end
+ local s=f:read(limit+1);f:close()
+ if not s or #s>limit then return nil end
+ return s
+end
+local function name_ok(s)
+ return type(s)=='string' and #s<=128 and s:match('^[a-zA-Z0-9][a-zA-Z0-9_.+~-]*$')~=nil
+end
+local function path_ok(s,route)
+ if type(s)~='string' or #s<1 or #s>192 or not s:match('^[a-zA-Z0-9_][a-zA-Z0-9_./-]*$') or s:sub(-1)=='/' or s:find('//',1,true) then return false end
+ if route and not s:match('^admin/') then return false end
+ for k in s:gmatch('[^/]+') do if k=='.' or k=='..' then return false end end
+ return true
+end
+local function is_app(n) return n:match('^luci%-app%-')~=nil end
+local partial=false
+local function scan(prefix)
+ local raw=fixed_read(prefix..DB,MAX_DB)
+ if not raw then return nil end
+ local found,duplicate,cur,dir={},{},nil,''
+ local function finish()
+  if cur then
+   if found[cur.name] or duplicate[cur.name] then partial=true;found[cur.name]=nil;duplicate[cur.name]=true
+   else found[cur.name]=cur end
+  end
+  cur=nil;dir=''
+ end
+ local count=0
+ for line in (raw..'\n\n'):gmatch('([^\n]*)\n') do
+  if #line>8192 then partial=true;cur=nil;dir=''
+  elseif line=='' then finish()
+  else
+   local k,v=line:match('^(%a):(.*)$')
+   if k=='P' then
+    finish()
+    if name_ok(v) and (is_app(v) or approved[v]) then
+     count=count+1
+     if count>MAX_APPS+32 then partial=true;break end
+     cur={name=v,version='unknown',menus={},js=false,lua=false,cbi=false,template=false,plugin=false}
+    end
+   elseif cur then
+    if k=='V' and #v<=128 and v:match('^[a-zA-Z0-9_.+~:-]+$') then cur.version=v
+    elseif k=='F' then dir=v
+    elseif k=='R' and #v<=128 and v:match('^[a-zA-Z0-9_.-]+$') and v~='.' and v~='..' then
+     if dir=='usr/share/luci/menu.d' and v:match('%.json$') then
+      if #cur.menus<32 then cur.menus[#cur.menus+1]=v else partial=true end
+     elseif (dir=='usr/lib/lua/luci/controller' or dir:find('usr/lib/lua/luci/controller/',1,true)==1) and v:match('%.lua$') then cur.lua=true
+     elseif (dir=='usr/lib/lua/luci/model/cbi' or dir:find('usr/lib/lua/luci/model/cbi/',1,true)==1) and v:match('%.lua$') then cur.cbi=true
+     elseif (dir=='usr/lib/lua/luci/view' or dir:find('usr/lib/lua/luci/view/',1,true)==1) and (v:match('%.htm$') or v:match('%.lua$')) then cur.template=true
+     elseif (dir=='www/luci-static/resources/view' or dir:find('www/luci-static/resources/view/',1,true)==1) and v:match('%.js$') then
+      cur.js=true
+      if dir=='www/luci-static/resources/view/plugins' or dir:find('www/luci-static/resources/view/plugins/',1,true)==1 then cur.plugin=true end
+     end
+    end
+   end
+  end
+ end
+ finish();return found
+end
+local budget=MAX_TOTAL_MENU
+local function read_menu(prefix,basename)
+ if budget<=0 then partial=true;return nil end
+ local s=fixed_read(prefix..MENU..basename,math.min(budget,MAX_MENU))
+ if not s then partial=true;return nil end
+ budget=budget-#s
+ local ok,x=pcall(json.parse,s)
+ if not ok or type(x)~='table' then partial=true;return nil end
+ return x
+end
+local active=scan('')
+if not active then print(json.stringify({ok=false,error='inventory-unavailable',apps={},firstParty={}}));return end
+local rom=scan('/rom')
+local apps={}
+for n,p in pairs(active) do
+ if is_app(n) then
+  local declared,legacy,other,invalid=0,0,0,0
+  for _,f in ipairs(p.menus) do
+   local m=read_menu('',f)
+   if not m then invalid=invalid+1
+   else
+    for route,node in pairs(m) do
+     if path_ok(route,true) and type(node)=='table' and type(node.title)=='string' and type(node.action)=='table' then
+      local a=node.action
+      if a.type=='view' and path_ok(a.path,false) then declared=declared+1
+      elseif a.type=='cbi' or a.type=='form' or a.type=='template' or a.type=='call' or a.type=='function' then legacy=legacy+1
+      elseif a.type~='firstchild' and a.type~='alias' and a.type~='rewrite' then other=other+1 end
+     end
+    end
+   end
+  end
+  apps[#apps+1]={name=n,version=p.version,menuFiles=#p.menus,jsFiles=p.js,luaController=p.lua,
+    nativeCBI=p.cbi,legacyTemplate=p.template,pluginProvider=p.plugin,jsRoutes=declared,legacyRoutes=legacy,
+    otherRoutes=other,invalidMenus=invalid}
+ end
+end
+table.sort(apps,function(a,b)return a.name<b.name end)
+while #apps>MAX_APPS do apps[#apps]=nil;partial=true end
+local firstParty,byroute,bad={},{},{}
+if rom then
+ for n,p in pairs(rom) do
+  -- A route is built-in evidence only from the immutable ROM owner and
+  -- same installed owner/version; modified runtime files aren't attested.
+  if approved[n] and active[n] and p.version~='unknown' and active[n].version==p.version then
+   for _,f in ipairs(p.menus) do
+    local m=read_menu('/rom',f)
+    if m then
+     for route,node in pairs(m) do
+      if path_ok(route,true) and type(node)=='table' and type(node.action)=='table' then
+       local a=node.action
+       if (a.type=='view' or a.type=='template' or a.type=='cbi' or a.type=='form') and path_ok(a.path,false) then
+        local old=byroute[route]
+        if old and (old.kind~=a.type or old.path~=a.path) then bad[route]=true
+        elseif not old then byroute[route]={route=route,kind=a.type,path=a.path,owner=n} end
+       end
+      end
+     end
+    end
+   end
+  end
+ end
+ for route,a in pairs(byroute) do if not bad[route] then firstParty[#firstParty+1]=a else partial=true end end
+ table.sort(firstParty,function(a,b)return a.route<b.route end)
+ while #firstParty>MAX_ROUTES do firstParty[#firstParty]=nil;partial=true end
+end
+local response={ok=true,apps=apps,firstParty=firstParty,romAvailable=rom~=nil,partial=partial}
+local out=json.stringify(response)
+while #out>MAX_OUTPUT do
+ response.partial=true
+ if #firstParty>0 then firstParty[#firstParty]=nil
+ elseif #apps>0 then apps[#apps]=nil
+ else break end
+ out=json.stringify(response)
+end
+print(out)

@@ -1,0 +1,3 @@
+#!/bin/sh
+[ -x /etc/init.d/ponwrt-tls ] && /etc/init.d/ponwrt-tls enable
+exit 0

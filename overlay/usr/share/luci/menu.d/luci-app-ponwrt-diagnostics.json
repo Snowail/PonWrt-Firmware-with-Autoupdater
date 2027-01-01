@@ -1,0 +1,18 @@
+{
+  "admin/pon/connection-diagnostics": {
+    "title": "连接诊断",
+    "order": 85,
+    "action": {
+      "type": "view",
+      "path": "ponwrt/connection-diagnostics"
+    },
+    "depends": {
+      "acl": [
+        "luci-app-ponwrt-diagnostics"
+      ],
+      "fs": {
+        "/usr/libexec/rpcd/ponwrt.diagnostics": "executable"
+      }
+    }
+  }
+}

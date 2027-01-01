@@ -1,0 +1,60 @@
+--- a/root/sbin/fw4
++++ b/root/sbin/fw4
+@@ -94,6 +94,37 @@
+ 	esac
+ done
+ 
++# Graphite serializes supported fw4 mutations with the dual-WAN controller
++# before acquiring fw4's own lock. Outside standard MD and without any
++# controller ownership, preserve the native code path exactly.
++case "$1" in
++	graphite-mwan-guard-version)
++		echo graphite-fw4-mwan-guard-v1
++		exit 0
++		;;
++	start|reload|stop|flush|restart|reload-sets)
++		if [ "$PONWRT_MWAN_FW4_INNER" != 1 ] && {
++			[ "$(cat /tmp/sysinfo/board_name 2>/dev/null)" = 'nokia,xg-040g-md-ubi' ] ||
++			[ -e /etc/ponwrt-multiwan/offload-transaction.json ] ||
++			[ -e /tmp/ponwrt-multiwan-ppe-owned ] ||
++			[ -e /tmp/ponwrt-multiwan-owned ] ||
++			[ -e /tmp/ponwrt-multiwan-ppe-ethernet-route ]
++		}; then
++			[ -x /usr/libexec/ponwrt-multiwan-engine ] || die "Graphite dual-WAN firewall guard is unavailable."
++			exec /usr/libexec/ponwrt-multiwan-engine fw4-mutate "$1" "${QUIET:+q}" "${VERBOSE:+v}"
++		fi
++		;;
++esac
++
++# Read at render time under the controller lock. Even if an independent
++# UCI writer updates native offload options between guard and render,
++# ordinary flowtables cannot be rendered while policy marks are owned.
++if [ -e /tmp/ponwrt-multiwan-owned ] || [ -e /tmp/ponwrt-multiwan-ppe-owned ] || [ -e /tmp/ponwrt-multiwan-ppe-ethernet-route ]; then
++	export PONWRT_MWAN_FORCE_SOFTWARE=1
++else
++	unset PONWRT_MWAN_FORCE_SOFTWARE
++fi
++
+ case "$1" in
+ 	start|reload)
+ 		start "$1"
+--- a/root/usr/share/firewall4/main.uc
++++ b/root/usr/share/firewall4/main.uc
+@@ -55,7 +55,7 @@
+ function render_ruleset(use_statefile) {
+ 	fw4.load(use_statefile);
+ 
+-	include("templates/ruleset.uc", { fw4, type, exists, length, include });
++	include("templates/ruleset.uc", { fw4, type, exists, length, include, graphite_policy: getenv("PONWRT_MWAN_FORCE_SOFTWARE") == "1" });
+ }
+ 
+ function lookup_network(net) {
+--- a/root/usr/share/firewall4/templates/ruleset.uc
++++ b/root/usr/share/firewall4/templates/ruleset.uc
+@@ -1,5 +1,5 @@
+ {%
+-	let flowtable_devices = fw4.resolve_offload_devices();
++	let flowtable_devices = graphite_policy ? [] : fw4.resolve_offload_devices();
+ 	let available_helpers = filter(fw4.helpers(), h => h.available);
+ 	let defined_ipsets = fw4.ipsets();
+ 	let zones_with_limits = filter(fw4.zones(), z => z.log_limit);

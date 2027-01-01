@@ -1,0 +1,16 @@
+#!/bin/sh
+# GET only. No input, no board data, no write operations, no login credential.
+p=/tmp/ponwrt-install-proof
+fail() { printf 'Status: 404 Not Found\r\nCache-Control: no-store\r\nContent-Type: text/plain\r\n\r\n'; exit 0; }
+[ "${REQUEST_METHOD:-}" = GET ] && [ -z "${QUERY_STRING:-}" ] && [ -z "${PATH_INFO:-}" ] || fail
+[ "${SERVER_ADDR:-}" = 10.0.0.1 ] || fail
+case "${REMOTE_ADDR:-}" in 10.0.0.0|10.0.0.1|10.0.0.255) fail;; 10.0.0.[0-9]*) :;; *) fail;; esac
+[ "$(cat /etc/ponwrt-setup.state 2>/dev/null)" = pending ] || fail
+uptime="$(cut -d. -f1 /proc/uptime)"
+case "$uptime" in ''|*[!0-9]*) fail;; esac
+[ "$uptime" -lt 600 ] || fail
+[ ! -L "$p" ] && [ -f "$p" ] && /usr/bin/lua5.1 /usr/libexec/ponwrt-migration-stat.lua proof "$p" || fail
+token="$(cat "$p")"
+[ "${#token}" = 64 ] || fail
+case "$token" in *[!0-9a-f]*) fail;; esac
+printf 'Content-Type: text/plain\r\nCache-Control: no-store\r\n\r\n%s\n' "$token"

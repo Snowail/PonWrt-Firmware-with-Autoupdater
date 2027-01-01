@@ -1,0 +1,46 @@
+#!/bin/sh
+# Read-only upgrade gate. A nonempty/unknown provisioning volume must not
+# be lost to image or bootloader replacement. Ordinary existing profiles
+# without that volume remain unaffected.
+set -eu
+set -o pipefail
+[ "$(cat /tmp/sysinfo/board_name 2>/dev/null)" = nokia,xg-040g-md-ubi ] || exit 0
+[ ! -e /proc/device-tree/variant ] || exit 0
+found=
+for p in /sys/class/ubi/ubi*_*; do
+ if [ ! -r "$p/name" ]; then
+  case "${p##*/}" in *_127) [ ! -e "$p" ] || exit 1;; esac
+  continue
+ fi
+ name="$(cat "$p/name")"
+ case "${p##*/}:$name" in *_127:*|*:provisioning)
+   [ -z "$found" ] || exit 1
+   found="$p"; [ "$name" = provisioning ] || exit 1;;
+ esac
+done
+if [ -z "$found" ]; then
+ [ ! -r /sys/firmware/devicetree/base/chosen/ponwrt,install-handoff-v2 ]
+ exit
+fi
+u="${found%_*}"; id="${found##*/}"
+[ "${id##*_}" = 127 ] &&
+[ "$(cat "$found/type")" = dynamic ] &&
+[ "$(cat "$found/reserved_ebs")" = 2 ] &&
+[ "$(cat "$found/usable_eb_size")" = 126976 ] &&
+[ "$(cat "$found/data_bytes")" = 253952 ] &&
+[ "$(cat "$found/corrupted")" = 0 ] &&
+[ "$(cat "$found/upd_marker")" = 0 ] || exit 1
+mtd="$(cat "$u/mtd_num")"
+case "$mtd" in ''|*[!0-9]*) exit 1;; esac
+[ "$(cat "/sys/class/mtd/mtd$mtd/name")" = ubi ] &&
+[ "$(cat "/sys/class/mtd/mtd$mtd/size")" = 268304384 ] &&
+[ "$(cat "/sys/class/mtd/mtd$mtd/type")" = nand ] &&
+[ "$(cat "/sys/class/mtd/mtd$mtd/erasesize")" = 131072 ] &&
+[ "$(cat "$u/ro_mode")" = 0 ] || exit 1
+/usr/bin/lua5.1 /usr/libexec/ponwrt-migration-stat.lua dev "/dev/$id" "$(cat "$found/dev")" || exit 1
+umask 077
+tmp="$(mktemp /tmp/ponwrt-provision-guard.XXXXXX)"
+trap 'rm -f "$tmp"' EXIT
+dd if="/dev/$id" of="$tmp" bs=126976 count=2 2>/dev/null
+[ "$(wc -c < "$tmp")" = 253952 ] &&
+[ "$(tr -d '\377' < "$tmp" | wc -c)" = 0 ]

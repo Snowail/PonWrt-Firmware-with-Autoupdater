@@ -1,0 +1,38 @@
+#!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: Apache-2.0
+START=99
+STOP=10
+USE_PROCD=1
+start_service() {
+    [ -x /usr/sbin/omcproxy ] || return 1
+    ! /etc/init.d/omcproxy enabled >/dev/null 2>&1 || return 1
+    ! pidof igmpproxy >/dev/null 2>&1 || return 1
+    . /lib/functions/network.sh
+    local up down updev downdev proxy src
+    [ "$(uci -q get ponwrt_iptv_proxy.ponwrt_iptv_proxy)" = proxy ] || return 1
+    up="$(uci -q get ponwrt_iptv_proxy.ponwrt_iptv_proxy.uplink)"
+    down="$(uci -q get ponwrt_iptv_proxy.ponwrt_iptv_proxy.downlink)"
+    [ "$down" = lan ] && [ -n "$up" ] && [ "$up" != wan ] && [ "$up" != wan6 ] && [ "$up" != lan ] || return 1
+    case "$up" in *[!a-zA-Z0-9_]* ) return 1;; esac
+    network_get_device updev "$up" && network_get_device downdev "$down" || return 1
+    [ "$downdev" = br-lan ] && [ "$updev" != "$downdev" ] || return 1
+    case "$updev" in *[!a-zA-Z0-9_.:-]* ) return 1;; esac
+    nft list chain inet ponwrt_iptv iptv_forward >/dev/null 2>&1 || return 1
+    nft list chain inet ponwrt_iptv iptv_output >/dev/null 2>&1 || return 1
+    proxy="$updev,$downdev,scope=realm"
+    for src in $(uci -q get ponwrt_iptv_proxy.ponwrt_iptv_proxy.altnet); do
+        case "$src" in *[!0-9a-fA-F:./]* ) return 1;; esac
+        proxy="$proxy,altnet=$src"
+    done
+    procd_open_instance
+    procd_set_param command /usr/sbin/omcproxy "$proxy"
+    procd_set_param respawn 3600 5 3
+    procd_close_instance
+}
+service_triggers() {
+    procd_add_reload_trigger ponwrt_iptv_proxy
+    local up="$(uci -q get ponwrt_iptv_proxy.ponwrt_iptv_proxy.uplink)"
+    [ -z "$up" ] || procd_add_interface_trigger "interface.*" "$up" /etc/init.d/ponwrt-omcproxy restart
+    procd_add_interface_trigger "interface.*" lan /etc/init.d/ponwrt-omcproxy restart
+}
+reload_service() { stop; start; }

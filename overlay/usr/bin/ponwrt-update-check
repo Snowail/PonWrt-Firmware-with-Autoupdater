@@ -8,10 +8,10 @@
 #   --restore-status | --restore-retry 查询/手动重试升级后额外软件包恢复
 #   ponwrt-update-check --proxy URL ... 临时指定代理
 #
-# GitHub 代理配置：/etc/ponwrt-update.proxy（内容形如 http://10.0.0.5:7897）
+# GitHub 代理配置：/etc/ponwrt-update.proxy（内容形如 http://192.0.2.10:7897）
 # 未配置时代理为空，先试直连；配置了则先走代理，失败再回退直连。
 
-REPO="Snowail/PonWrt-Firmware-with-Autoupdater"
+REPO="Snowail/PonWrt-Graphite"
 BASE="https://github.com/${REPO}/releases/latest/download"
 RAW="https://raw.githubusercontent.com/${REPO}/main/version.json"
 LOCAL="/etc/ponwrt-version"
@@ -37,7 +37,7 @@ fetch() {
     curl -fsSL --connect-timeout 8 --speed-limit 128 --speed-time 15 --max-time "${3:-25}" -D "${4:-/dev/null}" -o "$2" "$1" 2>/dev/null
 }
 
-json_esc() { printf '%s' "$1" | tr '\r\n' '  ' | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+json_esc() { printf '%s' "$1" | LC_ALL=C tr -d '\000-\010\013\014\016-\037\177' | tr '\r\n\t' '   ' | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 
 cur_built="$(sed -n 's/^built=//p' "$LOCAL" 2>/dev/null)"
 cur_commit="$(sed -n 's/^commit=//p' "$LOCAL" 2>/dev/null)"
@@ -50,6 +50,10 @@ private_job() { ls -ldn "$JOB" 2>/dev/null | awk '$1 == "drwx------" && $3 == 0 
 number() {
     value=$(cat "$1" 2>/dev/null)
     case "$value" in ''|*[!0-9]*) echo 0 ;; *) printf '%s' "$value" ;; esac
+}
+job_sha() {
+    value=$(awk 'NR==1 && $2=="image.itb" {print $1}' "$JOB/checksum" 2>/dev/null)
+    printf '%s\n' "$value" | grep -Eq '^[0-9a-f]{64}$' && printf '%s' "$value"
 }
 phase() { printf '%s\n' "$1" > "$JOB/phase.new" && mv "$JOB/phase.new" "$JOB/phase"; }
 fail_job() { printf '%s\n' "$1" > "$JOB/error"; phase failed; exit 1; }
@@ -117,6 +121,13 @@ download_image() {
         if [ "$rc" = 0 ]; then
             phase verifying
             if (cd "$JOB" && sha256sum -c checksum >/dev/null 2>&1); then
+                # A signed/hashed catalog dependency must match native image metadata.
+                if [ -n "$lmin" ]; then
+                    meta="$JOB/image-meta"
+                    fwtool -q -i "$meta" "$JOB/image.itb" && [ "$(jsonfilter -i "$meta" -e '@.minimum_uboot')" = "$lmin" ] ||
+                        fail_job '固件 U-Boot 依赖与发布元数据不一致'
+                    rm -f "$meta"
+                fi
                 sysupgrade -T "$JOB/image.itb" || fail_job '设备兼容性校验失败，禁止刷写'
                 rm -f "$JOB/error" "$JOB/curl-error"
                 phase ready
@@ -171,19 +182,23 @@ case "${1:-}" in
         bytes=$(ls -ln "$JOB/image.itb" 2>/dev/null | awk 'END {print $5+0}')
         total=$(awk 'tolower($1) ~ /^http\// {n=0} tolower($1)=="content-length:" {n=$2+0} tolower($1)=="content-range:" {split($3,r,"/"); n=r[2]+0} END {printf "%.0f",n}' "$JOB/headers" 2>/dev/null)
         [ -n "$total" ] || total=0
-        printf '{"phase":"%s","bytes":%s,"total":%s,"version":"%s","error":"%s","attempt":%s,"max_attempts":%s,"exit_code":%s}\n' "$state" "$bytes" "$total" \
+        printf '{"phase":"%s","bytes":%s,"total":%s,"version":"%s","error":"%s","attempt":%s,"max_attempts":%s,"exit_code":%s,"sha256":"%s"}\n' "$state" "$bytes" "$total" \
             "$(cat "$JOB/version" 2>/dev/null)" "$(json_esc "$(cat "$JOB/error" 2>/dev/null)")" \
             "$(number "$JOB/attempt")" "$(number "$JOB/max_attempts")" \
-            "$(number "$JOB/exit_code")"
+            "$(number "$JOB/exit_code")" "$(job_sha)"
         exit 0 ;;
     --download|--auto-download|--flash)
         restore_packages=0
+        expected=
         if [ "$1" = --flash ]; then
-            case "$#:${2:-}" in
-                1:) ;;
-                2:--restore-packages) restore_packages=1 ;;
+            case "$#:${2:-}:${3:-}" in
+                1::) ;;
+                2:--restore-packages:) restore_packages=1 ;;
+                3:--expected:*) expected="$3" ;;
+                4:--restore-packages:--expected) restore_packages=1; expected="$4" ;;
                 *) exit 2 ;;
             esac
+            case "$#" in 3|4) printf '%s\n' "$expected" | grep -Eq '^[a-zA-Z0-9._-]{1,160}:[0-9a-f]{64}$' || exit 2;; esac
         else
             [ "$#" = 1 ] || exit 2
         fi
@@ -195,13 +210,21 @@ case "${1:-}" in
             if [ "$1" = --auto-download ] && [ "$(cat "$JOB/phase" 2>/dev/null)" = ready ] &&
                [ -s "$JOB/desired" ] && [ "$(cat "$JOB/version" 2>/dev/null)" = "$(cat "$JOB/desired")" ] && verified >/dev/null 2>&1; then exit 0; fi
             phase preparing || exit 1
-            rm -f "$JOB/image.itb" "$JOB/headers" "$JOB/version" "$JOB/error" "$JOB/checksum" "$JOB/attempt" "$JOB/max_attempts" "$JOB/exit_code" "$JOB/curl-error" "$JOB/target-built" "$JOB/target-commit"
+            rm -f "$JOB/image.itb" "$JOB/headers" "$JOB/version" "$JOB/error" "$JOB/checksum" "$JOB/attempt" "$JOB/max_attempts" "$JOB/exit_code" "$JOB/curl-error" "$JOB/target-built" "$JOB/target-commit" "$JOB/minimum-uboot"
             "$0" --worker </dev/null >/dev/null 2>&1 &
         else
             [ "$(cat "$JOB/phase" 2>/dev/null)" = ready ] || { echo '请先下载并校验'; exit 1; }
+            if [ -n "$expected" ] && [ "$expected" != "$(cat "$JOB/version" 2>/dev/null):$(job_sha)" ]; then
+                echo '下载的固件已改变，请重新确认'
+                exit 1
+            fi
             phase flashing || exit 1
             (
                 sleep 2
+                /usr/libexec/ponwrt-provisioning-guard || fail_job 'Unresolved first-install provisioning; finish calibration recovery before update'
+                minimum="$(cat "$JOB/minimum-uboot" 2>/dev/null)"
+                [ -z "$minimum" ] || /usr/sbin/ponwrt-uboot --require-version "$minimum" >/dev/null 2>&1 ||
+                    fail_job "此固件要求运行 U-Boot $minimum；请在专业模式的备份与更新中先完成 U-Boot 更新并重启"
                 verified || fail_job '刷写前复核失败'
                 safe_ubi_capacity "$JOB/image.itb" || fail_job '无法确认 UBI 容量或可回收空间不足，禁止在线刷写；请检查实际 fit/rootfs_data 卷'
                 target_built="$(cat "$JOB/target-built" 2>/dev/null)"
@@ -250,7 +273,7 @@ if [ "${1:-}" = --worker ]; then trap 'worker_cleanup $?' EXIT; else trap 'rm -f
 trap 'exit 1' HUP INT TERM
 
 ldisplay=""; current_display="$(sed -n 's/^display_version=//p' "$LOCAL" 2>/dev/null)"; cur_kernel="$(uname -r)"
-latest=""; lcommit=""; lbuilt=""; lfile=""; lsha=""; lnotes=""; lurl=""; err=""
+latest=""; lcommit=""; lbuilt=""; lfile=""; lsha=""; lnotes=""; lurl=""; lmin=""; min_blocked=0; err=""
 
 # 优先取仓库里的 version.json（raw 的缓存很短），再退回 Release 资产
 if fetch "$RAW?t=$(date +%s)" "$TMPJ" || fetch "$RAW" "$TMPJ" || \
@@ -269,8 +292,24 @@ if fetch "$RAW?t=$(date +%s)" "$TMPJ" || fetch "$RAW" "$TMPJ" || \
     lfile="$(jget file)"
     lsha="$(jget sha256)"
     lnotes="$(jget notes)"
+    if [ -z "$lnotes" ] || [ "$lnotes" = "automated build" ]; then
+        lnotes="$(jsonfilter -i "$TMPJ" -e '@.notes' 2>/dev/null)"
+    fi
+    # Public inert text only. Preserve newlines; discard oversized metadata.
+    lnotes="$(printf '%s' "$lnotes" | LC_ALL=C tr -d '\000-\010\013\014\016-\037\177' | tr -d '\r')"
+    [ "$(printf '%s' "$lnotes" | wc -c)" -le 8192 ] || lnotes=""
     ldevice="$(jget device)"
     lurl="$(jget download_url)"
+    lmin="$(jget minimum_uboot)"
+    if [ -n "$lmin" ]; then
+        if ! printf '%s\n' "$lmin" | LC_ALL=C awk -F. 'NF==3{ok=1;for(i=1;i<=3;i++)if(length($i)>4 || $i !~ /^(0|[1-9][0-9]*)$/)ok=0}END{exit !(NR==1&&ok)}'; then
+            err="固件 U-Boot 版本要求无效"
+        else
+            /usr/sbin/ponwrt-uboot --require-version "$lmin" >/dev/null 2>&1 || min_blocked=1
+            lnotes="此固件要求 U-Boot $lmin 或更新版本。请先在专业模式的备份与更新中检查 U-Boot，更新并重启后再安装固件。
+$lnotes"
+        fi
+    fi
     [ -n "$latest" ] || err="version.json 解析失败"
     if [ -z "$cur_device" ] || [ -z "$cur_target" ] || [ "$ldevice" != "$cur_device" ] || \
        { [ "$lfile" != "ponwrt-airoha-${cur_target}-${cur_device}-squashfs-sysupgrade.itb" ] &&
@@ -290,7 +329,8 @@ else
     err="无法访问 GitHub Release（可设置代理后重试）"
 fi
 
-[ -n "$ldisplay" ] || ldisplay="$latest"
+ldisplay="$(printf '%s' "$ldisplay" | LC_ALL=C tr -d '\000-\010\013\014\016-\037\177' | tr '\r\n\t' '   ')"
+if [ -z "$ldisplay" ] || [ "$(printf '%s' "$ldisplay" | wc -c)" -gt 256 ]; then ldisplay="$latest"; fi
 if [ -z "$current_display" ]; then
     if [ -n "$cur_commit" ] && [ "$cur_commit" = "$lcommit" ]; then
         current_display="$ldisplay"
@@ -304,6 +344,7 @@ if [ -z "$err" ] && ! printf '%s\n' "$cur_built" "$lbuilt" | awk '
     err="固件编译时间无效"
 fi
 case "$latest" in *[!a-zA-Z0-9._-]*) err="固件版本标记无效";; esac
+[ "$(printf '%s' "$latest" | wc -c)" -le 160 ] || err="固件版本标记无效"
 if [ -z "$err" ] && [ -n "$latest" ] && \
    LC_ALL=C awk -v latest="$lbuilt" -v current="$cur_built" -v changed="$([ -n "$lcommit" ] && [ "$lcommit" != "$cur_commit" ] && echo 1)" 'BEGIN { exit !(("x" latest) > ("x" current) || (latest == current && changed == 1)) }'; then
     update=1
@@ -314,7 +355,7 @@ if [ -z "$err" ]; then
     notice=""
     [ "$update" != 1 ] || notice="$ldisplay"
     tmpstate=$(mktemp "$STATE.XXXXXX") || exit 1
-    if ! printf '%s\n' "$identity" "$now" "$notice" "$ldisplay" > "$tmpstate" || ! mv -f "$tmpstate" "$STATE"; then
+    if ! printf '%s\n' "$identity" "$now" "$notice" "$ldisplay" "$latest" "$lnotes" > "$tmpstate" || ! mv -f "$tmpstate" "$STATE"; then
         rm -f "$tmpstate"
         exit 1
     fi
@@ -323,7 +364,7 @@ fi
 case "${1:-}" in
     --scheduled)
         [ -z "$err" ] || exit 1
-        if [ "$update" = 1 ]; then
+        if [ "$update" = 1 ] && [ "$min_blocked" = 0 ]; then
             umask 077
             mkdir "$JOB" 2>/dev/null || private_job || exit 1
             printf '%s\n' "$latest" > "$JOB/desired.new" && mv "$JOB/desired.new" "$JOB/desired"
@@ -333,14 +374,16 @@ case "${1:-}" in
     --json)
         printf '{"current_display":"%s","current":"%s","cur_built":"%s","cur_commit":"%s","device":"%s",' \
             "$(json_esc "$current_display")" "$(json_esc "${cur_device:-unknown}")" "$(json_esc "$cur_built")" "$(json_esc "$cur_commit")" "$(json_esc "$cur_device")"
-        printf '"latest_display":"%s","latest":"%s","latest_built":"%s","latest_commit":"%s","file":"%s","sha256":"%s","notes":"%s","update":%d,"error":"%s"}\n' \
+        printf '"latest_display":"%s","latest":"%s","latest_built":"%s","latest_commit":"%s","file":"%s","sha256":"%s","notes":"%s","update":%d,"minimum_uboot":"%s","uboot_blocked":%d,"error":"%s"}\n' \
             "$(json_esc "$ldisplay")" "$(json_esc "$latest")" "$(json_esc "$lbuilt")" "$(json_esc "$lcommit")" \
-            "$(json_esc "$lfile")" "$(json_esc "$lsha")" "$(json_esc "$lnotes")" "$update" \
+            "$(json_esc "$lfile")" "$(json_esc "$lsha")" "$(json_esc "$lnotes")" "$update" "$(json_esc "$lmin")" "$min_blocked" \
             "$(json_esc "$err")"
         ;;
     --worker)
         [ -z "$err" ] || fail_job "$err"
         [ "$update" = 1 ] || fail_job '没有可用的新版本'
+        [ "$min_blocked" = 0 ] || fail_job "此固件要求运行 U-Boot $lmin；请先前往专业模式备份与更新，更新引导程序并重启"
+        printf '%s\n' "$lmin" > "$JOB/minimum-uboot"
         echo "$latest" > "$JOB/version"
         printf '%s\n' "$lbuilt" > "$JOB/target-built"
         printf '%s\n' "$lcommit" > "$JOB/target-commit"

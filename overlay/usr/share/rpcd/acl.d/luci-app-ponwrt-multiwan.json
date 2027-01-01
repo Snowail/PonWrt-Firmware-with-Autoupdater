@@ -1,0 +1,1 @@
+{"luci-app-ponwrt-multiwan":{"description":"Graphite Multi-WAN","read":{"ubus":{"ponwrt.multiwan":["status"]}},"write":{"ubus":{"ponwrt.multiwan":["save"]}}}}

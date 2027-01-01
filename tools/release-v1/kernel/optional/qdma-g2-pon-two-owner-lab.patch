@@ -1,0 +1,420 @@
+--- a/drivers/net/ethernet/airoha/airoha_eth.h
++++ b/drivers/net/ethernet/airoha/airoha_eth.h
+@@ -579,7 +579,7 @@
+ 	 */
+ 	struct airoha_gdm_dev *egress_dev;
+ 	struct list_head gc_node;
+-	u8 acnt_pon_dir;
++	u8 acnt_pon_dir, acnt_pon_owner;
+ 
+ 	/* Must be last --ends in a flexible-array member. */
+ 	struct airoha_foe_entry data;
+@@ -801,6 +801,7 @@
+ };
+ 
+ /* Test fixture: exactly one prospectively selected IPv4 NAT tuple. */
++#define AIROHA_ACNT_PON_SECOND 124U
+ #define AIROHA_ACNT_PON_UP 125U
+ #define AIROHA_ACNT_PON_DOWN 126U
+ struct airoha_acnt_pon_target {
+@@ -854,7 +855,7 @@
+ };
+ 
+ struct airoha_acnt_pon_fixture {
+-	bool allow, armed, invalidated;
++	bool allow, armed, invalidated, two_owner;
+ 	struct airoha_acnt_pon_target target;
+ 	struct airoha_acnt_pon_path path;
+ 	u64 baseline_bytes[AIROHA_MAX_NUM_QDMA][2];
+@@ -883,7 +884,7 @@
+ 	struct net_device *napi_dev;
+ 
+ 	struct airoha_qdma qdma[AIROHA_MAX_NUM_QDMA];
+-	struct airoha_acnt_pon_fixture acnt_pon;
++	struct airoha_acnt_pon_fixture acnt_pon, acnt_pon_second;
+ 	struct airoha_gdm_port *ports[AIROHA_MAX_NUM_GDM_PORTS];
+ };
+ 
+@@ -975,7 +976,8 @@
+ bool airoha_ppe_is_enabled(struct airoha_eth *eth, int index);
+ void airoha_ppe_g2_pon_validate(struct airoha_eth *eth);
+ int airoha_ppe_g2_pon_arm(struct airoha_eth *eth,
+-			  const struct airoha_acnt_pon_target *target);
++			  const struct airoha_acnt_pon_target *target,
++			  const struct airoha_acnt_pon_target *second);
+ void airoha_ppe_check_skb_pon(struct airoha_ppe_dev *dev,
+ 			      struct sk_buff *skb, u16 hash, u16 gem);
+ void airoha_ppe_check_skb(struct airoha_ppe_dev *dev, struct sk_buff *skb,
+--- a/drivers/net/ethernet/airoha/airoha_eth.c
++++ b/drivers/net/ethernet/airoha/airoha_eth.c
+@@ -2367,6 +2367,9 @@
+ 		!eth->qdma[1].acnt_lab_requested &&
+ 		of_property_read_bool(eth->dev->of_node,
+ 				      "graphite,lab-qdma-g2-pon-arm");
++	eth->acnt_pon.two_owner = eth->acnt_pon.allow &&
++		of_property_read_bool(eth->dev->of_node,
++				      "graphite,lab-qdma-g2-pon-two-owner");
+ 	err = airoha_ppe_init(eth);
+ 	if (err)
+ 		goto error;
+--- a/drivers/net/ethernet/airoha/airoha_ppe.c
++++ b/drivers/net/ethernet/airoha/airoha_ppe.c
+@@ -549,16 +549,31 @@
+ 		t->ppp_name[0];
+ }
+ 
++static bool airoha_acnt_pon_distinct(const struct airoha_acnt_pon_target *a,
++				     const struct airoha_acnt_pon_target *b)
++{
++	return airoha_acnt_pon_target_valid(a) &&
++	       airoha_acnt_pon_target_valid(b) &&
++	       !ether_addr_equal(a->host_mac, b->host_mac) &&
++	       a->host_ip != b->host_ip && a->nat_port != b->nat_port &&
++	       a->host_ip != b->remote_ip && b->host_ip != a->remote_ip &&
++	       !strcmp(a->ppp_name, b->ppp_name);
++}
++
+ int airoha_ppe_g2_pon_arm(struct airoha_eth *eth,
+-			  const struct airoha_acnt_pon_target *target)
++			  const struct airoha_acnt_pon_target *target,
++			  const struct airoha_acnt_pon_target *second)
+ {
+ 	struct airoha_acnt_pon_fixture *f = &eth->acnt_pon;
++	struct airoha_acnt_pon_fixture *f2 = &eth->acnt_pon_second;
+ 	struct airoha_acnt_pon_path path, verify;
+ 	unsigned int q, dir;
+ 	u64 bytes, packets;
+ 	int err = -EOPNOTSUPP;
+ 
+-	if (!f->allow || !airoha_acnt_pon_target_valid(target))
++	if (!f->allow || !airoha_acnt_pon_target_valid(target) ||
++	    (!!second != f->two_owner) ||
++	    (second && !airoha_acnt_pon_distinct(target, second)))
+ 		return -EINVAL;
+ 	mutex_lock(&flow_offload_mutex);
+ 	if (smp_load_acquire(&f->armed)) {
+@@ -577,6 +592,13 @@
+ 		err = -EOPNOTSUPP;
+ 		goto out;
+ 	}
++	if (second && (path.wan_ip == second->host_ip ||
++		       path.wan_ip == second->remote_ip ||
++		       ether_addr_equal(path.peer_mac, second->host_mac) ||
++		       ether_addr_equal(path.local_mac, second->host_mac))) {
++		err = -EOPNOTSUPP;
++		goto out;
++	}
+ 	for (q = 0; q < ARRAY_SIZE(eth->qdma); q++) {
+ 		struct airoha_qdma *qdma = &eth->qdma[q];
+ 
+@@ -586,8 +608,11 @@
+ 		    airoha_qdma_rr(qdma, REG_QDMA_ACNT_CFG) !=
+ 			(QDMA_ACNT_EN | QDMA_ACNT_CPU_RX_EN))
+ 			goto out;
+-		for (dir = 0; dir < 2; dir++) {
+-			unsigned int slot = AIROHA_ACNT_PON_UP + dir;
++		for (dir = 0; dir < (second ? 3 : 2); dir++) {
++			struct airoha_acnt_pon_fixture *owner = dir == 2 ? f2 : f;
++			unsigned int slot = dir == 2 ? AIROHA_ACNT_PON_SECOND :
++					    AIROHA_ACNT_PON_UP + dir;
++			unsigned int idx = dir == 2 ? 0 : dir;
+ 
+ 			err = airoha_qdma_g2_read(qdma, slot, &bytes, &packets);
+ 			if (err)
+@@ -596,14 +621,14 @@
+ 			if (bytes > U64_MAX - (1ULL << 40) ||
+ 			    packets > U64_MAX - (1ULL << 40))
+ 				goto out;
+-			f->baseline_bytes[q][dir] = bytes;
+-			f->baseline_packets[q][dir] = packets;
++			owner->baseline_bytes[q][idx] = bytes;
++			owner->baseline_packets[q][idx] = packets;
+ 			err = airoha_qdma_g2_read(qdma, slot, &bytes, &packets);
+ 			if (err)
+ 				goto out;
+ 			err = -EBUSY;
+-			if (bytes != f->baseline_bytes[q][dir] ||
+-			    packets != f->baseline_packets[q][dir])
++			if (bytes != owner->baseline_bytes[q][idx] ||
++			    packets != owner->baseline_packets[q][idx])
+ 				goto out;
+ 		}
+ 	}
+@@ -613,6 +638,16 @@
+ 	if (memcmp(&path, &verify, sizeof(path))) {
+ 		err = -ESTALE;
+ 		goto out;
++	}
++	/* Both share the verified same PPP interface; publish secondary
++	 * before the primary global gate, only after all six baselines.
++	 */
++	if (second) {
++		f2->target = *second;
++		f2->path = path;
++		atomic64_set(&f2->binds[0], 0);
++		atomic64_set(&f2->binds[1], 0);
++		smp_store_release(&f2->armed, true);
+ 	}
+ 	f->target = *target;
+ 	f->path = path;
+@@ -1554,6 +1589,22 @@
+                                   &h->ipv4.orig_tuple, &h->ipv4.new_tuple);
+ }
+ 
++static struct airoha_acnt_pon_fixture *
++airoha_acnt_pon_select(struct airoha_eth *eth, const struct airoha_foe_entry *h)
++{
++	struct airoha_acnt_pon_fixture *f = &eth->acnt_pon;
++	struct airoha_acnt_pon_fixture *f2 = &eth->acnt_pon_second;
++	bool primary, secondary;
++
++	if (!smp_load_acquire(&f->armed) || READ_ONCE(f->invalidated))
++		return NULL;
++	primary = !!airoha_pon_diag_dir(f, h);
++	secondary = f->two_owner && !!airoha_pon_diag_dir(f2, h);
++	if (primary == secondary)
++		return NULL;
++	return primary ? f : f2;
++}
++
+ static void airoha_pon_diag_note(struct airoha_acnt_pon_fixture *f, u8 dir,
+                                   enum airoha_pon_diag_stage stage)
+ {
+@@ -1656,15 +1707,20 @@
+ 				 struct sk_buff *skb, bool rx_wlan,
+ 				 bool pon_rx, u16 gem)
+ {
+-	struct airoha_acnt_pon_fixture *f = &eth->acnt_pon;
++	struct airoha_acnt_pon_fixture *f = airoha_acnt_pon_select(eth, &e->data);
+ 	struct airoha_gdm_dev *ingress;
+ 	unsigned int i;
+-	u8 diag_dir = airoha_pon_diag_dir(f, &e->data);
++	u8 diag_dir;
+ 	enum airoha_pon_diag_stage shape;
+ 
++	if (!f)
++		return false;
++	diag_dir = airoha_pon_diag_dir(f, &e->data);
+ 	airoha_pon_diag_note(f, diag_dir, AIROHA_PON_DIAG_BIND_SEEN);
+ 
+-	if (!smp_load_acquire(&f->armed) || READ_ONCE(f->invalidated) ||
++	if (!smp_load_acquire(&f->armed) || READ_ONCE(eth->acnt_pon.invalidated) ||
++	    e->acnt_pon_owner != (f == &eth->acnt_pon_second) ||
++	    e->acnt_pon_dir != diag_dir ||
+ 	    !e->acnt_pon_dir || rx_wlan || rcu_access_pointer(eth->npu) ||
+ 	    !skb->dev || e->data.ipv4.l2.meter) {
+ 		airoha_pon_diag_note(f, diag_dir, !e->acnt_pon_dir ?
+@@ -1787,25 +1843,31 @@
+ 					 AIROHA_FOE_STATE_BIND);
+ 		if (unlikely(smp_load_acquire(&ppe->eth->acnt_pon.armed) &&
+ 			     acnt_matches != 1)) {
+-			struct airoha_acnt_pon_fixture *f = &ppe->eth->acnt_pon;
+-			airoha_pon_diag_note(f, airoha_pon_diag_dir(f, &e->data),
+-					     AIROHA_PON_DIAG_BIND_NOT_UNIQUE_NEW);
++			struct airoha_acnt_pon_fixture *f =
++				airoha_acnt_pon_select(ppe->eth, &e->data);
++			if (f)
++				airoha_pon_diag_note(f, airoha_pon_diag_dir(f, &e->data),
++							     AIROHA_PON_DIAG_BIND_NOT_UNIQUE_NEW);
+ 		}
+ 		if (unlikely(acnt_matches == 1 &&
+ 			     airoha_acnt_pon_bind(ppe->eth, e, skb, rx_wlan,
+ 						  pon_rx, gem))) {
++			struct airoha_acnt_pon_fixture *f = e->acnt_pon_owner ?
++				&ppe->eth->acnt_pon_second : &ppe->eth->acnt_pon;
+ 			u32 saved = e->data.ipv4.l2.meter;
+-			u32 slot = AIROHA_ACNT_PON_UP + e->acnt_pon_dir - 1;
++			u32 slot = e->acnt_pon_owner ? AIROHA_ACNT_PON_SECOND :
++				   ppe->eth->acnt_pon.two_owner ? AIROHA_ACNT_PON_UP :
++				   AIROHA_ACNT_PON_UP + e->acnt_pon_dir - 1;
+ 
+ 			u32p_replace_bits(&e->data.ipv4.l2.meter, slot,
+ 					  AIROHA_FOE_ACNT_GRP3);
+ 			if (!airoha_ppe_foe_commit_entry(ppe, &e->data, hash, rx_wlan)) {
+-				atomic64_inc(&ppe->eth->acnt_pon.binds[e->acnt_pon_dir - 1]);
+-				airoha_pon_diag_note(&ppe->eth->acnt_pon, e->acnt_pon_dir,
++				atomic64_inc(&f->binds[e->acnt_pon_dir - 1]);
++				airoha_pon_diag_note(f, e->acnt_pon_dir,
+ 						     AIROHA_PON_DIAG_BIND_OK);
+ 			} else {
+-				airoha_pon_diag_note(&ppe->eth->acnt_pon, e->acnt_pon_dir,
+-						     AIROHA_PON_DIAG_BIND_COMMIT_FAIL);
++				airoha_pon_diag_note(f, e->acnt_pon_dir,
++							     AIROHA_PON_DIAG_BIND_COMMIT_FAIL);
+ 			}
+ 			e->data.ipv4.l2.meter = saved;
+ 		} else {
+@@ -2783,9 +2845,9 @@
+ 				    struct airoha_flow_table_entry *e,
+ 				    struct flow_rule *rule, u8 proto)
+ {
+-	struct airoha_acnt_pon_fixture *f = &eth->acnt_pon;
++	struct airoha_foe_entry *h = &e->data;
++	struct airoha_acnt_pon_fixture *f = airoha_acnt_pon_select(eth, h);
+ 	struct airoha_acnt_pon_path check;
+-	struct airoha_foe_entry *h = &e->data;
+ 	struct airoha_foe_mac_info *mac = &h->ipv4.l2;
+ 	struct flow_match_ipv4_addrs addr;
+ 	struct flow_match_ports ports;
+@@ -2795,8 +2857,11 @@
+ 	struct airoha_gdm_dev *dev;
+ 	const u8 *dst;
+ 	u32 ib1 = h->ib1, ib2 = h->ipv4.ib2;
+-	u8 dir, diag_dir = airoha_pon_diag_dir(f, h);
+-
++	u8 dir, diag_dir;
++
++	if (!f)
++		return;
++	diag_dir = airoha_pon_diag_dir(f, h);
+ 	airoha_pon_diag_note(f, diag_dir, AIROHA_PON_DIAG_PREP_SEEN);
+ 
+ 	if (!smp_load_acquire(&f->armed) || READ_ONCE(f->invalidated) ||
+@@ -2912,11 +2977,12 @@
+ 	 */
+ 	if (airoha_acnt_pon_path(eth, &f->target, &check) ||
+ 	    memcmp(&check, &f->path, sizeof(check))) {
+-		WRITE_ONCE(f->invalidated, true);
++		WRITE_ONCE(eth->acnt_pon.invalidated, true);
+ 		airoha_pon_diag_note(f, diag_dir, AIROHA_PON_DIAG_PREP_PATH_CHANGED);
+ 		return;
+ 	}
+ 	e->acnt_pon_dir = dir;
++	e->acnt_pon_owner = f == &eth->acnt_pon_second;
+ 	airoha_pon_diag_note(f, diag_dir, AIROHA_PON_DIAG_PREP_OK);
+ }
+ 
+--- a/drivers/net/ethernet/airoha/airoha_ppe_debugfs.c
++++ b/drivers/net/ethernet/airoha/airoha_ppe_debugfs.c
+@@ -335,7 +335,14 @@
+ 		seq_printf(m, "assignment: PON fixture expired=%u binds=%lld/%lld up=%u down=%u\n",
+ 			   READ_ONCE(f->invalidated), atomic64_read(&f->binds[0]),
+ 			   atomic64_read(&f->binds[1]), AIROHA_ACNT_PON_UP,
+-			   AIROHA_ACNT_PON_DOWN);
++			   f->two_owner ? AIROHA_ACNT_PON_UP : AIROHA_ACNT_PON_DOWN);
++		if (f->two_owner) {
++			struct airoha_acnt_pon_fixture *second = &ppe->eth->acnt_pon_second;
++			seq_printf(m, "PON owner 1 expired=%u binds=%lld/%lld up=%u down=%u control=%u\n",
++				   READ_ONCE(f->invalidated), atomic64_read(&second->binds[0]),
++				   atomic64_read(&second->binds[1]), AIROHA_ACNT_PON_SECOND,
++				   AIROHA_ACNT_PON_SECOND, AIROHA_ACNT_PON_DOWN);
++		}
+ 		seq_printf(m, "PON path ifindex=%d ppp=%d vlan=%u sid=%u gem=%u tcont=%u\n",
+ 			   f->path.pon_ifindex, f->path.ppp_ifindex, f->path.vlan,
+ 			   f->path.sid, f->path.gem, f->path.tcont);
+@@ -378,6 +385,14 @@
+ 					seq_printf(m, "PON diagnostic %s %s=%lld\n",
+ 						   dir ? "down" : "up", names[stage],
+ 						   atomic64_read(&f->diag[dir][stage]));
++			if (f->two_owner) {
++				struct airoha_acnt_pon_fixture *second = &ppe->eth->acnt_pon_second;
++				for (dir = 0; dir < 2; dir++)
++					for (stage = 0; stage < AIROHA_PON_DIAG_MAX; stage++)
++						seq_printf(m, "PON owner 1 diagnostic %s %s=%lld\n",
++							   dir ? "down" : "up", names[stage],
++							   atomic64_read(&second->diag[dir][stage]));
++			}
+ 		}
+ 		for (engine = 0; engine < ARRAY_SIZE(ppe->eth->qdma); engine++)
+ 			for (dir = 0; dir < 2; dir++)
+@@ -385,6 +400,12 @@
+ 					   engine, AIROHA_ACNT_PON_UP + dir,
+ 					   f->baseline_bytes[engine][dir],
+ 					   f->baseline_packets[engine][dir]);
++		if (f->two_owner)
++			for (engine = 0; engine < ARRAY_SIZE(ppe->eth->qdma); engine++)
++				seq_printf(m, "baseline qdma%u slot=%u bytes=%llu packets=%llu\n",
++					   engine, AIROHA_ACNT_PON_SECOND,
++					   ppe->eth->acnt_pon_second.baseline_bytes[engine][0],
++					   ppe->eth->acnt_pon_second.baseline_packets[engine][0]);
+ 	} else {
+ 		seq_puts(m, "assignment: disabled; G0/G1 reserved\n");
+ 	}
+@@ -418,15 +439,43 @@
+  * Format: owner-mac owner-ip remote-ip remote-port tcp|udp local-port
+  * translated-port ppp-ifname
+  */
++static int airoha_acnt_pon_parse_target(char **tok,
++					struct airoha_acnt_pon_target *t)
++{
++	const char *end;
++	__be32 addr;
++
++	if (strlen(tok[0]) != 17 ||
++	    !mac_pton(tok[0], t->host_mac))
++		return -EINVAL;
++	if (!in4_pton(tok[1], -1, (u8 *)&addr, -1, &end) || *end)
++		return -EINVAL;
++	t->host_ip = ntohl(addr);
++	if (!in4_pton(tok[2], -1, (u8 *)&addr, -1, &end) || *end)
++		return -EINVAL;
++	t->remote_ip = ntohl(addr);
++	if (kstrtou16(tok[3], 10, &t->remote_port) ||
++	    kstrtou16(tok[5], 10, &t->local_port) ||
++	    kstrtou16(tok[6], 10, &t->nat_port) ||
++	    strlen(tok[7]) >= sizeof(t->ppp_name) || !dev_valid_name(tok[7]))
++		return -EINVAL;
++	if (!strcmp(tok[4], "tcp"))
++		t->proto = IPPROTO_TCP;
++	else if (!strcmp(tok[4], "udp"))
++		t->proto = IPPROTO_UDP;
++	else
++		return -EINVAL;
++	strscpy(t->ppp_name, tok[7], sizeof(t->ppp_name));
++	return 0;
++}
++
+ static ssize_t airoha_acnt_pon_arm_write(struct file *file,
+ 					const char __user *user,
+ 					size_t count, loff_t *pos)
+ {
+ 	struct airoha_ppe *ppe = file->private_data;
+-	struct airoha_acnt_pon_target t = {};
+-	const char *end;
+-	char buf[256], *cursor, *tok[8], *v;
+-	__be32 addr;
++	struct airoha_acnt_pon_target t = {}, second = {};
++	char buf[512], *cursor, *tok[16], *v;
+ 	unsigned int n = 0;
+ 	int err;
+ 
+@@ -447,28 +496,17 @@
+ 			return -EINVAL;
+ 		tok[n++] = v;
+ 	}
+-	if (n != ARRAY_SIZE(tok) || strlen(tok[0]) != 17 ||
+-	    !mac_pton(tok[0], t.host_mac))
+-		return -EINVAL;
+-	if (!in4_pton(tok[1], -1, (u8 *)&addr, -1, &end) || *end)
+-		return -EINVAL;
+-	t.host_ip = ntohl(addr);
+-	if (!in4_pton(tok[2], -1, (u8 *)&addr, -1, &end) || *end)
+-		return -EINVAL;
+-	t.remote_ip = ntohl(addr);
+-	if (kstrtou16(tok[3], 10, &t.remote_port) ||
+-	    kstrtou16(tok[5], 10, &t.local_port) ||
+-	    kstrtou16(tok[6], 10, &t.nat_port) ||
+-	    strlen(tok[7]) >= sizeof(t.ppp_name) || !dev_valid_name(tok[7]))
+-		return -EINVAL;
+-	if (!strcmp(tok[4], "tcp"))
+-		t.proto = IPPROTO_TCP;
+-	else if (!strcmp(tok[4], "udp"))
+-		t.proto = IPPROTO_UDP;
+-	else
+-		return -EINVAL;
+-	strscpy(t.ppp_name, tok[7], sizeof(t.ppp_name));
+-	err = airoha_ppe_g2_pon_arm(ppe->eth, &t);
++	if (n != (ppe->eth->acnt_pon.two_owner ? 16 : 8))
++		return -EINVAL;
++	err = airoha_acnt_pon_parse_target(tok, &t);
++	if (err)
++		return err;
++	if (n == 16) {
++		err = airoha_acnt_pon_parse_target(tok + 8, &second);
++		if (err)
++			return err;
++	}
++	err = airoha_ppe_g2_pon_arm(ppe->eth, &t, n == 16 ? &second : NULL);
+ 	if (err)
+ 		return err;
+ 	*pos += count;

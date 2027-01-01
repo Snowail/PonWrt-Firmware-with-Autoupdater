@@ -37,7 +37,7 @@ function ponwrtProxyDialog(readonly, onSaved, chinese) {
 		var busy = false;
 		var inp = E('input', {
 			type: 'text', 'class': 'cbi-input-text',
-			'style': 'width:100%', placeholder: 'http://10.0.0.5:7897',
+			'style': 'width:100%', placeholder: 'http://192.0.2.10:7897',
 			value: original, autocomplete: 'off', spellcheck: false
 		});
 		var status = E('p', {}, '');

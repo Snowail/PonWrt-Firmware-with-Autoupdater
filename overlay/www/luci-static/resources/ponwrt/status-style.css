@@ -1,0 +1,80 @@
+/* Scoped presentation for authentic LuCI status views; no global native forms. */
+.pg-pro-status{min-width:0;--pg-chart-1:var(--pg-ppe);--pg-chart-2:var(--pg-direct);--pg-chart-3:var(--pg-cpu)}
+.pg-pro-status .pg-status-title{display:flex;align-items:center;gap:10px;margin:0 0 12px;font-size:21px;line-height:1.35;letter-spacing:-.25px;font-weight:640;color:var(--pg-fg)}
+.pg-pro-status .pg-status-title .pg-icon{width:22px;height:22px;color:var(--pg-muted);flex:0 0 22px}
+.pg-pro-status .cbi-section,.pg-pro-status .cbi-map{min-width:0}
+.pg-pro-status .cbi-section:not([data-tab]){margin:12px 0;padding:14px;background:var(--pg-surface);border:1px solid var(--pg-stroke);border-radius:12px}
+.pg-pro-status [data-tab]>.cbi-section{margin-top:10px}
+.pg-pro-status h3{font-size:14px;font-weight:650;margin:14px 0 9px;line-height:1.45;color:var(--pg-fg)}
+.pg-pro-status .cbi-section>h3:first-child{margin-top:0}
+.pg-pro-status .pg-status-table-scroll{overflow-x:auto;max-width:100%;min-width:0;scrollbar-width:thin;margin:8px 0 12px;overscroll-behavior-inline:contain}
+.pg-pro-status table.table{width:100%;min-width:min-content;margin:0;border-collapse:collapse;border:0;table-layout:auto}
+.pg-pro-status table.table th,.pg-pro-status table.table td{padding:8px 10px;border-bottom:1px solid var(--pg-line);font-size:12px;line-height:1.55;text-align:left;background:transparent}
+.pg-pro-status table.table th{font-size:11px;font-weight:620;color:var(--pg-muted);white-space:nowrap}
+.pg-pro-status table.table td{vertical-align:middle;overflow-wrap:anywhere}
+.pg-pro-status table.table .ifacebadge{display:inline-flex;align-items:center;gap:4px;border-radius:5px;background:var(--pg-surface2);border:1px solid var(--pg-stroke);padding:3px 7px;color:var(--pg-muted);white-space:nowrap}
+.pg-pro-status .btn,.pg-pro-status .cbi-button{min-height:32px;border-radius:7px;padding:6px 11px;border:1px solid var(--pg-stroke);background:var(--pg-surface2);color:var(--pg-fg);box-shadow:none;white-space:normal;margin:2px 3px 2px 0;font:550 12px/1.35 var(--font-sans)}
+.pg-pro-status .btn:hover,.pg-pro-status .cbi-button:hover{background:var(--pg-surface);border-color:var(--pg-accent)}
+.pg-pro-status .cbi-button-negative{color:var(--error-color-high)}
+.pg-pro-status .cbi-button:disabled,.pg-pro-status .btn:disabled{opacity:.45;cursor:not-allowed}
+.pg-pro-status .cbi-tabmenu,html:has(.pg-pro-status) .ponwrt-graphite #tabmenu .tabs{display:flex;align-items:stretch;flex-wrap:wrap;gap:4px;width:fit-content;max-width:100%;border:1px solid var(--pg-stroke);border-radius:9px;background:var(--pg-surface2);padding:4px;margin:0 0 12px;list-style:none}
+.pg-pro-status .cbi-tabmenu>li,html:has(.pg-pro-status) .ponwrt-graphite #tabmenu .tabs>li{margin:0;padding:0;min-width:0;max-width:100%;border:0;background:transparent}
+.pg-pro-status .cbi-tabmenu>li>a,html:has(.pg-pro-status) .ponwrt-graphite #tabmenu .tabs>li>a{display:flex;align-items:center;min-height:32px;padding:6px 11px;background:transparent;border:1px solid transparent;border-radius:6px;color:var(--pg-muted);font:560 12px/1.4 var(--font-sans);text-decoration:none;white-space:normal}
+.pg-pro-status .cbi-tabmenu>li.cbi-tab>a,html:has(.pg-pro-status) .ponwrt-graphite #tabmenu .tabs>li.active>a{border:1px solid var(--pg-stroke);background:var(--pg-surface);color:var(--pg-fg)}
+.pg-pro-status .pg-status-chart{background:var(--pg-surface2)!important;border:1px solid var(--pg-stroke)!important;border-radius:10px;overflow:hidden;max-width:100%;height:238px!important;margin:10px 0}
+.pg-pro-status .pg-status-chart svg{display:block;width:100%;height:100%}
+.pg-pro-status .pg-status-chart svg line{stroke:var(--pg-stroke)!important;stroke-width:1!important;stroke-opacity:.65;vector-effect:non-scaling-stroke}
+.pg-pro-status .pg-status-chart svg text{fill:var(--pg-dim)!important;text-shadow:none!important;font-family:var(--font-sans)!important;font-size:10px!important}
+.pg-pro-status .pg-status-chart svg polyline{stroke-width:1.6!important;fill-opacity:.12!important;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.pg-pro-status .pg-status-chart :is(#tx,#tcp,#rate,#load01,[data-pg-bandwidth-series="tx"]){stroke:var(--pg-chart-1)!important;fill:var(--pg-chart-1)!important}
+.pg-pro-status .pg-status-chart :is(#rx,#udp,#rssi,#load05,[data-pg-bandwidth-series="rx"]){stroke:var(--pg-chart-2)!important;fill:var(--pg-chart-2)!important}
+.pg-pro-status .pg-status-chart :is(#other,#noise,#load15){stroke:var(--pg-chart-3)!important;fill:var(--pg-chart-3)!important}
+.pg-pro-status strong[style*='solid green'],.pg-pro-status strong[style*='#f00']{border-color:var(--pg-chart-1)!important}
+.pg-pro-status strong[style*='solid blue'],.pg-pro-status strong[style*='#f60']{border-color:var(--pg-chart-2)!important}
+.pg-pro-status strong[style*='solid red'],.pg-pro-status strong[style*='#fa0']{border-color:var(--pg-chart-3)!important}
+.pg-pro-status .pg-status-log{box-sizing:border-box;width:100%;height:min(560px,58vh);min-height:220px;overflow:auto;margin:8px 0;padding:12px 14px;background:var(--pg-surface2);border:1px solid var(--pg-stroke);border-radius:9px;color:var(--pg-muted);font:12px/1.7 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre;tab-size:4;scrollbar-width:thin;user-select:text}
+.pg-status-log-row[data-level='emerg'],.pg-status-log-row[data-level='alert'],.pg-status-log-row[data-level='crit'],.pg-status-log-row[data-level='err']{color:var(--error-color-high)}
+.pg-status-log-row[data-level='warn']{color:var(--pg-cpu)}
+.pg-status-log-row[data-level='notice']{color:var(--pg-direct)}
+.pg-status-log-row[data-level='info']{color:var(--pg-fg)}
+.pg-status-log-row[data-level='debug'],.pg-status-log-row[data-level='unknown']{color:var(--pg-dim)}
+.pg-pro-status #content_syslog>div:not(.pg-status-table-scroll){display:flex;align-items:center;gap:5px 8px;flex-wrap:wrap;padding:0!important;margin:0 0 8px!important}
+.pg-pro-status #content_syslog label{margin:0!important;color:var(--pg-muted);font-size:12px}
+.pg-pro-status #content_syslog input,.pg-pro-status #content_syslog select{margin:0!important;max-width:min(100%,240px)}
+.pg-pro-status-channel_analysis .pg-status-chart svg g text{fill:var(--pg-fg)!important}
+@media(max-width:650px){
+ .pg-pro-status .cbi-section:not([data-tab]){padding:10px}
+ .pg-pro-status .pg-status-title{font-size:18px}
+ .pg-pro-status .pg-status-chart{height:188px!important}
+ .pg-pro-status .pg-status-table-scroll table.table{min-width:520px}
+ .pg-pro-status .pg-status-log{white-space:pre-wrap;word-break:break-word;font-size:11px;padding:10px;height:52vh}
+ .pg-pro-status .cbi-tabmenu,html:has(.pg-pro-status) .ponwrt-graphite #tabmenu .tabs{width:100%;gap:3px}
+}
+
+.pg-pro-status-channel_analysis .pg-status-chart{height:400px!important}
+
+#view .pg-pro-status .pg-status-chart svg line{stroke:var(--pg-line)!important;stroke-width:.65!important;stroke-opacity:.7!important}
+.pg-pro-status-iptables [data-chain]{overflow-x:auto;max-width:100%;min-width:0;scrollbar-width:thin}
+
+/* Preserve native operations as a single compact, non-breaking row. A long
+   process command must wrap in the command column, not inside action labels. */
+.pg-pro-status-processes .pg-status-table-scroll table{min-width:660px}
+.pg-pro-status-processes .pg-status-table-scroll th:last-child,
+.pg-pro-status-processes .pg-status-table-scroll td:last-child{width:205px;min-width:205px;white-space:nowrap}
+.pg-pro-status-processes .pg-status-table-scroll td:last-child>div{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:nowrap;min-width:max-content}
+.pg-pro-status-processes .pg-status-table-scroll td:last-child button{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;min-width:max-content;padding:5px 10px;margin:0;white-space:nowrap!important;overflow-wrap:normal!important;word-break:normal!important}
+.pg-pro-status-processes .pg-status-table-scroll th:first-child,
+.pg-pro-status-processes .pg-status-table-scroll td:first-child{min-width:51px;width:51px;white-space:nowrap;overflow-wrap:normal}
+.pg-pro-status-processes .pg-status-table-scroll th:nth-child(2),
+.pg-pro-status-processes .pg-status-table-scroll td:nth-child(2){min-width:69px;width:69px;white-space:nowrap;overflow-wrap:normal}
+.pg-pro-status-processes .pg-status-table-scroll td:nth-child(3){min-width:150px;overflow-wrap:anywhere;word-break:break-word}
+.pg-pro-status-processes .pg-status-table-scroll td:nth-child(3)>span{overflow-wrap:anywhere;word-break:break-word}
+/* Quiet, broken horizontal guides; never overlay vertical solid lines. */
+#view .pg-pro-status .pg-status-chart svg line{stroke:var(--pg-line)!important;stroke-width:1!important;stroke-opacity:.55!important;stroke-dasharray:2 4!important;vector-effect:non-scaling-stroke}
+#view .pg-pro-status .pg-status-chart svg line[y2="100%"]{display:none}
+.pg-pro-status .pg-status-chart{margin-bottom:3px}
+.pg-pro-status .pg-status-axis{position:relative;height:20px;margin:0 0 7px;max-width:100%;color:var(--pg-dim);font:11px/1.2 var(--font-sans);font-variant-numeric:tabular-nums;overflow:hidden}
+.pg-pro-status .pg-status-axis>span{position:absolute;left:var(--pg-axis-pos);top:2px;white-space:nowrap;transform:translateX(-50%)}
+.pg-pro-status .pg-status-axis>span.pg-axis-edge{transform:translateX(-100%)}
+.pg-pro-status .pg-status-axis>span.pg-axis-start{transform:none}
+@media(max-width:650px){.pg-pro-status .pg-status-axis{font-size:10px}.pg-pro-status .pg-status-axis>span{top:3px}}
